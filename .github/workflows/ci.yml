@@ -44,8 +44,15 @@
 # Event strategy:
 # - Feature branches: one authoritative pull-request suite. A second push event
 #   for the same commit used to duplicate Linux work and pollute the PR rollup.
-# - Main pushes: repeat the committed squash with the full forced build.
-# - PRs to main: Linux + macOS + Windows (thorough validation).
+# - Main pushes: Linux-only incremental build of everything merged since the
+#   newest successful main push run, so merges whose queued runs GitHub
+#   dropped, or whose runs went red, are still built. Capped at 50 commits and
+#   never a forced full build; the 6-hourly scheduled full build covers the
+#   rest.
+#   See "Determine diff base" and code/specs/build-plan-sharding.md.
+# - PRs to main: Linux + Windows, never macOS. Every macOS leg runs in the
+#   daily cross-OS build, because hosted macOS runners are too scarce to gate
+#   any pull request or main push on.
 
 name: CI
 
@@ -58,7 +65,8 @@ on:
     # Full 15-shard Linux regression build every 6 hours. The 00:00 UTC run
     # is the daily one: it also runs the same shards on macOS and Windows
     # (see `cross_os_full` in the detect job). The cron string is matched
-    # literally in detect-main, so change both together.
+    # literally in detect-main and in `concurrency.group` below, so change
+    # all three together (test_ci_schedule_concurrency.py checks this).
     - cron: '0 0 * * *'
     - cron: '0 6,12,18 * * *'
   workflow_dispatch:
@@ -75,8 +83,15 @@ on:
 # One run per branch at a time. Superseded runs are cancelled everywhere but
 # main (below). Scheduled and dispatch runs on main use separate concurrency groups
 # so they do not block or cancel incremental push builds.
+#
+# The two schedules also get one group each. The daily cross-OS run can wait
+# most of a day for macOS runners; while it shared a group with the 6-hourly
+# Linux run, every Linux run queued behind it and was then cancelled by the
+# next one (GitHub keeps only the newest pending run per group), so main went
+# days with no Linux full build (#22497). `github.event.schedule` is the cron
+# string, compared to the same literal as detect-main's `cross_os_full`.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || (github.event_name == 'workflow_dispatch' && 'dispatch' || 'head') }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && (github.event.schedule == '0 0 * * *' && 'schedule-cross-os' || 'schedule-linux') || (github.event_name == 'workflow_dispatch' && 'dispatch' || 'head') }}
   # A run on main always finishes, so main's state is always known; a
   # newer push queues behind it (GitHub keeps only the newest waiting).
   # Pull requests and other branches still cancel superseded runs.
@@ -90,7 +105,7 @@ permissions:
 # repository, and almost no job reads it. Non-cone mode is required: cone mode
 # cannot express "everything except this directory". The 2.4 MB _fonts folder
 # stays because rust/font-subset, glyph-parser and pdf read it. Jobs that do read
-# the corpus keep a full checkout: the contracts job always, and the build job
+# the corpus keep a full checkout: selected contracts-job steps and the build job
 # when the human-language-corpus gate fires. See code/specs/ci-gate-registry.md.
 #
 # Every third-party Python package resolves to the version, and sha256 hash,
@@ -120,6 +135,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Read-only, for "Determine diff base": it lists this workflow's
+      # successful main push runs to find the catch-up base.
+      actions: read
     outputs:
       needs_python: ${{ steps.toolchains.outputs.needs_python }}
       needs_ruby: ${{ steps.toolchains.outputs.needs_ruby }}
@@ -151,12 +169,17 @@ jobs:
       needs_mosaic_qt_runtime: ${{ steps.mosaic-qt-runtime.outputs.required }}
       needs_mosaic_flutter_runtime: ${{ steps.mosaic-flutter-runtime.outputs.required }}
       needs_mosaic_compose_runtime: ${{ steps.mosaic-compose-runtime.outputs.required }}
+      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}
+      mosaic_capability_crates: ${{ steps.mosaic-capability.outputs.crates }}
       diff_base: ${{ steps.diff-base.outputs.base }}
       is_main: ${{ steps.detect-main.outputs.is_main }}
       full_build: ${{ steps.detect-main.outputs.full_build }}
       cross_os_full: ${{ steps.detect-main.outputs.cross_os_full }}
+      contracts_required: ${{ steps.metadata-scope.outputs.required }}
+      metadata_diff_base: ${{ steps.metadata-scope.outputs.base }}
       build_shards: ${{ steps.detect.outputs.build_shards }}
       pr_sharded: ${{ steps.detect.outputs.pr_sharded }}
+      windows_pr_sharded: ${{ steps.detect.outputs.windows_pr_sharded }}
       build_matrix: ${{ steps.build-matrix.outputs.build_matrix }}
       shard_count: ${{ steps.build-matrix.outputs.shard_count }}
       # CI gate verdicts, one per entry in code/specs/data/ci-gates.json. The
@@ -183,11 +206,13 @@ jobs:
       run_unicode17_dart_conformance: ${{ steps.detect.outputs.run_unicode17_dart_conformance }}
       run_contracts_adj_stdlib: ${{ steps.detect.outputs.run_contracts_adj_stdlib }}
       run_contracts_build_tool_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_conformance }}
+      run_contracts_build_tool_java_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_java_conformance }}
+      run_contracts_build_tool_kotlin_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+      run_contracts_build_tool_dart_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_dart_conformance }}
       run_contracts_build_tool_source_registry: ${{ steps.detect.outputs.run_contracts_build_tool_source_registry }}
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
       run_build_linux_os_suites: ${{ steps.detect.outputs.run_build_linux_os_suites }}
-      run_build_macos_os_suites: ${{ steps.detect.outputs.run_build_macos_os_suites }}
       run_build_windows_os_suites: ${{ steps.detect.outputs.run_build_windows_os_suites }}
       run_build_windows_recipes: ${{ steps.detect.outputs.run_build_windows_recipes }}
       run_human_language_corpus: ${{ steps.detect.outputs.run_human_language_corpus }}
@@ -213,6 +238,35 @@ jobs:
           go-version: '1.26.1'
           cache-dependency-path: 'code/**/go.sum'
 
+      # The diff base decides what an incremental build rebuilds.
+      #
+      # Pull requests diff against their base branch. A push to main diffs
+      # against the head of the newest *successful* main push run (the
+      # "catch-up base"), not against github.event.before. A run on main is
+      # never cancelled while it is in progress, but GitHub keeps only the
+      # newest waiting run in the concurrency group and drops the others, so
+      # when several merges land during one main run, the run that survives
+      # must also build the merges whose runs were dropped. Only a run whose
+      # conclusion is success counts: a cancelled (or timed-out, skipped, ...)
+      # run built nothing trustworthy, and a failed run must not move the base
+      # either. If merge M breaks package P and its run fails, a base at that
+      # run's head would drop M from the next range, P would not be rebuilt
+      # unless something else touched it, and main would turn green with P
+      # still broken. So a red streak keeps everything since the last green
+      # run in range until a run is green again or the cap below is reached.
+      #
+      # Everything the Actions API returns is untrusted. The candidate is used
+      # only if it is a 40-character lowercase hex SHA, present locally
+      # (fetched, bounded, here under the workflow's own authority if not: the
+      # build tool never fetches, issue #21793), an ancestor of both HEAD and
+      # github.event.before (so the range is never narrower than the push's
+      # own), 1 to 50 first-parent commits behind HEAD, and diffable against
+      # HEAD with lazy fetching disabled, as the build tool will diff it.
+      # Otherwise the step warns and keeps the old behaviour: event.before,
+      # then HEAD~1. It never selects -force or a full build; that is the
+      # owner's constraint (code/specs/build-plan-sharding.md, "Main push
+      # catch-up base"), and the 6-hourly scheduled full build covers a range
+      # over the cap. Schedule and dispatch runs on main keep HEAD~1.
       - name: Determine diff base
         id: diff-base
         shell: bash
@@ -221,7 +275,58 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           GIT_REF: ${{ github.ref }}
           BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
+          # Print the head SHA of the newest successful main push run of this
+          # workflow, from the Actions API response in $1, excluding run $2.
+          # Prints nothing when no run qualifies and "malformed" when the
+          # newest one carries a head SHA that is not 40 lowercase hex digits.
+          # Runs are ranked by run_number, never by their order in the page.
+          newest_successful_main_push_run() {
+            python3 -I - "$1" "$2" <<'PY'
+          import json
+          import re
+          import sys
+
+          LIMIT = 32 * 1024 * 1024
+          path, current = sys.argv[1], int(sys.argv[2])
+          with open(path, "rb") as handle:
+              raw = handle.read(LIMIT + 1)
+          if len(raw) > LIMIT:
+              sys.exit("Actions API response is larger than 32 MiB")
+          try:
+              data = json.loads(raw)
+          except ValueError:
+              sys.exit("Actions API response is not JSON")
+          runs = data.get("workflow_runs") if isinstance(data, dict) else None
+          if not isinstance(runs, list):
+              sys.exit("Actions API response has no workflow_runs list")
+          best = None
+          for run in runs:
+              if not isinstance(run, dict):
+                  continue
+              number, run_id = run.get("run_number"), run.get("id")
+              if type(number) is not int or type(run_id) is not int or run_id == current:
+                  continue
+              if (
+                  run.get("event") != "push"
+                  or run.get("head_branch") != "main"
+                  or run.get("path") != ".github/workflows/ci.yml"
+                  or run.get("status") != "completed"
+                  or run.get("conclusion") != "success"
+              ):
+                  continue
+              if best is None or number > best["run_number"]:
+                  best = run
+          if best is not None:
+              sha = best.get("head_sha")
+              ok = isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha)
+              print(sha if ok else "malformed")
+          PY
+          }
+
           if [ "$EVENT_NAME" = "pull_request" ]; then
             # Validate the base ref before using it to prevent script injection.
             # Branch names may only contain alphanumerics, dots, hyphens, underscores,
@@ -233,11 +338,73 @@ jobs:
               exit 1
             fi
           elif [ "$GIT_REF" = "refs/heads/main" ]; then
-            if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
-              BASE="$BEFORE_SHA"
-            else
-              BASE="HEAD~1"
+            BASE=""
+            if [ "$EVENT_NAME" = "push" ]; then
+              MAX_CATCH_UP=50
+              CANDIDATE=""
+              REJECT=""
+              before_ok=false
+              if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && GIT_NO_LAZY_FETCH=1 git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+                before_ok=true
+              fi
+              runs_file="$(mktemp 2>/dev/null || true)"
+              if ! [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
+                REJECT="the repository or run id is not well formed"
+              elif [ -z "$runs_file" ]; then
+                REJECT="no temporary file for the Actions API response"
+              elif ! timeout 60 gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&exclude_pull_requests=true&per_page=100" > "$runs_file" 2>/dev/null; then
+                REJECT="the Actions API request for successful main push runs failed"
+              elif ! CANDIDATE="$(newest_successful_main_push_run "$runs_file" "$RUN_ID")"; then
+                CANDIDATE=""
+                REJECT="the Actions API response could not be read"
+              elif [ -z "$CANDIDATE" ]; then
+                REJECT="no successful main push run is on the newest page of runs"
+              elif ! [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]; then
+                CANDIDATE=""
+                REJECT="the newest successful main push run has a malformed head SHA"
+              fi
+              if [ -n "$runs_file" ]; then rm -f "$runs_file"; fi
+              if [ -z "$REJECT" ] && ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
+                timeout 120 git fetch --no-tags --no-recurse-submodules --quiet origin "$CANDIDATE" 2>/dev/null || true
+                if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
+                  REJECT="catch-up base $CANDIDATE is not available locally, even after a bounded fetch"
+                fi
+              fi
+              if [ -z "$REJECT" ] && ! git merge-base --is-ancestor "$CANDIDATE" HEAD 2>/dev/null; then
+                REJECT="catch-up base $CANDIDATE is not an ancestor of HEAD"
+              fi
+              if [ -z "$REJECT" ] && [ "$before_ok" = true ] && ! git merge-base --is-ancestor "$CANDIDATE" "$BEFORE_SHA" 2>/dev/null; then
+                REJECT="catch-up base $CANDIDATE is not an ancestor of github.event.before, so it would build less than this push"
+              fi
+              if [ -z "$REJECT" ]; then
+                CATCH_UP_LENGTH="$(git rev-list --first-parent --count "$CANDIDATE..HEAD" 2>/dev/null || true)"
+                if ! [[ "$CATCH_UP_LENGTH" =~ ^[0-9]+$ ]]; then
+                  REJECT="the range from catch-up base $CANDIDATE to HEAD could not be counted"
+                elif [ "$CATCH_UP_LENGTH" -lt 1 ]; then
+                  REJECT="catch-up base $CANDIDATE is HEAD itself"
+                elif [ "$CATCH_UP_LENGTH" -gt "$MAX_CATCH_UP" ]; then
+                  REJECT="the last successful main push run, $CANDIDATE, is $CATCH_UP_LENGTH first-parent commits behind HEAD, over the cap of $MAX_CATCH_UP; the 6-hourly scheduled Linux full build covers the remainder"
+                fi
+              fi
+              if [ -z "$REJECT" ] && ! GIT_NO_LAZY_FETCH=1 git diff --no-ext-diff --no-textconv --no-renames --name-only "$CANDIDATE...HEAD" >/dev/null 2>&1; then
+                REJECT="catch-up base $CANDIDATE cannot be diffed against HEAD without fetching"
+              fi
+              if [ -z "$REJECT" ]; then
+                BASE="$CANDIDATE"
+                echo "Catch-up base: head of the newest successful main push run"
+              else
+                echo "::warning::main catch-up diff base not used: $REJECT. Falling back to github.event.before, then HEAD~1."
+              fi
             fi
+            if [ -z "$BASE" ]; then
+              if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
+                BASE="$BEFORE_SHA"
+              else
+                BASE="HEAD~1"
+              fi
+            fi
+            RANGE_LENGTH="$(git rev-list --first-parent --count "$BASE..HEAD" 2>/dev/null || echo unknown)"
+            echo "Diff range: $RANGE_LENGTH first-parent commits from $BASE to HEAD"
           else
             git fetch origin main:refs/remotes/origin/main 2>/dev/null || true
             BASE="origin/main"
@@ -270,8 +437,9 @@ jobs:
       # cross_os_full additionally runs those shards on macOS and Windows. It is
       # set only by the 00:00 UTC schedule (once a day) and by a manual dispatch
       # with `cross_os_full`; the `ci-full-build` label stays Linux-only.
-      # Ordinary pushes to main run incremental change detection against the previous commit,
-      # giving fast feedback and preserving runner headroom.
+      # Ordinary pushes to main run incremental change detection against the
+      # catch-up base chosen above (the head of the newest successful main
+      # push run), giving fast feedback and preserving runner headroom.
       - name: Check if main branch
         id: detect-main
         shell: bash
@@ -310,6 +478,53 @@ jobs:
           else
             echo "cross_os_full=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Select metadata contracts
+        id: metadata-scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TREE_REV: ${{ github.sha }}
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          DAILY: ${{ steps.detect-main.outputs.cross_os_full }}
+          FORCED: ${{ steps.detect-main.outputs.full_build }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "required=$DAILY" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$FORCED" = "true" ] || { [ "$EVENT_NAME" != "pull_request" ] && [ "$EVENT_NAME" != "push" ]; }; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE="${PR_BASE_SHA:-$DIFF_BASE}"
+          BASE="$(git rev-parse --verify --end-of-options "$BASE^{commit}" 2>/dev/null || true)"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # A candidate edit to the selector or guard must never get to decide
+          # whether its own gate runs. Admit only top-level Markdown paths.
+          if [ -z "$BASE" ] || ! git diff --quiet --no-renames --no-ext-diff --no-textconv \
+            "$BASE" HEAD -- . ':(exclude,glob)code/specs/*.md'; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          selection="$(env -u GITHUB_OUTPUT python3 code/scripts/metadata_contract_scope.py --base "$BASE")"
+          case "$selection" in
+            required=true) printf '%s\n' "$selection" >> "$GITHUB_OUTPUT" ;;
+            required=false)
+              # This fast path may omit the contracts job only if its existing
+              # first-parent VOS guard also passes. A failure or refused history
+              # keeps that required job scheduled, where the exact guard command
+              # below runs with its normal failure status and full history.
+              if [ "$EVENT_NAME" = "pull_request" ] && ! python3 code/scripts/vos_results_guard.py \
+                --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"; then
+                echo "required=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "required=false" >> "$GITHUB_OUTPUT"
+              fi ;;
+            *) echo "::error::metadata selector returned an invalid result"; exit 1 ;;
+          esac
 
       - name: Detect needed languages and emit build plan
         id: detect
@@ -372,6 +587,9 @@ jobs:
           GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
           TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT: ${{ steps.detect.outputs.run_torch_embedding_warrant_model }}
           SAFEX_RUST_QUALIFICATION_OUTPUT: ${{ steps.detect.outputs.run_safex_rust_qualification }}
+          BUILD_TOOL_JAVA_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_java_conformance }}
+          BUILD_TOOL_KOTLIN_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          BUILD_TOOL_DART_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_dart_conformance }}
         run: |
           python3 - <<'PY'
           import json
@@ -436,6 +654,17 @@ jobs:
             )
             sys.exit(1)
 
+          for gate, variable in (
+            ("contracts-build-tool-java-conformance", "BUILD_TOOL_JAVA_OUTPUT"),
+            ("contracts-build-tool-kotlin-conformance", "BUILD_TOOL_KOTLIN_OUTPUT"),
+            ("contracts-build-tool-dart-conformance", "BUILD_TOOL_DART_OUTPUT"),
+          ):
+            verdict = verdicts.get(gate)
+            emitted = os.environ.get(variable, "")
+            if type(verdict) is not bool or emitted != str(verdict).lower():
+              print(f"::error::build-tool port output {variable} does not match the validated {gate} verdict")
+              sys.exit(1)
+
           required = sorted(gate for gate, needed in verdicts.items() if needed)
           print(f"{len(required)}/{len(expected)} CI gates required by this change.")
           for gate in required:
@@ -497,6 +726,31 @@ jobs:
             build-plan.json \
             --repo-root . \
             --diff-base "${{ steps.diff-base.outputs.base }}" >> "$GITHUB_OUTPUT"
+
+      # CI-S18: which crates the capability gate must look at, taken from the
+      # changed files. A full build of main reconciles all of them. No cargo
+      # here.
+      - name: Select Mosaic capability checks
+        id: mosaic-capability
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          RECONCILE: ${{ steps.detect-main.outputs.full_build == 'true' && steps.detect-main.outputs.is_main == 'true' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"
 
       - name: Detect Mosaic Compose runtime acceptance
         id: mosaic-compose-runtime
@@ -565,6 +819,7 @@ jobs:
           CROSS_OS_FULL: ${{ steps.detect-main.outputs.cross_os_full }}
           BUILD_SHARDS: ${{ steps.detect.outputs.build_shards }}
           PR_SHARDED: ${{ steps.detect.outputs.pr_sharded }}
+          WINDOWS_PR_SHARDED: ${{ steps.detect.outputs.windows_pr_sharded }}
           NEEDS_SWIFT: ${{ steps.toolchains.outputs.needs_swift }}
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
@@ -573,8 +828,6 @@ jobs:
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
-          NEEDS_MOSAIC_SWIFT_RUNTIME: ${{ steps.mosaic-swift-runtime.outputs.required }}
-          RUN_MACOS_OS_SUITES: ${{ steps.detect.outputs.run_build_macos_os_suites }}
           RUN_WINDOWS_OS_SUITES: ${{ steps.detect.outputs.run_build_windows_os_suites }}
           RUN_WINDOWS_RECIPES: ${{ steps.detect.outputs.run_build_windows_recipes }}
         run: |
@@ -589,49 +842,11 @@ jobs:
           def flag(name):
             return os.environ.get(name, "") == "true"
 
-          # Languages whose behavior can genuinely differ between Linux and
-          # macOS: native compilation, platform cfgs, and platform-gated clippy
-          # lints. lessons.md records that Apple-gated dead code is only caught
-          # on one of the two legs, so a Rust/Swift/C/.NET change keeps macOS.
-          PLATFORM_SENSITIVE = {"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"}
-
           def platform_state(plan, goos):
             override = (plan.get("platform_overrides") or {}).get(goos)
             if override is None:
               return plan.get("affected_packages")
             return override.get("affected_packages")
-
-          def needs_macos(plan):
-            """macOS re-runs the whole affected build. It earns its runner only
-            when the change could behave differently there.
-
-            These per-change legs exist ONLY on pull requests. main's only
-            cross-OS coverage is the daily full build (cross_os_full), which
-            can lag a regression by up to a day, so unlike the job gates there
-            is no per-merge safety net. Dropping a leg removes that coverage
-            from pull requests entirely, which is why the OS-only suites below
-            get an explicit gate."""
-            # The macOS leg carries one suite gated on runner.os alone, with no
-            # toolchain condition: the ADJ POSIX process-tree containment tests.
-            if flag("RUN_MACOS_OS_SUITES"):
-              return True
-            if flag("NEEDS_MOSAIC_SWIFT_RUNTIME") or flag("NEEDS_VENTURE_WINDOWS"):
-              return True
-            if plan is None:
-              return True
-            darwin = platform_state(plan, "darwin")
-            # null means "rebuild everything" — never trim on that.
-            if not isinstance(darwin, list):
-              return True
-            if not darwin:
-              return False
-            # A platform BUILD override changed the darwin closure, so the two
-            # legs are no longer building the same thing.
-            linux = platform_state(plan, "linux")
-            if not isinstance(linux, list) or set(darwin) != set(linux):
-              return True
-            language_of = {p["name"]: p.get("language", "") for p in plan.get("packages", [])}
-            return any(language_of.get(name, "") in PLATFORM_SENSITIVE for name in darwin)
 
           def needs_windows():
             """The Windows leg's *build* step is guarded to Swift/Elixir/.NET and its
@@ -667,15 +882,25 @@ jobs:
               # full matrix rather than silently narrowing coverage.
               return None
 
-          def validate_pr_shards(plan):
-            """Validate the persisted Linux partition before making matrix rows."""
-            if not isinstance(plan, dict) or plan.get("pr_sharding_selected") is not True:
-              raise SystemExit("PR shard selection says true but build plan has no selected PR partition")
+          # Each leg adaptive PR sharding may split: (name in messages, plan
+          # selection field, plan partition field, runner of its rows). The two
+          # partitions are independent; each is checked against its own
+          # platform state. There is no macOS leg: pull requests get no macOS row.
+          PR_SHARD_LEGS = {
+            "linux": ("Linux", "pr_sharding_selected", "pr_shards", "ubuntu-latest"),
+            "windows": ("Windows", "windows_pr_sharding_selected", "windows_pr_shards", "windows-2025"),
+          }
+
+          def validate_pr_shards(plan, goos="linux"):
+            """Validate one persisted PR partition before making its matrix rows."""
+            label, selected_key, shards_key, runner = PR_SHARD_LEGS[goos]
+            if not isinstance(plan, dict) or plan.get(selected_key) is not True:
+              raise SystemExit(f"{label} PR shard selection says true but build plan has no selected {label} PR partition")
             if plan.get("schema_version") != 1:
               raise SystemExit("PR shard plan has an unsupported schema version")
             if plan.get("force") is True:
               raise SystemExit("forced build plan cannot select incremental PR shards")
-            state = (plan.get("platform_overrides") or {}).get("linux")
+            state = (plan.get("platform_overrides") or {}).get(goos)
             if state is None:
               affected = plan.get("affected_packages")
               edges = plan.get("dependency_edges", [])
@@ -683,9 +908,9 @@ jobs:
               affected = state.get("affected_packages")
               edges = state.get("dependency_edges", [])
             else:
-              raise SystemExit("malformed Linux platform state in PR shard plan")
+              raise SystemExit(f"malformed {label} platform state in PR shard plan")
             if not isinstance(affected, list) or not affected:
-              raise SystemExit("PR shard plan has a null or empty Linux affected set")
+              raise SystemExit(f"PR shard plan has a null or empty {label} affected set")
             package_entries = plan.get("packages")
             if not isinstance(package_entries, list):
               raise SystemExit("PR shard plan has no package inventory")
@@ -693,21 +918,21 @@ jobs:
             if len(known) != len(package_entries) or None in known:
               raise SystemExit("PR shard plan package inventory is malformed")
             if len(set(affected)) != len(affected) or not set(affected) <= known:
-              raise SystemExit("PR shard plan Linux affected set is malformed")
-            shards = plan.get("pr_shards")
+              raise SystemExit(f"PR shard plan {label} affected set is malformed")
+            shards = plan.get(shards_key)
             if not isinstance(shards, list) or not 2 <= len(shards) <= 3:
-              raise SystemExit("PR shard plan must contain two or three shards")
+              raise SystemExit(f"{label} PR shard plan must contain two or three shards")
             if not isinstance(edges, list):
-              raise SystemExit("PR shard plan Linux dependency edges are malformed")
+              raise SystemExit(f"PR shard plan {label} dependency edges are malformed")
             normalized_edges = []
             for edge in edges:
               if not isinstance(edge, list) or len(edge) != 2 or not set(edge) <= known:
-                raise SystemExit("PR shard plan has an invalid Linux dependency edge")
+                raise SystemExit(f"PR shard plan has an invalid {label} dependency edge")
               normalized_edges.append(edge)
             affected_set = set(affected)
             for before, after in normalized_edges:
               if after in affected_set and before not in affected_set:
-                raise SystemExit(f"Linux affected set omits prerequisite {before} of {after}")
+                raise SystemExit(f"{label} affected set omits prerequisite {before} of {after}")
             assigned_all = []
             entries = []
             for index, shard in enumerate(shards):
@@ -730,8 +955,8 @@ jobs:
               if not isinstance(languages, dict):
                 raise SystemExit(f"PR shard {index} has malformed language metadata")
               entries.append({
-                "os": "ubuntu-latest",
-                "label": f"ubuntu-latest pr-shard-{index + 1}-of-{len(shards)}",
+                "os": runner,
+                "label": f"{runner} pr-shard-{index + 1}-of-{len(shards)}",
                 "sharded": False,
                 "pr_shard": True,
                 "shard_index": index,
@@ -739,8 +964,43 @@ jobs:
                 "languages": sorted(name for name, needed in languages.items() if needed is True),
               })
             if len(assigned_all) != len(set(assigned_all)) or set(assigned_all) != set(affected):
-              raise SystemExit("PR shard assignments do not exactly cover the Linux affected set")
+              raise SystemExit(f"PR shard assignments do not exactly cover the {label} affected set")
             return entries
+
+          # The Windows `Build and test affected packages` step runs only when
+          # one of these is true (see its `if:`). Without that step a Windows
+          # row builds nothing, so splitting it would only multiply setup.
+          WINDOWS_PACKAGE_BUILD_FLAGS = (
+            "NEEDS_SWIFT",
+            "NEEDS_ELIXIR",
+            "NEEDS_DOTNET",
+            "NEEDS_OCAML",
+            "RUN_WINDOWS_OS_SUITES",
+            "RUN_WINDOWS_RECIPES",
+          )
+
+          def windows_pr_rows(plan):
+            """The Windows rows of an incremental PR: shard rows or the one row.
+
+            The persisted partition is checked whenever detect reports it, and
+            a plan that selected one without detect reporting it is rejected,
+            so a disagreement fails here rather than in a worker."""
+            if os.environ.get("WINDOWS_PR_SHARDED") == "true":
+              if plan is None:
+                raise SystemExit("detect selected Windows PR sharding but the persisted build plan is unreadable")
+              shard_rows = validate_pr_shards(plan, "windows")
+              if any(flag(name) for name in WINDOWS_PACKAGE_BUILD_FLAGS):
+                return shard_rows, True
+              return [WINDOWS], False
+            if isinstance(plan, dict) and plan.get("windows_pr_sharding_selected") is True:
+              raise SystemExit("build plan selected Windows PR shards but detect did not report them")
+            return [WINDOWS], False
+
+          def is_primary_windows_row(entry):
+            """Mirror of the one-off Windows step condition
+            `matrix.pr_shard != true || matrix.shard_index == 0`: the unsharded
+            row, Windows PR shard 0, or any cross-OS full-build row."""
+            return entry.get("os") == WINDOWS["os"] and (entry.get("pr_shard") is not True or entry.get("shard_index") == 0)
 
           # NN47 needs actual MSVC evidence, not a green Unix-only roll-up.
           # Use the dependency-aware Windows plan, never a checkpoint/input path.
@@ -837,8 +1097,9 @@ jobs:
           print("vos_core_windows_valid=" + str(vos_core_windows_valid).lower())
 
           pr_sharded = False
+          windows_pr_sharded = False
           if os.environ["FULL_BUILD"] == "true":
-            if os.environ.get("PR_SHARDED") == "true":
+            if os.environ.get("PR_SHARDED") == "true" or os.environ.get("WINDOWS_PR_SHARDED") == "true":
               raise SystemExit("forced full build cannot also select adaptive incremental PR shards")
             shards = json.loads(os.environ.get("BUILD_SHARDS") or "[]")
             entries = [
@@ -884,24 +1145,42 @@ jobs:
                 raise SystemExit("build plan selected PR shards but detect did not report them")
               entries = [LINUX]
               pr_sharded = False
-            if needs_macos(plan):
-              entries.append(MACOS)
+            # No macOS row, ever: hosted macOS runners are too scarce to gate a
+            # pull request on (legs queued one to five hours and were mostly
+            # cancelled by a newer push before a runner picked them up). The
+            # daily cross-OS full build above repeats every shard on macOS, so
+            # a macOS-only regression is caught there, up to a day later, and
+            # fixed forward.
+            windows_candidates, windows_split = windows_pr_rows(plan)
             if needs_windows():
-              entries.append(WINDOWS)
+              entries.extend(windows_candidates)
+              windows_pr_sharded = windows_split
             shard_count = 0
           else:
             entries = [LINUX]
             shard_count = 0
             pr_sharded = False
 
-          if incremental_pr and vos_core_windows_required:
+          if incremental_pr:
+            # The one-off Windows steps (ADJ, MSVC, VOS, Swift, LANG, Venture,
+            # Mosaic XAML, Windows-only Clippy, Warrant) run only on the primary
+            # Windows row. Zero primary rows would skip them on every shard;
+            # two would run them twice.
             windows_rows = [entry for entry in entries if entry.get("os") == WINDOWS["os"]]
-            if len(windows_rows) != 1 or windows_rows[0].get("sharded") is not False or windows_rows[0].get("pr_shard") is not False:
-              raise SystemExit("selected VOS core Windows runtime requires exactly one unsharded Windows PR row")
+            primary_rows = [entry for entry in windows_rows if is_primary_windows_row(entry)]
+            if windows_rows and len(primary_rows) != 1:
+              raise SystemExit("Windows PR rows must contain exactly one primary row for the one-off Windows steps")
+            if any(entry.get("sharded") is not False for entry in windows_rows):
+              raise SystemExit("incremental Windows PR rows must not use full-build shards")
+
+          if incremental_pr and vos_core_windows_required:
+            if len(primary_rows) != 1:
+              raise SystemExit("selected VOS core Windows runtime requires exactly one primary Windows PR row")
 
           print("build_matrix=" + json.dumps(entries, separators=(",", ":")))
           print(f"shard_count={shard_count}")
           print("pr_sharded=" + str(pr_sharded).lower())
+          print("windows_pr_sharded=" + str(windows_pr_sharded).lower())
           PY
 
       - name: Upload build plan
@@ -917,7 +1196,7 @@ jobs:
   consumer-validation:
     name: ADJ and build-tool consumers
     needs: detect
-    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
+    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -950,36 +1229,35 @@ jobs:
           package-manager-cache: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          enable-cache: false
 
       - name: Install Python contract dependencies
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       - name: Set up Rust for ADJ stdlib contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
       - name: Set up JDK 21 for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Set up Gradle for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
       - name: Set up Dart for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        if: needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true'
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -1046,9 +1324,22 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_linux_oci.py'
           python3 code/scripts/build_tool_conformance.py validate-corpus
           python3 code/scripts/build_tool_conformance_execution.py validate-contract
-          gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
-          gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
-          (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_ci_selection.py' -v
+
+      - name: Verify Java build-tool port
+        id: build-tool-java-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true'
+        run: gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
+
+      - name: Verify Kotlin build-tool port
+        id: build-tool-kotlin-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
+        run: gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
+
+      - name: Verify Dart build-tool port
+        id: build-tool-dart-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true'
+        run: (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
 
       # Content-only PRs (a blog post, a product page) never select the full
       # conformance step above, yet the registry enumerates those files one by
@@ -1076,6 +1367,12 @@ jobs:
           ADJ_RESULT: ${{ steps.adj-stdlib.outcome }}
           CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           CONFORMANCE_RESULT: ${{ steps.build-tool-conformance.outcome }}
+          JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
+          JAVA_RESULT: ${{ steps.build-tool-java-conformance.outcome }}
+          KOTLIN_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          KOTLIN_RESULT: ${{ steps.build-tool-kotlin-conformance.outcome }}
+          DART_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_dart_conformance }}
+          DART_RESULT: ${{ steps.build-tool-dart-conformance.outcome }}
           SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           SOURCE_REGISTRY_RESULT: ${{ steps.build-tool-source-registry.outcome }}
         run: |
@@ -1088,6 +1385,16 @@ jobs:
             true:success|false:skipped) ;;
             *) echo "::error::build-tool conformance outcome does not match its selector (required: $CONFORMANCE_REQUIRED, result: $CONFORMANCE_RESULT)"; exit 1 ;;
           esac
+          for lane in JAVA KOTLIN DART; do
+            required_var="${lane}_REQUIRED"
+            result_var="${lane}_RESULT"
+            required="${!required_var}"
+            result="${!result_var}"
+            case "$required:$result" in
+              true:success|false:skipped) ;;
+              *) echo "::error::${lane,,} build-tool port outcome does not match its selector (required: $required, result: $result)"; exit 1 ;;
+            esac
+          done
           # The registry-only step is skipped when the full conformance step
           # already covers it, so success is required only when it alone ran.
           case "$SOURCE_REGISTRY_REQUIRED:$CONFORMANCE_REQUIRED:$SOURCE_REGISTRY_RESULT" in
@@ -1103,16 +1410,9 @@ jobs:
   # exists to do — and nothing later in `detect` depends on any of it. Moving it
   # here lets `build` start as soon as the plan is ready.
   #
-  # The job itself stays unconditional, because several of these checks are
-  # genuinely repo-wide invariants (portfolio aggregates are computed from
-  # `git ls-files` across every language bucket, so any package added or
-  # renamed anywhere changes the answer). Package parity is deliberately
-  # not one of them: it is tracked in GitHub Issues, not gated here. What
-  # IS gated is the expensive minority: two
-  # cargo builds, a cgroup-scoped provenance verification, the build-tool
-  # conformance corpus, and the capability-cage Go/Rust suites. On a change that
-  # touches none of them this job does about a minute of cheap Python instead of
-  # six minutes of everything.
+  # Detect skips the repo-wide metadata validation step for standalone prose
+  # edits and selects it on the daily 00:00 UTC schedule. Shared inventories,
+  # workflow policy and metadata inputs also get validation before merge.
   contracts:
     name: Repo-wide metadata contracts
     needs: detect
@@ -1123,6 +1423,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    outputs:
+      metadata_contracts_result: ${{ steps.metadata-contracts.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1137,43 +1439,27 @@ jobs:
 
       # The detect job checks the repository out without the human-languages
       # corpus (about 60% of it), so it cannot scan that directory. This job
-      # always has the whole tree, on every event, so the corpus keeps the same
-      # double-encoding check it had when detect scanned the full tree.
+      # has the whole tree whenever its shared metadata selector is true,
+      # including on corpus edits.
       - name: Reject double-encoded UTF-8 in the human-languages corpus
+        if: needs.detect.outputs.contracts_required == 'true'
         run: python3 code/scripts/check_mojibake.py code/learning/human-languages
 
       - name: Set up Go
+        if: needs.detect.outputs.contracts_required == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.1'
           cache-dependency-path: 'code/**/go.sum'
 
-      - name: Set up JDK 21 for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Set up Gradle for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Set up Dart for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
-        with:
-          sdk: '3.12.2'
-
-      # Rust is needed only by the two gated cargo clusters below. Installing it
-      # unconditionally would re-add a chunk of what this split removed.
       - name: Set up Rust for ADJ and capability-cage contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
       - name: Install Python contract dependencies
+        if: needs.detect.outputs.contracts_required == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       # The repository-source-input boundary lists every package with some
@@ -1186,6 +1472,7 @@ jobs:
       # from the tree with the same function the corpus test uses and takes
       # about five seconds. If it fails, run the command in its message.
       - name: Verify the repository-source-input boundary is in sync
+        if: needs.detect.outputs.contracts_required == 'true'
         run: python3 code/scripts/build_tool_conformance.py sync-boundary --check
 
       # `DOC_SHARD_PLANS` now names a document outside human-languages
@@ -1195,14 +1482,15 @@ jobs:
       # only that Rust package never sets `books`, so the plan would have been
       # governed by a check that cannot run on any PR able to break it.
       #
-      # This job has `needs: detect` but no `if:`, so it runs on every pull
-      # request. That is the property being relied on.
+      # A change to shards anywhere in the repository still selects this job.
       - name: Set up Node for the document-shard registry
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '22.23.5'
 
       - name: Verify sharded documents rebuild
+        if: needs.detect.outputs.contracts_required == 'true'
         run: |
           set -euo pipefail
           cd code/packages/typescript/human-language-data
@@ -1223,25 +1511,27 @@ jobs:
           npm run check:doc-shards --silent
 
       - name: Verify Cargo lockfiles are current
+        if: needs.detect.outputs.contracts_required == 'true'
         # Every Cargo root that resolves a crates.io (or git) package commits
         # its Cargo.lock; see code/scripts/cargo_lockfiles.py. Lives in this
-        # job because it has no `if:`: a native-extension crate under
+        # job because a native-extension crate under
         # python/ruby/elixir may trip none of the Rust needs_* outputs. The
         # script installs the exact rust version pinned in mise.toml itself.
         # Pull requests check only roots whose manifests (or path-dependency
-        # manifests) changed; pushes check every root. A failure prints the
-        # exact `cargo update --workspace` to run.
+        # manifests) changed. Main pushes, daily reconciliation and manual runs
+        # check every root. A failure prints the exact `cargo update --workspace` to run.
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            python3 code/scripts/cargo_lockfiles.py check
-          else
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             python3 code/scripts/cargo_lockfiles.py check --changed-since origin/main
+          else
+            python3 code/scripts/cargo_lockfiles.py check
           fi
       # `python_pins.py check` shells out to `uv pip compile`, so this job needs uv.
       - name: Install uv for the Python pin check
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.detect.outputs.contracts_required == 'true'
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
 
@@ -1268,11 +1558,44 @@ jobs:
           TREE_REV: ${{ github.sha }}
         run: python3 code/scripts/vos_results_guard.py --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"
 
+      # CI-S18 (#22274): runs only for affected Mosaic crates, or on a full
+      # build of main. Otherwise it shows as skipped, which is not a pass; the
+      # selector in `detect` prints why.
+      - name: Mosaic capability gate
+        if: needs.detect.outputs.mosaic_capability_mode != 'none'
+        env:
+          MODE: ${{ needs.detect.outputs.mosaic_capability_mode }}
+          CRATES: ${{ needs.detect.outputs.mosaic_capability_crates }}
+        run: |
+          set -euo pipefail
+          gate=code/scripts/mosaic_capability_policy.py
+          case "$MODE" in
+            crates)
+              # One argument: the gate splits it, so the shell never does.
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+            full)
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            reconcile)
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            *)
+              echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
+              exit 1 ;;
+          esac
+
       - name: Verify repo-wide metadata contracts
+        id: metadata-contracts
+        if: needs.detect.outputs.contracts_required == 'true'
+        env:
+          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}
         run: |
           # The inventory is pinned to cb60dc and the checker also verifies
           # that committed audited inputs at HEAD still match that subject.
-          # Run this on the unconditional metadata path so inventory/checker
+          # Run this on the selected metadata path so inventory/checker
           # edits cannot bypass the semantic controls.
           python3 code/scripts/validate_dsp_filter_assurance_inventory.py --repo-root . --self-test
           # `lessons.d/` is one file per lesson so concurrent PRs cannot
@@ -1289,6 +1612,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_pilot_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
           # on must exist, match its package.json and name only registry
           # URLs with integrity hashes.
@@ -1339,40 +1663,40 @@ jobs:
           # B06 Phase 0: every tracked Cargo manifest contributes to one exact,
           # monotone inventory. New names fail, and removed names must leave the
           # allowlist in the same change so an old crate cannot silently return.
-          python3 code/scripts/third_party_dependency_policy.py check --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --base-ref origin/main
           # The npm lane applies the same contract to dependencies,
           # devDependencies, peerDependencies and optionalDependencies. Only
           # path edges resolving to tracked in-repository manifests are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
           # Executable npm acquisition in workflows, build scripts, shell
           # entrypoints and package scripts has its own exact monotone set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
           # Python build, runtime, optional and dependency-group declarations
           # are normalized by distribution name. Only explicit tracked uv
           # path/workspace sources are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
           # Ad-hoc pip, pipx and uv tool acquisition in automation and package
           # scripts has a separate exact monotone package-name set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
           # Ruby Gemfiles and gemspecs are parsed as data, never executed. Only
           # literal path edges whose target gemspec declares the same name are
           # local; every remaining gem name belongs to the monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
           # Go requirements are local only through a tracked replacement whose
           # target module declares the same path. Executable Go acquisition in
           # automation and go:generate directives is frozen separately.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
           # Mix dependencies are local only through tracked path targets with
           # matching app identities. Ad-hoc Mix installers are frozen in their
           # own currently-empty monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
           # Gradle scripts and version catalogs are parsed as data, never run.
           # Only literal group:name coordinates and plugin ids are accepted;
           # in-repository com.codingadventures coordinates and includeBuild
           # edges are local. B06a: the name set may only shrink.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
           # B06b: the per-manifest ratchet for legacy JavaScript test tooling
           # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
@@ -1387,6 +1711,12 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # CI-S17 phase 1: a Rust crate with tests must have a BUILD file that
+          # runs them (mosaic-compile's said only `cargo build`, #22275). Exact
+          # monotone allowlist keyed by crate directory: new findings fail,
+          # stale entries fail, growth against the base ref fails.
+          python3 code/scripts/rust_build_test_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_rust_build_test_policy.py'
           # CI-S16 phase 1: no code may change code it does not own at runtime
           # (prototype/global/module monkey patching, whole-module mocks, and
           # process-environment writes, in every language; see the spec's
@@ -1402,6 +1732,10 @@ jobs:
           # the pre-disable base (54742e1e276) and justify each interim entry.
           # python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
+          # No app may ship the Lattice compiler to the browser; stylesheets are
+          # compiled at build time by vite-plugin-lattice.
+          python3 code/scripts/browser_lattice_policy.py --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_browser_lattice_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
@@ -1456,19 +1790,12 @@ jobs:
           python3 code/scripts/ct_compare_conformance.py
           python3 code/scripts/ct_compare_tfv.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_ct_compare_tfv.py'
-          # TF01: the bootstrap harness's self-corpus and its independent
-          # reference. The crate's BUILD runs the validator too, but only when
-          # the build tool selects the crate; this keeps it always on.
-          python3 code/scripts/bootstrap_harness_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_bootstrap_harness_conformance.py'
-          # VER05: the PBT property engine's conformance corpus (pbt-v1) and its
-          # independent reference.
-          python3 code/scripts/pbt_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_pbt_conformance.py'
-          # VER06: the coverage-guided fuzz engine's conformance corpus (fuzz-v1) and its
-          # independent reference.
-          python3 code/scripts/fuzz_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_fuzz_conformance.py'
+          # The TF01 bootstrap harness and VER06 fuzz-v1 validators run from
+          # python/test-bootstrap's BUILD files, including on the daily build.
+          # VER05 pbt-v1 conformance runs at package level from
+          # python/test-bootstrap's BUILD files; the build tool selects
+          # that package when the pbt-v1 corpus, the validator, its
+          # tests, or tfv.py change (issue #21974).
           # rng spec v2 conformance runs at package level from python/rng's
           # BUILD files; the build tool selects that package when the rng-v1
           # corpus, the validator, or its tests change (issue #21974).
@@ -1502,6 +1829,8 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_setup_lua.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_verify_gradle_wrapper_jar.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_workflows_drop_checkout_credentials.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_gh_pages.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_forme_pages.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_vos_capacity_full_workflow.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_vos_results_guard.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_phy00_phy01_fixtures.py'
@@ -1513,6 +1842,8 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_metadata_contract_scope.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_main_catch_up_diff_base.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_tf_warrant_ci_gate.py'
@@ -1554,11 +1885,13 @@ jobs:
           cargo test -p capability-cage --manifest-path code/packages/rust/Cargo.toml
 
       - name: Set up Python for language frontend oracle replay
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.13.17'
 
       - name: Verify language frontend neutral fixtures
+        if: needs.detect.outputs.contracts_required == 'true'
         run: |
           python -c 'import sys; assert sys.version_info >= (3, 13)'
           python -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
@@ -1664,7 +1997,7 @@ jobs:
           filter: blob:none
 
       - name: Set up Dart
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
 
       - name: Verify generated fixtures and Dart consumers
         shell: bash
@@ -1672,6 +2005,25 @@ jobs:
           python3 code/scripts/generate_phy00_phy01_dart_fixtures.py --check
           (cd code/packages/dart/trig && dart pub get && dart run test/conformance_fixture_test.dart)
           (cd code/packages/dart/wave && dart pub get && dart test test/conformance_fixture_test.dart)
+
+  # KILN22 slice 2: typescript/lz77 built by Kiln beside its BUILD file, by a
+  # judge built from the base commit. No `if:`, so it always runs; "CI gate"
+  # accepts only `success`. macOS joins on the daily cross-OS run only (no
+  # change waits on a hosted macOS runner; test_macos_daily_only_ci.py).
+  # `kiln pilot validate` holds this job's text fixed (KILN22 section 9.1):
+  # change the accepted form in internal/pilotgate/workflow.go first.
+  kiln-pilot:
+    name: Kiln pilot (${{ matrix.os }})
+    needs: detect
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["ubuntu-latest", "macos-latest", "windows-2025"]' || '["ubuntu-latest", "windows-2025"]') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kiln-pilot.yml
+    with:
+      os: ${{ matrix.os }}
 
   # ── Job 3: D18F six-language message conformance ───────────────
   # Kiln's sandbox (KILN04 stage 3b) needs unprivileged user, mount, PID and
@@ -1742,10 +2094,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -1762,7 +2113,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -1808,10 +2159,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -1828,7 +2178,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -1874,10 +2224,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -1894,7 +2243,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -1947,10 +2296,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -1967,7 +2315,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2393,7 +2741,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Dart toolchain
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -2418,6 +2766,10 @@ jobs:
   # library exactly as a generated project gets it -- on a Mac (arm64), on
   # Windows and on Linux arm64. MOSAIC_REQUIRE_DART makes a runner without
   # Dart a failure rather than a skip.
+  #
+  # The Mac row runs only in the daily cross-OS full build (cross_os_full):
+  # hosted macOS runners are scarce, and this 2-minute job was waiting one to
+  # three hours for one on every selected PR and main push.
   mosaic-flutter-platform-library:
     name: Flutter platform library (${{ matrix.os }})
     needs: detect
@@ -2425,7 +2777,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["macos-latest", "windows-latest", "ubuntu-24.04-arm"]' || '["windows-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -2440,12 +2792,12 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Dart toolchain
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2516,7 +2868,7 @@ jobs:
 
       - name: Set up Rust for the native macOS product
         if: runner.os == 'macOS'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # rust-toolchain action
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: '1.95.0'
 
@@ -2525,20 +2877,14 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true
@@ -2972,7 +3318,7 @@ jobs:
       # Every lane builds a Rust engine. cargo-ndk and the Android targets
       # are added by the Android steps themselves.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2992,13 +3338,13 @@ jobs:
 
       - name: Set up Dart
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
       - name: Set up Flutter
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.0'
           channel: stable
@@ -4509,6 +4855,16 @@ jobs:
       # need golang.org/x/sys, neither of which has a local `replace`. Their
       # go.sum files are the reviewed record of those downloads.
       GOFLAGS: -mod=readonly
+      # Stopgap for #22497. coverlet.msbuild writes its hits file from the
+      # .NET testhost's ProcessExit handler, and vstest waits only this many
+      # milliseconds (default 100) for the testhost to exit before killing it.
+      # When the kill wins, the hits are lost and coverage reads 0%, failing
+      # "below the specified 80" with every test passing. A healthy testhost
+      # exits at once, so this costs nothing; a hung one is still killed after
+      # 30 s. The variable is read by vstest itself, so it covers every .NET
+      # BUILD on every OS row without touching the package BUILD files. See
+      # lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md.
+      VSTEST_TESTHOST_SHUTDOWN_TIMEOUT: "30000"
 
     steps:
       - name: Checkout
@@ -4524,6 +4880,54 @@ jobs:
           sparse-checkout: ${{ !(needs.detect.outputs.run_human_language_corpus == 'true' || needs.detect.outputs.full_build == 'true') && env.LEAN_SPARSE_PATTERNS || '' }}
           sparse-checkout-cone-mode: false
           filter: blob:none
+
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: build-plan
+
+      - name: Select Forme host setup for this shard
+        id: forme-host-setup
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLATFORM: linux
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform "$PLATFORM" \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Delegate Forme sandbox cgroup v2 root
+        if: runner.os == 'Linux' && (needs.detect.outputs.run_build_linux_os_suites == 'true' || steps.forme-host-setup.outputs.linux_cgroup_required == 'true')
+        run: |
+          test -f /sys/fs/cgroup/cgroup.controllers
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sudo mkdir -p \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/runner
+          sudo chown "$(id -u):$(id -g)" \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
+            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
+            /sys/fs/cgroup/forme-sandbox/runner \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
+          test -w /sys/fs/cgroup/forme-sandbox
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          for controller in cpu memory pids; do
+            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
+            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          done
 
       - name: Diagnose tracked root Cargo config after checkout (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
@@ -4563,6 +4967,59 @@ jobs:
             throw 'Tracked root Cargo config identity changed after checkout.'
           }
 
+      # ── D174 lease admission: protect the checkout's .git (Windows) ──
+      #
+      # The D174 package lease (code/scripts/warrant_lease_windows.py, used by
+      # rust/vos-sched-fp-bitmap's BUILD_windows) creates its lock directory
+      # inside the Git common directory, which is this checkout's .git, not the
+      # checkout's parent. Before that it refuses a .git whose DACL lets anyone
+      # but the current user, SYSTEM or Administrators delete, rename or rewrite
+      # things in it. Some windows-2025 runners hand the checkout such a grant
+      # by inheritance and others do not, so the build failed by host (#21681).
+      #
+      # So prepare the throwaway runner before the guard runs, on the .git
+      # directory itself and nothing below it:
+      #   - inherited ACEs are removed from .git. The icacls call has no /T, so
+      #     it is not recursive: existing children keep their ACLs, and the lease
+      #     checks only the top directory.
+      #   - explicit full control is set for the three trusted SIDs (the current
+      #     user, SYSTEM and Administrators), replacing any explicit entries those
+      #     three already had.
+      #   - no other principal gains access. Explicit entries held by anyone else
+      #     are left in place, and the lease policy is unchanged and still checks
+      #     the result, so an explicit grant to anyone else is still refused.
+      #
+      # lessons.d/windows-security-fixtures-must-create-metadata-parents-with-
+      # the-required-acl.md (VOS-D196) forbids repairing inherited permissions
+      # after creation. That rule is for test fixtures, which must create their
+      # own directory correctly. Here actions/checkout creates .git, and this
+      # configures the CI host; no test or product code repairs its own ACL.
+      #
+      # The "before" listing is the evidence for which principal held the grant.
+      - name: Protect the Git directory ACL for the D174 lease (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $git = Join-Path $env:GITHUB_WORKSPACE '.git'
+          if (Test-Path -LiteralPath $git -PathType Leaf) {
+            # A linked worktree: .git is a pointer file, so ask Git where the common directory is.
+            $common = [string](& git -C $env:GITHUB_WORKSPACE rev-parse --git-common-dir)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the Git common directory.' }
+            $git = [IO.Path]::GetFullPath($common, $env:GITHUB_WORKSPACE)
+          }
+          if (-not (Test-Path -LiteralPath $git -PathType Container)) {
+            throw "The Git common directory is not a directory: $git"
+          }
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          Write-Host 'icacls before:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+          & icacls $git /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not protect $git" }
+          Write-Host 'icacls after:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+
       # ── Language toolchains (conditional) ───────────────────────
       #
       # Go is always installed — the build tool is written in Go.
@@ -4597,6 +5054,22 @@ jobs:
           python-version: '3.13.17'
           allow-prereleases: true
 
+      - name: Select Forme MSVC setup for this worker
+        id: forme-windows-host-setup
+        if: runner.os == 'Windows' && (needs.detect.outputs.full_build == 'true' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform windows \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
       - name: Verify Linux Swift symlink test actually runs
         if: runner.os == 'Linux' && needs.detect.outputs.needs_swift == 'true'
         shell: bash
@@ -4621,7 +5094,7 @@ jobs:
           PY
 
       - name: Test ADJ Windows Job containment
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: python -m unittest discover -s code/scripts/tests -p test_adj_stdlib_provenance.py -k windows_job -k process_tree -k windows_containment -k job_close_root -k raw_pipe_close -k stuck_stdout -k stuck_drain
 
@@ -4631,10 +5104,9 @@ jobs:
 
       - name: Install uv
         if: needs.detect.outputs.needs_python == 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       # ── Lua must be set up BEFORE Ruby on Windows ──────────────
       #
@@ -4647,17 +5119,17 @@ jobs:
       # A single bootstrap invocation covers these consumers — invoking it twice would
       # double-prepend the MSVC environment.
       - name: Test MSVC environment bootstrap
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
       - name: Set up MSVC (Lua + C/C++ + Venture + LANG)
-        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true') && runner.os == 'Windows'
+        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-windows-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
       - name: Validate bounded C JSON with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_bounded_json_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_bounded_json_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4673,7 +5145,7 @@ jobs:
           finally { Pop-Location }
 
       - name: Validate native C dense training with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_neural_framework_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_c_neural_framework_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4690,7 +5162,7 @@ jobs:
           finally { Pop-Location }
 
       - name: Validate bounded C++ JSON with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_bounded_json_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4707,7 +5179,7 @@ jobs:
           finally { Pop-Location }
 
       - name: Validate native C++ dense training with MSVC
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_neural_framework_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         env:
@@ -4868,31 +5340,17 @@ jobs:
         if: needs.detect.outputs.needs_typescript == 'true' || needs.detect.outputs.needs_venture_windows == 'true'
         run: npm install --global npm@11.13.0
 
-      - name: Delegate Forme sandbox cgroup v2 root
-        if: runner.os == 'Linux' && needs.detect.outputs.run_build_linux_os_suites == 'true'
+      # On Windows the global prefix is not Node's own directory, so the step
+      # above leaves the npm beside node.exe at the bundled version.  That copy
+      # is the one found from node.exe alone, which is how the Kiln pilot
+      # (code/kiln/plugins/npm) finds npm in its empty environment.
+      - name: Replace the npm beside node.exe (Windows)
+        if: runner.os == 'Windows' && (needs.detect.outputs.needs_typescript == 'true' || needs.detect.outputs.needs_venture_windows == 'true')
+        shell: bash
         run: |
-          test -f /sys/fs/cgroup/cgroup.controllers
-          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          sudo mkdir -p \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/runner
-          sudo chown "$(id -u):$(id -g)" \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
-            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
-            /sys/fs/cgroup/forme-sandbox/runner \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
-          test -w /sys/fs/cgroup/forme-sandbox
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          for controller in cpu memory pids; do
-            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
-            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          done
+          node_dir="$(node -p 'require("path").dirname(process.execPath)')"
+          npm install --global --prefix "$node_dir" npm@11.13.0
+          test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
 
       # ── C/C++ compilers (pure-ISO multi-compiler lane) ──────────
       #
@@ -4927,10 +5385,10 @@ jobs:
         # BUILDs now call `cargo` directly, and toolchain_pins.py rejects
         # `rustup run stable` and `+stable` so the alias cannot creep back.
         # `rustup target add` adds the target to the active (pinned) toolchain.
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
-          # dtolnay/rust-toolchain installs the minimal profile, which omits
+          # Our rust-toolchain action installs the minimal profile, which omits
           # clippy; the -clippy gate needs it, so request it explicitly.
           #
           # llvm-tools is required for the same reason. The chief-of-staff
@@ -4949,7 +5407,7 @@ jobs:
 
       - name: Run selected VOS core Rust packages on native Windows
         id: vos-core-windows-runtime
-        if: runner.os == 'Windows' && needs.detect.outputs.vos_core_windows_required == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.vos_core_windows_required == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: bash
         timeout-minutes: 60
         env:
@@ -4995,7 +5453,7 @@ jobs:
           PY
 
       - name: Verify VOS core Windows runtime selector and outcome
-        if: always() && runner.os == 'Windows' && github.event_name == 'pull_request' && needs.detect.outputs.full_build != 'true'
+        if: always() && runner.os == 'Windows' && github.event_name == 'pull_request' && needs.detect.outputs.full_build != 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: bash
         env:
           REQUIRED: ${{ needs.detect.outputs.vos_core_windows_required }}
@@ -5300,7 +5758,7 @@ jobs:
 
       - name: Set up Dart
         if: needs.detect.outputs.needs_dart == 'true' || needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -5308,7 +5766,7 @@ jobs:
         # macOS too when the SwiftUI lane runs: Flutter on iOS (UI89 §7.7 step 3)
         # builds there, beside the SwiftUI iOS gates.
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true' && (runner.os == 'Linux' || (runner.os == 'macOS' && needs.detect.outputs.needs_mosaic_swift_runtime == 'true'))
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.0'
           channel: stable
@@ -5724,22 +6182,27 @@ jobs:
           if (-not $env:RUBY_PREFIX) {
             throw "ruby/setup-ruby did not report its installation prefix"
           }
-          @(
-            (Join-Path $env:RUBY_PREFIX 'bin')
-            (Join-Path $env:RUBY_PREFIX 'msys64\ucrt64\bin')
-            (Join-Path $env:RUBY_PREFIX 'msys64\usr\bin')
-          ) | ForEach-Object {
-            if (Test-Path $_) {
-              Add-Content -Path $env:GITHUB_PATH -Value $_
-            }
+          # Only Ruby's own bin, so the selected Ruby beats any other Ruby a
+          # later step puts back on PATH. Its MSYS2 devkit (msys64\ucrt64\bin,
+          # msys64\usr\bin) is not re-added: that made Ruby's UCRT64 gcc/cc and
+          # MSYS sh the build's first, and that gcc failed every compile with
+          # an empty stderr (#22497). RubyInstaller puts the devkit on Ruby's
+          # own PATH when a gem builds a native extension, and the build
+          # steps' PATH normalization drops the devkit entries setup-ruby adds
+          # itself (code/specs/CI-windows-mixed-toolchain-path.md).
+          $rubyBin = Join-Path $env:RUBY_PREFIX 'bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $rubyBin 'ruby.exe') -PathType Leaf)) {
+            throw "ruby.exe is missing from $rubyBin"
           }
-          # Prepending msys64\usr\bin puts MSYS2's coreutils `link.exe` (the
-          # hard-link creator) ahead of MSVC's linker. rustc and cl then run it
-          # as a linker and every crate that links fails with "linking with
-          # `link.exe` failed": 33 wasm/* packages in the first Windows full
-          # build, the only run that installs Ruby and Rust together. Nothing in
-          # this job calls coreutils `link` (scripts use `ln`), so rename it and
-          # let the MSVC `link.exe` that the MSVC bootstrap put on PATH win.
+          Add-Content -Path $env:GITHUB_PATH -Value $rubyBin
+          # setup-ruby's own GITHUB_PATH entry still includes msys64\usr\bin.
+          # The bash build steps drop it when they normalize PATH, but every
+          # PowerShell step still sees it, and there MSYS2's coreutils
+          # `link.exe` (the hard-link creator) would shadow MSVC's linker. rustc and cl then run it as a linker and every crate
+          # that links fails with "linking with `link.exe` failed": 33 wasm/*
+          # packages in the first Windows full build. Nothing in this job calls
+          # coreutils `link` (scripts use `ln`), so rename it and let the MSVC
+          # `link.exe` that the MSVC bootstrap put on PATH win.
           $coreutilsLink = Join-Path $env:RUBY_PREFIX 'msys64\usr\bin\link.exe'
           if (Test-Path $coreutilsLink) {
             Rename-Item -LiteralPath $coreutilsLink -NewName 'link.exe.msys-coreutils'
@@ -5793,12 +6256,6 @@ jobs:
             echo ".NET: $(dotnet --version)"
           fi
 
-      # ── Download build plan (skip discovery in build job) ─────
-      - name: Download build plan
-        uses: actions/download-artifact@v8
-        with:
-          name: build-plan
-
       - name: Detect Board VM C# package SDK requirement
         id: board-vm-csharp-sdk
         shell: bash
@@ -5850,7 +6307,7 @@ jobs:
       # Windows BUILD owns this direct negctl unit suite; run it here when the
       # same consumer appears in the detected plan.
       - name: Test Warrant negative-control wrapper on Windows
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: |
           $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
@@ -5864,7 +6321,7 @@ jobs:
       # Print the bounded native D215 relation even when warrant-grammar builds
       # successfully (the build tool captures successful package output).
       - name: Report native Windows Warrant PID relation
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -5989,6 +6446,27 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --normalize-windows-path
 
+      # Prove the build's C compiler works before any package builds, on the
+      # exact PATH the build steps below use (the same --print-posix-path
+      # export). MB09's PATH made Ruby's UCRT64 gcc the compiler; it exited 1
+      # with an empty stderr and 42 packages failed without naming gcc
+      # (#22497). This step instead fails once, names the check, and prints
+      # `where gcc`, `gcc -v`, `go env CC` and the PATH. It pins Go's CC to the
+      # verified absolute gcc with `go env -w` (Go only; a job-wide CC would
+      # also redirect cc-rs, CMake and Python builds), and its `go test -race`
+      # builds runtime/cgo with it. Pull-request jobs without Ruby, OCaml or
+      # MSVC have a different PATH, so check a change to this PATH handling
+      # with a dispatched cross-OS full build.
+      - name: Verify the Windows C toolchain for cgo
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          posix_path_export="$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
+          eval "$posix_path_export"
+          python code/scripts/setup_msvc_dev_cmd.py --arch x64 --verify-c-toolchain --expect-gcc 'C:\mingw64\bin\gcc.exe' --pin-go-cc
+
       - name: Diagnose tracked root Cargo config after setup (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         shell: pwsh
@@ -6028,7 +6506,7 @@ jobs:
           }
 
       - name: Build and test affected Swift packages on Windows
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         run: |
           $planFlag = @()
@@ -6049,7 +6527,7 @@ jobs:
       # Rust-only Windows changes do not enter the general BUILD step. This
       # separate runtime gate must link and launch executables, not just lint.
       - name: Test LANG Windows native execution
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_lang_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_lang_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         working-directory: code/packages/rust
         env:
@@ -6065,7 +6543,7 @@ jobs:
           }
 
       - name: Build and test Venture Windows acceptance
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_venture_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_venture_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         env:
           # GitHub-hosted Windows workers do not provide a reliable interactive
@@ -6103,6 +6581,7 @@ jobs:
 
       - name: Round-trip Rust engine through standard SwiftUI binding
         if: runner.os == 'macOS' && needs.detect.outputs.needs_mosaic_swift_runtime == 'true'
+        id: swift_runtime
         shell: bash
         # 16 minutes before Journal's iOS gate (UI89 §2.4) joined it, about 25
         # after; Engram's (§2.5) adds a second engine and app build, and
@@ -6462,10 +6941,11 @@ jobs:
           # the launch above left; `xcodebuild test` installs the app fresh.
           xcrun simctl uninstall "$ipad" dev.codingadventures.trestle
           trestle_ui_test_log="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.log"
+          trestle_ui_test_result="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.xcresult"
           (
             cd "$ios_linked_output/swiftui/iOS"
             TIMEFORMAT='KILN_TIMING xcodebuild_test app=trestle real_s=%R user_s=%U sys_s=%S'
-            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" -resultBundlePath "$trestle_ui_test_result" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
           )
           # The count, not just the exit status, as for Journal below.
           grep -q 'Executed 1 test, with 0 failures' "$trestle_ui_test_log"
@@ -6629,6 +7109,17 @@ jobs:
             time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
+      - name: Upload failed Trestle iPad UI diagnostics
+        if: failure() && runner.os == 'macOS' && steps.swift_runtime.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trestle-ipad-ui-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/mosaic-trestle-ios-ui-test.xcresult
+            ${{ runner.temp }}/mosaic-trestle-ios-ui-test.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       # UI89 §7 (steps 3 and 4): Trestle, Journal and Engram through the
       # Flutter backend, on iOS. Each engine is built as iOS dynamic
       # libraries. Flutter's native assets bundle a dylib as a framework, so
@@ -6678,7 +7169,7 @@ jobs:
       # merge, on runners that were already running out of disk.
 
       - name: Build concrete Mosaic TaskApp WinUI shell
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -6921,7 +7412,7 @@ jobs:
       # runtime's props on it. Linux cannot run WinUI, so this lane is where
       # the switch is exercised.
       - name: Resize the WinUI layout-variants fixture (UI48 §7.11)
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -6979,7 +7470,7 @@ jobs:
           Remove-Item Env:MOSAIC_APP_STATE_PATH -ErrorAction SilentlyContinue
 
       - name: Round-trip Rust engine through standard XAML binding
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -7055,7 +7546,7 @@ jobs:
       # above, so what is tested is what shipped; run here, rather than on
       # Linux, so the save's move-into-place runs on NTFS.
       - name: Check the XAML platform library headless
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -7080,7 +7571,7 @@ jobs:
           }
 
       - name: Upload failed Mosaic TaskApp WinUI diagnostics
-        if: failure() && runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true'
+        if: failure() && runner.os == 'Windows' && needs.detect.outputs.needs_mosaic_xaml_windows == 'true' && (matrix.pr_shard != true || matrix.shard_index == 0)
         uses: actions/upload-artifact@v7
         with:
           name: mosaic-xaml-taskapp-diagnostics
@@ -7118,7 +7609,7 @@ jobs:
       # This is clippy only — no tests. Driving GDI/Direct2D rendering tests on
       # a headless runner is a separate question from linting the source.
       - name: Clippy Windows-only Rust crates
-        if: needs.detect.outputs.needs_rust == 'true' && runner.os == 'Windows'
+        if: needs.detect.outputs.needs_rust == 'true' && runner.os == 'Windows' && (matrix.pr_shard != true || matrix.shard_index == 0)
         shell: bash
         run: |
           set -euo pipefail
@@ -7292,8 +7783,9 @@ jobs:
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"
       # above — this step runs the identical build-tool invocation, just
-      # forced and sharded, on every merge to main (and on a pull request
-      # labelled ci-full-build; see the detect job).
+      # forced and sharded, on the scheduled and dispatched full builds of
+      # main (and on a pull request labelled ci-full-build; see the detect
+      # job). Ordinary merges to main take the incremental step above.
       #
       # It used to pass `-jobs 1` whenever an OCaml switch was active. Sharding
       # v1 scattered the six OCaml packages over five shards, so five runners
@@ -7338,6 +7830,19 @@ jobs:
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
 
+      # UI95 section 7.2: the component-contract properties no single package
+      # can judge, and the exhaustive typo walk that the gate's own BUILD only
+      # samples. Full builds of main, one Linux shard; no job of its own. About
+      # 5 minutes from an empty target (release build 50 s, walk 4 minutes).
+      # !cancelled(): a red package elsewhere on this shard must not skip it.
+      - name: Reconcile component contracts
+        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
+          cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
+
       - name: Stage and validate BLE waiter receipts
         if: always() && runner.os == 'macOS'
         id: ble_receipt_stage
@@ -7374,6 +7879,10 @@ jobs:
   # D199 narrows native coverage to the resolver whose path/manifest behavior
   # differs across operating systems. The Linux BUILD still runs the complete
   # Go build-tool suite; this lane does not expand every Go package natively.
+  # The macOS row runs only in the daily cross-OS full build (cross_os_full):
+  # hosted macOS runners are scarce, and this 3-minute job was waiting one to
+  # three hours for one on every selected PR and main push. Windows stays
+  # per-change.
   go-build-tool-native-resolver:
     name: Go build-tool resolver (${{ matrix.runner }})
     needs: detect
@@ -7385,7 +7894,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-2025]
+        runner: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["macos-latest", "windows-2025"]' || '["windows-2025"]') }}
     env:
       GOFLAGS: -mod=readonly
     steps:
@@ -7440,6 +7949,9 @@ jobs:
       - name: Verify TensorFlow model CI binding
         working-directory: .
         run: python3 -S code/scripts/tests/test_tf_warrant_ci_gate.py
+      - name: Verify Keras model CI binding
+        working-directory: .
+        run: python3 -S code/scripts/tests/test_keras_warrant_ci_gate.py
       - name: Install Warrant compiler dependencies
         working-directory: code/packages/typescript/warrant-compiler
         run: npm ci --ignore-scripts
@@ -7486,6 +7998,12 @@ jobs:
       - name: Test TensorFlow Warrant model admission
         working-directory: code/packages/python/ml-framework-tf
         run: node --experimental-test-coverage --test-coverage-include='**/tools/tf_model_contract.mjs' tests/test_warrant_model.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate Keras embedding Warrant model
+        working-directory: code/packages/python/ml-framework-keras
+        run: node tools/validate_embedding_model.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test Keras Warrant model admission
+        working-directory: code/packages/python/ml-framework-keras
+        run: node --experimental-test-coverage --test-coverage-include='**/tools/embedding_model_contract.mjs' tests/test_embedding_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
 
   # SafeX's ignored million-scalar target is a separate full CI qualification,
   # selected through ci-gates.json and required by the existing roll-up.
@@ -7521,7 +8039,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Rust 1.100.0
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -7599,7 +8117,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, kiln-pilot, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -7617,9 +8135,14 @@ jobs:
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           FULL_BUILD: ${{ needs.detect.outputs.full_build }}
           DETECT_RESULT: ${{ needs.detect.result }}
+          CONTRACTS_REQUIRED: ${{ needs.detect.outputs.contracts_required }}
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
+          METADATA_CONTRACTS_RESULT: ${{ needs.contracts.outputs.metadata_contracts_result || 'skipped' }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          BUILD_TOOL_JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
+          BUILD_TOOL_KOTLIN_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          BUILD_TOOL_DART_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_dart_conformance }}
           BUILD_TOOL_SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}
           NEURAL_FRAMEWORK_REQUIRED: ${{ needs.detect.outputs.run_neural_framework_conformance }}
@@ -7627,6 +8150,7 @@ jobs:
           OCAML_CAPABILITY_RESULT: ${{ needs['ocaml-capability-gate'].result }}
           PHY_RESULT: ${{ needs['phy00-phy01-fixture-consumers'].result }}
           KILN_SANDBOX_RESULT: ${{ needs['kiln-sandbox'].result }}
+          KILN_PILOT_RESULT: ${{ needs['kiln-pilot'].result }}
           D18F_RESULT: ${{ needs['d18f-message-conformance'].result }}
           D18P_RESULT: ${{ needs['d18p-channel-conformance'].result }}
           D18Q_RESULT: ${{ needs['d18q-channel-key-grant-conformance'].result }}
@@ -7649,6 +8173,7 @@ jobs:
           VOS_CORE_WINDOWS_PACKAGES: ${{ needs.detect.outputs.vos_core_windows_packages }}
           VOS_CORE_WINDOWS_VALID: ${{ needs.detect.outputs.vos_core_windows_valid }}
           PR_SHARDED: ${{ needs.detect.outputs.pr_sharded }}
+          WINDOWS_PR_SHARDED: ${{ needs.detect.outputs.windows_pr_sharded }}
           MOSAIC_LINUX_RUNTIME_RESULT: ${{ needs['mosaic-linux-runtime'].result }}
           GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED: ${{ needs.detect.outputs.run_go_build_tool_native_resolver }}
           GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT: ${{ needs['go-build-tool-native-resolver'].result }}
@@ -7684,7 +8209,14 @@ jobs:
           fi
 
           echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT torch_embedding_warrant_model=$TORCH_EMBEDDING_WARRANT_MODEL_RESULT (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED) safex_rust_qualification=$SAFEX_PROFILE_RESULT (required: $SAFEX_PROFILE_REQUIRED)"
+          echo "kiln_pilot=$KILN_PILOT_RESULT"
           fail=0
+          # The Kiln pilot always runs (KILN22 section 8.2 rule 6), so only
+          # `success` passes: a skipped or missing pilot is not a green check.
+          case "$KILN_PILOT_RESULT" in
+            success) ;;
+            *) echo "::error::the Kiln pilot did not pass (result: $KILN_PILOT_RESULT)"; fail=1 ;;
+          esac
           # A selected conformance job may not silently skip: missing training
           # evidence must not become a green required check.
           case "$NEURAL_FRAMEWORK_REQUIRED:$NEURAL_FRAMEWORK_RESULT" in
@@ -7693,6 +8225,12 @@ jobs:
           esac
           if [ "$PR_SHARDED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
             echo "::error::adaptive PR sharding was selected but the aggregate build matrix did not succeed (result: $BUILD_RESULT)"
+            fail=1
+          fi
+          # The aggregate covers every Windows shard: one failed, cancelled or
+          # skipped shard leaves the Windows affected set partly unbuilt.
+          if [ "$WINDOWS_PR_SHARDED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
+            echo "::error::adaptive Windows PR sharding was selected but the aggregate build matrix did not succeed (result: $BUILD_RESULT)"
             fail=1
           fi
           if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_BUILD" != "true" ]; then
@@ -7727,13 +8265,39 @@ jobs:
               fail=1
             fi
           fi
-          case "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
-            true|false) ;;
-            *) echo "::error::source-input registry selector is missing or malformed ($BUILD_TOOL_SOURCE_REGISTRY_REQUIRED)"; fail=1 ;;
+          case "$CONTRACTS_RESULT" in
+            success) ;;
+            *) echo "::error::contracts job failed (result: $CONTRACTS_RESULT)"; fail=1 ;;
           esac
-          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
-            true:true:*:success|true:false:*:success|false:true:*:success|false:false:true:success|false:false:false:skipped) ;;
-            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, source registry: $BUILD_TOOL_SOURCE_REGISTRY_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          case "$CONTRACTS_REQUIRED:$METADATA_CONTRACTS_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::metadata contracts did not match their selector (required: $CONTRACTS_REQUIRED, result: $METADATA_CONTRACTS_RESULT)"; fail=1 ;;
+          esac
+          for selector in \
+            "$ADJ_CONSUMER_REQUIRED" \
+            "$BUILD_TOOL_CONFORMANCE_REQUIRED" \
+            "$BUILD_TOOL_JAVA_REQUIRED" \
+            "$BUILD_TOOL_KOTLIN_REQUIRED" \
+            "$BUILD_TOOL_DART_REQUIRED" \
+            "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED"; do
+            case "$selector" in
+              true|false) ;;
+              *) echo "::error::metadata consumer selector is missing or malformed ($selector)"; fail=1 ;;
+            esac
+          done
+          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_JAVA_REQUIRED:$BUILD_TOOL_KOTLIN_REQUIRED:$BUILD_TOOL_DART_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
+            *true*)
+              if [ "$CONSUMER_VALIDATION_RESULT" != success ]; then
+                echo "::error::metadata consumer validation was selected but did not succeed (result: $CONSUMER_VALIDATION_RESULT)"
+                fail=1
+              fi
+              ;;
+            *)
+              if [ "$CONSUMER_VALIDATION_RESULT" != skipped ]; then
+                echo "::error::metadata consumer validation ran without a selected consumer (result: $CONSUMER_VALIDATION_RESULT)"
+                fail=1
+              fi
+              ;;
           esac
           case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
             true:success|false:skipped) ;;

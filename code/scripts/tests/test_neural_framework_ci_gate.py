@@ -168,9 +168,14 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_JAVA_REQUIRED="false",
+            BUILD_TOOL_KOTLIN_REQUIRED="false",
+            BUILD_TOOL_DART_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
@@ -247,6 +252,47 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                     completed.stdout + completed.stderr,
                 )
 
+        # A selected Windows split is held to the same rule on its own: every
+        # Windows shard is part of the aggregate, so a failed, cancelled or
+        # skipped shard must fail the gate even when Linux was not split.
+        env.update(PR_SHARDED="false")
+        for windows_sharded, build_result, accepted in build_cases:
+            with self.subTest(windows_pr_sharded=windows_sharded, build=build_result):
+                env.update(
+                    WINDOWS_PR_SHARDED=windows_sharded,
+                    BUILD_RESULT=build_result,
+                    NEURAL_FRAMEWORK_REQUIRED="false",
+                    NEURAL_FRAMEWORK_RESULT="skipped",
+                )
+                completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0,
+                    accepted,
+                    completed.stdout + completed.stderr,
+                )
+
+        # The production shell has no default: a missing detector output is
+        # an unbound variable under `set -u`, never an implicit "false".
+        missing = {key: value for key, value in env.items() if key != "WINDOWS_PR_SHARDED"}
+        missing.update(BUILD_RESULT="success")
+        completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
+            [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+            env=missing,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("WINDOWS_PR_SHARDED", completed.stderr)
+
     @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash, available on CI")
     def test_actual_rollup_requires_selected_safex_profile(self) -> None:
         script = textwrap.dedent(self.rollup.split("        run: |\n", 1)[1])
@@ -261,6 +307,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
@@ -270,8 +317,12 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             SAFEX_PROFILE_REQUIRED="false",
             SAFEX_PROFILE_RESULT="skipped",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_JAVA_REQUIRED="false",
+            BUILD_TOOL_KOTLIN_REQUIRED="false",
+            BUILD_TOOL_DART_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
         )
@@ -344,6 +395,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
@@ -353,37 +405,93 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             SAFEX_PROFILE_REQUIRED="false",
             SAFEX_PROFILE_RESULT="skipped",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
         )
-        # (adj, conformance, source registry, consumer result, accepted)
-        cases = (
-            ("false", "false", "false", "skipped", True),
-            ("true", "false", "false", "success", True),
-            ("false", "true", "false", "success", True),
-            ("true", "true", "false", "success", True),
-            ("true", "false", "false", "skipped", False),
-            ("false", "true", "false", "failure", False),
-            ("false", "false", "false", "success", False),
-            ("true", "true", "false", "cancelled", False),
-            ("true", "false", "false", "", False),
-            ("", "false", "false", "skipped", False),
-            ("false", "malformed", "false", "skipped", False),
+        scope_cases = (
+            ("true", "success", "success", True),
+            ("false", "success", "skipped", True),
+            ("true", "success", "skipped", False),
+            ("true", "success", "cancelled", False),
+            ("true", "failure", "success", False),
+            ("false", "failure", "skipped", False),
+            ("false", "success", "success", False),
+            ("", "success", "skipped", False),
+        )
+        for required, job_result, metadata_result, accepted in scope_cases:
+            with self.subTest(
+                contracts_required=required,
+                contracts_result=job_result,
+                metadata_result=metadata_result,
+            ):
+                completed = subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c", script],
+                    env={
+                        **env,
+                        "ADJ_CONSUMER_REQUIRED": "false",
+                        "BUILD_TOOL_CONFORMANCE_REQUIRED": "false",
+                        "BUILD_TOOL_JAVA_REQUIRED": "false",
+                        "BUILD_TOOL_KOTLIN_REQUIRED": "false",
+                        "BUILD_TOOL_DART_REQUIRED": "false",
+                        "BUILD_TOOL_SOURCE_REGISTRY_REQUIRED": "false",
+                        "CONSUMER_VALIDATION_RESULT": "skipped",
+                        "CONTRACTS_REQUIRED": required,
+                        "CONTRACTS_RESULT": job_result,
+                        "METADATA_CONTRACTS_RESULT": metadata_result,
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(
+                    completed.returncode == 0, accepted, completed.stdout + completed.stderr
+                )
+        # (adj, conformance, Java, Kotlin, Dart, source registry, result, accepted)
+        cases = [
+            ("false", "false", "false", "false", "false", "false", "skipped", True),
+            ("true", "false", "false", "false", "false", "false", "success", True),
+            ("false", "true", "false", "false", "false", "false", "success", True),
+            ("true", "true", "false", "false", "false", "false", "success", True),
+            ("true", "false", "false", "false", "false", "false", "skipped", False),
+            ("false", "true", "false", "false", "false", "false", "failure", False),
+            ("false", "false", "false", "false", "false", "false", "success", False),
+            ("true", "true", "false", "false", "false", "false", "cancelled", False),
+            ("true", "false", "false", "false", "false", "false", "", False),
+            ("", "false", "false", "false", "false", "false", "skipped", False),
+            ("false", "malformed", "false", "false", "false", "false", "skipped", False),
             # A content-only PR selects just the source-registry step.
-            ("false", "false", "true", "success", True),
-            ("false", "false", "true", "skipped", False),
-            ("false", "false", "true", "failure", False),
-            ("false", "false", "", "skipped", False),
-            ("false", "false", "malformed", "skipped", False),
-        )
-        for adj_required, conformance_required, registry_required, consumer_result, accepted in cases:
+            ("false", "false", "false", "false", "false", "true", "success", True),
+            ("false", "false", "false", "false", "false", "true", "skipped", False),
+            ("false", "false", "false", "false", "false", "true", "failure", False),
+            ("false", "false", "false", "false", "false", "", "skipped", False),
+            ("false", "false", "false", "false", "false", "malformed", "skipped", False),
+        ]
+        for selector_index in (2, 3, 4):
+            for result, accepted in (("success", True), ("skipped", False), ("failure", False)):
+                selected = ["false"] * 8
+                selected[selector_index] = "true"
+                selected[6], selected[7] = result, accepted
+                cases.append(tuple(selected))
+            malformed = ["false"] * 8
+            malformed[selector_index] = "malformed"
+            malformed[6], malformed[7] = "skipped", False
+            cases.append(tuple(malformed))
+        for adj_required, conformance_required, java_required, kotlin_required, dart_required, registry_required, consumer_result, accepted in cases:
             with self.subTest(
                 adj=adj_required,
                 conformance=conformance_required,
+                java=java_required,
+                kotlin=kotlin_required,
+                dart=dart_required,
                 registry=registry_required,
                 result=consumer_result,
             ):
                 env.update(
                     ADJ_CONSUMER_REQUIRED=adj_required,
                     BUILD_TOOL_CONFORMANCE_REQUIRED=conformance_required,
+                    BUILD_TOOL_JAVA_REQUIRED=java_required,
+                    BUILD_TOOL_KOTLIN_REQUIRED=kotlin_required,
+                    BUILD_TOOL_DART_REQUIRED=dart_required,
                     BUILD_TOOL_SOURCE_REGISTRY_REQUIRED=registry_required,
                     CONSUMER_VALIDATION_RESULT=consumer_result,
                 )

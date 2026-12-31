@@ -2331,7 +2331,10 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
-        max_retries: 100,
+        // The generator below owns its retries: it redraws 100 times itself
+        // before it reports exhaustion.  The engine must not multiply that,
+        // or one exhausted case costs 101 * 100 draws and `discarded` lies.
+        max_retries: 0,
         max_shrink_steps: 1000,
         is_ci: std::env::var("CI").is_ok(),
     };
@@ -2519,6 +2522,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2678,7 +2687,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {
@@ -3696,8 +3704,8 @@ fn neg_prop_canon_init(fault: Fault) -> Verdict {
     prop_canon_init(fault).0
 }
 
-fn neg_fuz_canon_init(fault: Fault) -> Verdict {
-    fuz_canon_init(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_canon_init(fault: Fault) -> (Verdict, Stats) {
+    fuz_canon_init(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_canon_alloc_post(fault: Fault) -> Verdict {
@@ -3708,8 +3716,8 @@ fn neg_prop_canon_alloc_post(fault: Fault) -> Verdict {
     prop_canon_alloc_post(fault).0
 }
 
-fn neg_fuz_canon_alloc_post(fault: Fault) -> Verdict {
-    fuz_canon_alloc_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_canon_alloc_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_canon_alloc_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_canon_alloc_img(fault: Fault) -> Verdict {
@@ -3720,8 +3728,8 @@ fn neg_prop_canon_alloc_img(fault: Fault) -> Verdict {
     prop_canon_alloc_img(fault).0
 }
 
-fn neg_fuz_canon_alloc_img(fault: Fault) -> Verdict {
-    fuz_canon_alloc_img(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_canon_alloc_img(fault: Fault) -> (Verdict, Stats) {
+    fuz_canon_alloc_img(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_canon_free_post(fault: Fault) -> Verdict {
@@ -3732,8 +3740,8 @@ fn neg_prop_canon_free_post(fault: Fault) -> Verdict {
     prop_canon_free_post(fault).0
 }
 
-fn neg_fuz_canon_free_post(fault: Fault) -> Verdict {
-    fuz_canon_free_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_canon_free_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_canon_free_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_canon_free_img(fault: Fault) -> Verdict {
@@ -3744,8 +3752,8 @@ fn neg_prop_canon_free_img(fault: Fault) -> Verdict {
     prop_canon_free_img(fault).0
 }
 
-fn neg_fuz_canon_free_img(fault: Fault) -> Verdict {
-    fuz_canon_free_img(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_canon_free_img(fault: Fault) -> (Verdict, Stats) {
+    fuz_canon_free_img(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_alloc_policy(fault: Fault) -> Verdict {
@@ -3756,8 +3764,8 @@ fn neg_prop_alloc_policy(fault: Fault) -> Verdict {
     prop_alloc_policy(fault).0
 }
 
-fn neg_fuz_alloc_policy(fault: Fault) -> Verdict {
-    fuz_alloc_policy(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alloc_policy(fault: Fault) -> (Verdict, Stats) {
+    fuz_alloc_policy(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_alloc_safe(fault: Fault) -> Verdict {
@@ -3768,8 +3776,8 @@ fn neg_prop_alloc_safe(fault: Fault) -> Verdict {
     prop_alloc_safe(fault).0
 }
 
-fn neg_fuz_alloc_safe(fault: Fault) -> Verdict {
-    fuz_alloc_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alloc_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_alloc_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_safe(fault: Fault) -> Verdict {
@@ -3780,8 +3788,8 @@ fn neg_prop_free_safe(fault: Fault) -> Verdict {
     prop_free_safe(fault).0
 }
 
-fn neg_fuz_free_safe(fault: Fault) -> Verdict {
-    fuz_free_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_safety_alpha_build(fault: Fault) -> Verdict {
@@ -3792,8 +3800,8 @@ fn neg_prop_safety_alpha_build(fault: Fault) -> Verdict {
     prop_safety_alpha_build(fault).0
 }
 
-fn neg_fuz_safety_alpha_build(fault: Fault) -> Verdict {
-    fuz_safety_alpha_build(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_safety_alpha_build(fault: Fault) -> (Verdict, Stats) {
+    fuz_safety_alpha_build(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_safety_init(fault: Fault) -> Verdict {
@@ -3804,8 +3812,8 @@ fn neg_prop_safety_init(fault: Fault) -> Verdict {
     prop_safety_init(fault).0
 }
 
-fn neg_fuz_safety_init(fault: Fault) -> Verdict {
-    fuz_safety_init(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_safety_init(fault: Fault) -> (Verdict, Stats) {
+    fuz_safety_init(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3952,8 +3960,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/alloc_img/field-zero", "negctl", "alloc_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("canon_alloc_post", neg_fuz_canon_alloc_post), ("canon_alloc_img", neg_fuz_canon_alloc_img), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe)];
-        let caught: Vec<&str> = attacking("alloc_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("canon_alloc_post", neg_fuz_canon_alloc_post), ("canon_alloc_img", neg_fuz_canon_alloc_img), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe)];
+        let caught: Vec<&str> = attacking("alloc_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/example/alloc_out/wrong-ctor", "negctl", "alloc_out", "") }, || {
@@ -3972,8 +3980,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/alloc_out/wrong-ctor", "negctl", "alloc_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("canon_alloc_img", neg_fuz_canon_alloc_img), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe)];
-        let caught: Vec<&str> = attacking("alloc_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("canon_alloc_img", neg_fuz_canon_alloc_img), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe)];
+        let caught: Vec<&str> = attacking("alloc_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/example/alpha_w/field-zero", "negctl", "alpha_w", "") }, || {
@@ -4007,13 +4015,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/alpha_w/field-zero", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("canon_alloc_post", neg_fuz_canon_alloc_post), ("canon_free_post", neg_fuz_canon_free_post), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 7] = [("canon_alloc_post", neg_fuz_canon_alloc_post), ("canon_free_post", neg_fuz_canon_free_post), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/alpha_w/field-flip", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("canon_alloc_post", neg_fuz_canon_alloc_post), ("canon_free_post", neg_fuz_canon_free_post), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 7] = [("canon_alloc_post", neg_fuz_canon_alloc_post), ("canon_free_post", neg_fuz_canon_free_post), ("alloc_policy", neg_fuz_alloc_policy), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/example/cfg_b/field-zero", "negctl", "cfg_b", "") }, || {
@@ -4032,8 +4040,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/free_img/field-zero", "negctl", "free_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("canon_free_post", neg_fuz_canon_free_post), ("canon_free_img", neg_fuz_canon_free_img), ("free_safe", neg_fuz_free_safe)];
-        let caught: Vec<&str> = attacking("free_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("canon_free_post", neg_fuz_canon_free_post), ("canon_free_img", neg_fuz_canon_free_img), ("free_safe", neg_fuz_free_safe)];
+        let caught: Vec<&str> = attacking("free_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/exhaustive/free_out/wrong-ctor", "negctl", "free_out", "") }, || {
@@ -4047,8 +4055,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/free_out/wrong-ctor", "negctl", "free_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("free_safe", neg_fuz_free_safe)];
-        let caught: Vec<&str> = attacking("free_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("free_safe", neg_fuz_free_safe)];
+        let caught: Vec<&str> = attacking("free_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/example/init/field-flip", "negctl", "init", "") }, || {
@@ -4067,8 +4075,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_bitmap/negctl/fuzz/init/field-flip", "negctl", "init", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("canon_init", neg_fuz_canon_init), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("canon_init", neg_fuz_canon_init), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     suite

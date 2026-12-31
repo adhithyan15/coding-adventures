@@ -45,6 +45,7 @@ mod messages;
 mod wire;
 mod transport;
 mod local;
+mod local_buffer_pool;
 mod block_on;
 mod kernel_cache;
 
@@ -56,6 +57,9 @@ pub use messages::{
 };
 pub use transport::{Transport, TransportError};
 pub use local::LocalTransport;
+pub use local_buffer_pool::{
+    LocalAllocation, LocalBufferError, LocalBufferPool, LocalBufferTicket, LocalRelease,
+};
 pub use block_on::block_on;
 pub use kernel_cache::KernelCacheKey;
 pub use wire::WireError;

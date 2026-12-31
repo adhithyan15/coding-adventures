@@ -130,14 +130,6 @@ type RelexStats struct {
 	Budget   int64
 }
 
-// relexAlt is one way to re-read a token: from a token of kind from (whose
-// built-in type is fromType), in lexer mode mode.
-type relexAlt struct {
-	from     string
-	fromType lexer.TokenType
-	mode     string
-}
-
 // compileRelex resolves the grammar's relex rules for the engine: per
 // expected-id (the interned token name a kTok reports), the ways to re-read
 // a token as it, and the union of every rule's `from` kinds. A rule that the
@@ -148,8 +140,13 @@ func (c *Compiled) compileRelex(rules []grammartools.RelexRule) error {
 	if len(rules) == 0 {
 		return nil
 	}
-	c.relexAlts = make([][]relexAlt, len(c.expNames))
+	if err := checkRelexSize(rules); err != nil {
+		return err
+	}
+	c.relexTables = make([]*relexTable, len(c.expNames))
 	seen := map[string]bool{}
+	var kinds []relexKind
+	order := 0
 	for _, r := range rules {
 		if err := checkRelexRule(r); err != nil {
 			return err
@@ -157,16 +154,42 @@ func (c *Compiled) compileRelex(rules []grammartools.RelexRule) error {
 		for _, from := range r.From {
 			if !seen[from] {
 				seen[from] = true
-				c.relexable = append(c.relexable, relexKind{from, stringToTokenType(from)})
+				kinds = append(kinds, relexKind{from, stringToTokenType(from)})
 			}
 		}
 		id, ok := c.expIDs[r.Target]
 		if !ok {
 			continue // the grammar never expects this token, so never re-reads it
 		}
-		for _, from := range r.From {
-			c.relexAlts[id] = append(c.relexAlts[id], relexAlt{from, stringToTokenType(from), r.Mode})
+		if c.relexTables[id] == nil {
+			c.relexTables[id] = newRelexTable()
 		}
+		for _, from := range r.From {
+			c.relexTables[id].add(order, from, stringToTokenType(from), r.Mode)
+			order++
+		}
+	}
+	c.relexable = newKindSet(kinds)
+	return nil
+}
+
+// checkRelexSize holds a hand-built grammar to the caps a `relex:` section
+// is parsed under (grammartools.MaxRelexRules, MaxRelexFrom and
+// MaxRelexPairs), so the tables stay as small as a .grammar file allows.
+func checkRelexSize(rules []grammartools.RelexRule) error {
+	if len(rules) > grammartools.MaxRelexRules {
+		return fmt.Errorf("parser: too many relex rules: %d (max %d)", len(rules), grammartools.MaxRelexRules)
+	}
+	pairs := 0
+	for _, r := range rules {
+		if len(r.From) > grammartools.MaxRelexFrom {
+			return fmt.Errorf("parser: relex rule (line %d) has %d sources (max %d)",
+				r.LineNumber, len(r.From), grammartools.MaxRelexFrom)
+		}
+		pairs += len(r.From)
+	}
+	if pairs > grammartools.MaxRelexPairs {
+		return fmt.Errorf("parser: too many relex (target, from) pairs: %d (max %d)", pairs, grammartools.MaxRelexPairs)
 	}
 	return nil
 }
@@ -611,14 +634,7 @@ func (s *parseState) tryRelex(n *node) bool {
 	pos := s.pos
 	// Past the end this is the EOF or LEX_ERROR that ended the stream,
 	// which no rule re-reads (checkRelexRule refuses both as a source).
-	found := s.tok()
-	mode := ""
-	for _, alt := range s.c.relexAlts[n.exp] {
-		if tokenHasType(found, alt.from, alt.fromType) {
-			mode = alt.mode
-			break
-		}
-	}
+	mode := s.c.relexTables[n.exp].modeFor(s.tok())
 	if mode == "" {
 		return false
 	}
@@ -754,7 +770,11 @@ func (s *parseState) resetFurthest(index int) {
 // (The type argument is the lexer's snapshot type; Go does not infer it from
 // a concrete lexer. ExampleNewGrammarParserWithLexer runs this.)
 //
-// lx must be at the start of its input and used by nothing else. With no
+// lx must be at the start of its input (Offset 0) and used by nothing else:
+// the parser claims it (ResumableLexer.Claim), and refuses a lexer that is
+// not at offset 0 or that another parser has claimed (Parse then returns
+// ErrLexerInUse). Moving the lexer during the parse fails it (ErrLexerFailed,
+// wrapping ErrLexerMoved). With no
 // relex rules the parse gives exactly what NewGrammarParser gives on the
 // lexer's Tokenize output, tree and errors alike (the differential test
 // checks it over the repository's grammars), except that the stack-frame
@@ -771,9 +791,14 @@ func (s *parseState) resetFurthest(index int) {
 func NewGrammarParserWithLexer[S any](lx ResumableLexer[S], grammar *grammartools.ParserGrammar, opts Options) *GrammarParser {
 	c, err := compileCached(grammar)
 	p := &GrammarParser{compiled: c, compileErr: err, opts: opts}
-	if err == nil {
-		p.lazy = newLexerTokenSource(lx, c.relexable)
+	if err != nil {
+		return p
 	}
+	if err := claimFreshLexer(lx); err != nil {
+		p.compileErr = &GrammarParseError{Message: err.Error(), Err: ErrLexerInUse}
+		return p
+	}
+	p.lazy = newLexerTokenSource(lx, c.relexable)
 	return p
 }
 

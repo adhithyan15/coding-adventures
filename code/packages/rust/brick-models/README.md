@@ -24,7 +24,15 @@ model and the check would agree with itself. This crate is therefore kept apart 
 
 ```
 src/models/mod.rs            generated index, one `pub mod` per file (merge=union)
+src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRst, FILES
+src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES
+src/models/port_latch.rs     LatchModel { p, fault }, native(p), LatchCell, LatchRst, FILES
+src/models/read_reg.rs       ReadRegModel { p, fault }, native(p), ReadRegCell, ReadRegRst, FILES
+src/models/reset_sync.rs     ResetModel { p, fault }, native(p), released (closed form), ResetRst, FILES
+src/models/rom_image.rs      RomImageModel (new/wrong), native(rom), Fault, FILES (imports rom_model)
+src/models/rom_model.rs      RomModel: the image as a function, the model of the rom-cut
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES
+src/models/vga_timing.rs     VgaModel { p, fault }, native(p), machine_*, frame_pins, check_sequence, FILES
 ```
 
 `AdderModel` states `sum = a + b + cin` in `w + 1` bits through a form that differs from the
@@ -36,3 +44,15 @@ the two named sabotages (`CarryInInverted`, `CarryOutDropped`) used as engine co
 `cargo test`, `cargo clippy -D warnings`, `cargo doc -D warnings`, the capability analyzer
 (`--dir`, `--check-module`, `--verify-cert effect_certificate.json`) and tarpaulin at 95%.
 Evidence labels used by the receipts: tested, exhaustive, checked.
+
+`vga_timing` has two independent oracles besides the `BvDomain` model: a state machine of `if` chains
+(`machine_pins`, `machine_next`) and a counter-free closed form (`frame_pins`, `shape`).
+`check_sequence` runs the machine for two frames against the closed form (part 2 of the ING05 2.10
+pattern).  `Fault` selects the six named model sabotages.
+
+The three port models (B4) have three views each: the `BvDomain` form, a plain-integer form, and a
+behavioural oracle (`LatchCell`, `delayed`, `PortFile`).
+
+`rom_model` (B2) is the model of the `rom-cut` contract (`brick-proofs/contracts/rom-cut.md`): an
+image read as a function, 0 past its end.  `rom_image` checks the gate ROM against it in a second
+style (one comparator per word).

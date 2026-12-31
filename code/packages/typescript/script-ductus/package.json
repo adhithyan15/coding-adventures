@@ -6,24 +6,21 @@
   "main": "src/index.ts",
   "scripts": {
     "build": "tsc",
-    "generate:filmstrip-ledger": "vitest run tests/filmstrip-ledger.test.ts --mode write",
-    "check:filmstrip-ledger": "vitest run tests/filmstrip-ledger.test.ts",
-    "generate:stroke-ownership": "vitest run tests/stroke-ownership.test.ts --mode write",
+    "generate:filmstrip-ledger": "node --experimental-transform-types --import ./tests/resolve-ts.mjs tests/filmstrip-ledger.test.ts --write",
+    "check:filmstrip-ledger": "node --experimental-transform-types --import ./tests/resolve-ts.mjs --test tests/filmstrip-ledger.test.ts",
+    "generate:stroke-ownership": "node --experimental-transform-types --import ./tests/resolve-ts.mjs tests/stroke-ownership.test.ts --write",
     "shard:docs": "node ../human-language-data/dist/doc-shard-cli.js --shard code/packages/typescript/script-ductus/CHANGELOG.md",
     "unshard:docs": "node ../human-language-data/dist/doc-shard-cli.js --unshard code/packages/typescript/script-ductus/CHANGELOG.md",
     "check:doc-shards": "node ../human-language-data/dist/doc-shard-cli.js --check code/packages/typescript/script-ductus/CHANGELOG.md",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 \"tests/**/*.test.ts\"",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-include=\"tests/support/**/*.ts\" --test-coverage-include=tests/stroke-ownership-pins.ts --test-coverage-lines=95 --test-coverage-branches=88 --test-coverage-functions=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info \"tests/**/*.test.ts\" && node -e \"const fs=require('fs');const p=require('path');const seen=fs.readFileSync('node_modules/.lcov.info','utf8').split(p.sep).join('/').split(/\\r?\\n/);for(const f of fs.readdirSync('src',{recursive:true}).map(f=>f.split(p.sep).join('/')))if(f.endsWith('.ts')&&!f.endsWith('.d.ts')&&!seen.includes('SF:src/'+f))throw new Error('src/'+f+' is missing from the coverage report')\""
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "devDependencies": {
     "@coding-adventures/human-language-data": "file:../human-language-data",
-    "typescript": "^5.0.0",
-    "vite": "^8.4.4",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^25.0.0",
-    "@types/node": "^22.20.1"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^22.20.1",
+    "typescript": "^5.0.0"
   }
 }

@@ -11,6 +11,7 @@ use crate::registry::{RegisteredExecutor, Registry};
 use compute_ir::{ComputeGraph, ExecutorId};
 use executor_protocol::BackendProfile;
 use matrix_ir::Graph;
+use std::collections::HashMap;
 
 /// Errors produced by the runtime API.  Wraps both planner and
 /// registry errors plus future execution-path errors.
@@ -89,6 +90,19 @@ impl Runtime {
     /// Borrow the underlying registry for advanced inspection.
     pub fn registry(&self) -> &Registry {
         &self.registry
+    }
+
+    /// Plan against a caller-supplied snapshot of available logical buffer bytes.
+    ///
+    /// Executor IDs omitted from the snapshot have no budget restriction.
+    /// Planning can return a different placement when the ordinary plan exceeds
+    /// a budget. This operation only inspects allocations in the plan.
+    pub fn plan_with_memory_budget(
+        &self,
+        graph: &Graph,
+        available_bytes: &HashMap<ExecutorId, u64>,
+    ) -> Result<ComputeGraph, crate::MemoryPlanError> {
+        crate::plan_with_memory_budget(graph, self.registry(), available_bytes)
     }
 }
 

@@ -39,43 +39,45 @@ something the planner enforces.
 
 ### Neutral geometry fixtures
 
-The process-free `geometry2d-v1` and `bezier2d-flattening-v1` validators are
-repo-wide source-of-truth checks, not native package builds. The existing
-unconditional `contracts` job's "Verify repo-wide metadata contracts" Python
-step MUST run each validator and its focused unit tests on every pull request:
+The process-free `geometry2d-v1` and `bezier2d-flattening-v1` validators
+and their focused unit tests run in the metadata step. A fixture-only
+change selects that job even when it maps to no native package. Native
+fixture readers and their build-plan scheduling are separate conformance
+owners. The neutral check establishes the shared inputs' validity.
 
-```sh
-python3 code/scripts/geometry2d_conformance.py
-python3 -m unittest discover -s code/scripts/tests -p 'test_geometry2d_conformance.py'
-python3 code/scripts/bezier2d_flattening_conformance.py
-python3 -m unittest discover -s code/scripts/tests -p 'test_bezier2d_flattening_conformance.py'
-```
+## Incremental metadata checks and daily reconciliation
 
-Keep the job and this step free of an `if:` selector. A fixture-only change
-must reach these oracles even when it maps to no native package. Native fixture
-readers and their build-plan scheduling are separate conformance owners; a
-green neutral check does not establish native lane parity.
+The daily 00:00 UTC CI run on `main` MUST reconcile the complete metadata
+inventory. Manual dispatch and a forced full PR build also select the
+contracts job. The other scheduled runs still build the full package
+matrix, including package-owned checks.
 
-## Metadata checkout and historical evidence
+For incremental PRs and pushes, plan against the checked-out tree using
+the PR base SHA or the existing main push catch-up base. A change that
+only adds or edits top-level prose specifications may skip the contracts
+job. Workflow and checker changes, machine data, removals, type changes
+and renames all select it.
+Specifications read by metadata validators, including assumption and
+release ledgers, Windows/toolchain policy and workflow contract specs,
+are metadata inputs. Declare those document paths in the selector. If
+the change set cannot be classified, run the full job.
 
-The unconditional `contracts` job MUST keep the full commit/tree history and
-all branch/tag refs (`fetch-depth: 0`), including `origin/main`. Its checkout
-MUST materialize the complete tracked working tree. Barcode adoption evidence
-still compares pinned package trees and available implementation revisions;
-dependency-policy checks still read their trusted `origin/main` baseline.
+The benchmark content guard checks the changed files on incremental runs,
+including on the lightweight prose path. A policy input change or an
+unreliable changed-file scope selects the full scan. Reconciliation also
+runs the full scan. The required CI gate checks that the contracts
+job result matches a valid selector, including when it was skipped.
+For selected runs keep the full commit/tree history and working tree
+with `fetch-depth: 0` and `filter: blob:none`. Barcode evidence and
+dependency policies continue to use the available historical objects
+and baseline refs. The reconciliation run checks every Cargo root.
 
-Use `filter: blob:none` to defer historical file contents until Git needs
-them. Commit/tree identities and ancestry remain available, current source
-files are fetched during checkout, and historical baseline blobs are fetched
-on demand with the existing read-only repository permission. An unavailable
-required blob MUST fail its consumer; it MUST NOT be treated as a missing
-baseline or accepted provenance. Do not replace this with shallow history,
-sparse source selection, skipped contracts, or a larger job timeout. The
-existing 30-minute metadata-job budget remains in force.
-
-Validate this checkout with the barcode evidence tests, an initially absent
-historical baseline blob that loads on demand, a failed lazy-fetch control,
-and the complete metadata CI job on the final PR head.
+The TF01 bootstrap harness and fuzz-v1 validators and their focused
+tests are owned by the Python test-bootstrap package. Both build fronts
+run them. A change to either corpus, the validators or their tests, or
+their shared TFV helper must select that package. The daily full package
+build runs the same checks. Preserve the selection of the other language
+consumers of these inputs.
 
 ## Registry file
 
@@ -107,6 +109,37 @@ in the repo (`build-plan.json`, `.build-cache.json`, the conformance corpus).
   supports `**` for "zero or more complete path segments".
 - Both lists may be empty individually, but a gate with neither can never fire
   and is rejected at load time.
+- Package clauses normally match the prerequisite-closed `affected_packages`
+  set used by BUILD scheduling. The optional typed
+  `"package_match_scope": "impact"` matches changed packages, their downstream
+  dependents and test-trigger dependents, plus direct repository-input and
+  package-local consumers, before build-only prerequisites are added. Only the
+  Linux/Windows OS suites and Forme release gate opt in. Path clauses and
+  force/self-change fail-open behavior are unchanged; an unavailable impact
+  set selects all gates. See [VER-CI-DOCS-SUITE-SELECTOR](VER-CI-DOCS-SUITE-SELECTOR.md).
+
+The `build-linux-os-suites` gate keeps that impact scope for deciding whether
+its Linux package tests run. The delegated Forme cgroup root is also a host
+prerequisite of the affected-package build step, so setup must run when either
+the gate is selected or the current Linux worker's scheduled package closure
+contains `typescript/forme-sandbox-core` or `typescript/forme-sandbox-linux`.
+The existing Windows MSVC setup must likewise run when its existing toolchain
+or OS-suite conditions select it, or the current Windows worker's closure
+contains `typescript/forme-sandbox-windows`.
+
+Read the downloaded build plan before either setup: a Linux PR-shard worker
+reads its indexed `pr_shards` entry; a Windows PR-shard worker reads its
+indexed `windows_pr_shards` entry; a full-build worker reads its indexed
+`shards` entry; an unsharded worker reads the current platform's
+`platform_overrides[os].affected_packages` when present, otherwise
+`affected_packages`. A null affected-package set means all packages in the
+plan. For shard entries,
+`package_names` is the exact package closure executed by that worker. A missing
+or malformed plan or selected shard is an error, not evidence that setup is
+unnecessary. These host setups do not broaden the impact-scoped test gate or
+change their existing privilege and toolchain behavior. The Windows selector
+runs only on workers where the Windows package build runs, after Python setup;
+it uses isolated mode so it only needs the Python standard library.
 
 ## Why every gate needs BOTH lists
 
@@ -646,13 +679,20 @@ step. The matrix planner must publish both the selected canonical identifier lis
 and its required boolean; an unconditional final outcome guard must reject
 malformed, duplicate, unknown, mismatched, missing, skipped, cancelled, or failed
 native results when any core package was selected. The planner must assert that
-this selection produces exactly one unsharded `windows-2025` row for an
-incremental PR; the final result gate must require success of the selected
-Windows build aggregate. A green required aggregate with the Windows row omitted
-or the native test skipped is insufficient evidence.
+this selection produces Windows rows of which exactly one runs the VOS runtime
+step: the unsharded `windows-2025` row, or Windows PR shard index 0 when the
+Windows leg is split (see "Adaptive Windows pull-request sharding" in
+[`build-plan-sharding.md`](build-plan-sharding.md)). The runtime step and its
+unconditional outcome guard are both conditioned on that primary row
+(`matrix.pr_shard != true || matrix.shard_index == 0`), so the guard runs
+exactly where the step runs and still rejects a skipped or failed result
+there. The final result gate must require success of the selected Windows
+build aggregate, which covers every Windows shard. A green required aggregate
+with the Windows rows omitted, the primary row missing, or the native test
+skipped is insufficient evidence.
 
 This bounded step applies only to incremental pull requests, including
-adaptive-sharded PRs (where the Windows row remains one unsharded row). Preserve
+adaptive-sharded PRs, whether only Linux or also Windows is split. Preserve
 Linux and macOS plans and the meaning of existing full-build, push, manual, and
 schedule workflows. In particular, do not repeat this step on all 15 Windows
 cross-OS full-build shards; existing full-build package recipes retain their
@@ -662,19 +702,44 @@ the production matrix planner and assert selector-to-Windows-row, selector-to-
 Rust-setup, selector-to-runtime-command, and strict outcome-to-required-build
 rollup behavior, including false-green mutations. They must cover Windows
 override/fallback, empty/unbounded/malformed selections, an unrelated Rust
-package, and preservation of the two/three-shard adaptive Linux matrix.
+package, and preservation of the two/three-shard adaptive Linux matrix. They
+must also cover a split Windows leg: a planner mutation that leaves no primary
+Windows row, or that makes two rows primary, must be rejected, and a step
+condition that drops the primary-row predicate must fail the contract test.
 
-### Go capability analyzer native macOS tests
+**Amended 2026-12-22 (owner decision).** This section previously read: "The
+planner must assert that this selection produces exactly one unsharded
+`windows-2025` row for an incremental PR" and "This bounded step applies only
+to incremental pull requests, including adaptive-sharded PRs (where the Windows
+row remains one unsharded row)." That wording was written when the Windows PR
+leg was never split. It made Windows sharding impossible for exactly the deep
+Rust changes that need it: a replay of #21934's lexer change selects all five
+core packages, and that PR's single Windows job hit the 6-hour job limit. What
+the rule protects is that the native runtime runs once, on one row, and that
+its result cannot be lost; "exactly one row runs the step" keeps that, and the
+gate still requires every Windows shard to succeed, so VOS coverage does not
+weaken.
 
-The `build-macos-os-suites` gate MUST include `go/ca-capability-analyzer`.
-Its package tests exercise path and architecture behavior that differs on macOS,
-including physical test-owned temporary roots and the native architecture
-selector. An affected analyzer package MUST set `RUN_MACOS_OS_SUITES`, which
-retains `macos-latest` in the PR build matrix; the normal affected-package build
-then runs the module tests on that runner. This is package-specific: unrelated
-Go-only changes MUST NOT add the macOS leg. The real registry evaluator MUST
-have a positive analyzer-package case and an unrelated-Go negative case, and
-the production build-matrix planner MUST replay both selections.
+### Go capability analyzer native macOS tests (daily only)
+
+No registry gate may add a macOS row to a pull-request build matrix. The
+`build-macos-os-suites` gate that used to do so (for `go/ca-capability-analyzer`,
+`typescript/forme-sandbox-core`, `typescript/forme-sandbox-macos`, the ADJ
+containment script and FM02) was removed: GitHub-hosted macOS runners are scarce
+enough that PR macOS legs queued for hours and were mostly cancelled before a
+runner picked them up, so they held pull requests without producing evidence.
+
+The analyzer's package tests still exercise path and architecture behavior that
+differs on macOS, including physical test-owned temporary roots and the native
+architecture selector, and the Forme and ADJ suites remain gated on
+`runner.os == 'macOS'`. They run in the daily cross-OS full build
+(`cross_os_full`), which repeats every Linux shard on `macos-latest`. A
+macOS-only regression therefore reaches main and is caught by that run, up to a
+day later, and is fixed forward. The real registry evaluator MUST show that no
+gate id names macOS and that analyzer, Forme-sandbox and ADJ-containment changes
+fire no such gate, and the production build-matrix planner MUST emit no
+`macos-latest` row for a pull request, even with a stale `RUN_MACOS_OS_SUITES`
+flag in its environment.
 
 ### Portable evaluation boundary
 
@@ -834,7 +899,12 @@ them distinct from the existing `needs_<lang>` toolchain flags, which
 
 The Go build tool has an OS-sensitive Cargo path and manifest resolver. A change
 to `code/programs/go/build-tool` must schedule a focused native resolver suite on
-`macos-latest` and `windows-2025`; the ordinary Linux build remains in place.
+`windows-2025`; the ordinary Linux build remains in place. The `macos-latest`
+leg of the same job runs only in the daily cross-OS full build
+(`cross_os_full`): hosted macOS runners are scarce enough that this 3-minute
+leg was waiting one to three hours on every selected pull request and main
+push, so a macOS-only resolver regression is caught by the daily run, up to a
+day after it merges.
 This is a distinct gate, not a reason to run every affected Go package on every
 platform. The job key is `go-build-tool-native-resolver`, and its registry entry
 uses the exact owning package `go/programs/build-tool` plus raw changed-path

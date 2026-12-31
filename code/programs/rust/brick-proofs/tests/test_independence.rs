@@ -2,7 +2,25 @@
 //! planted text; then on the real tree.
 
 mod common;
-use brick_models::models::ripple_adder::FILES;
+use brick_models::models::{
+    gpio, input_sync, port_latch, read_reg, reset_sync, ripple_adder, rom_image, vga_timing,
+};
+
+/// Every model file of every registered brick.
+fn model_files() -> Vec<(&'static str, &'static str)> {
+    gpio::FILES
+        .iter()
+        .chain(input_sync::FILES.iter())
+        .chain(port_latch::FILES.iter())
+        .chain(read_reg::FILES.iter())
+        .chain(reset_sync::FILES.iter())
+        .chain(ripple_adder::FILES.iter())
+        // rom_image lists rom_model.rs, which it imports
+        .chain(rom_image::FILES.iter())
+        .chain(vga_timing::FILES.iter())
+        .copied()
+        .collect()
+}
 use brick_proofs::independence::*;
 use common::*;
 
@@ -169,9 +187,14 @@ fn the_real_tree_is_independent() {
     let ctx = real_ctx();
     assert_eq!(brick_proofs::conform::manifest_edges(&ctx).unwrap(), []);
     // the real model files name no builder, and import nothing else
-    for (name, text) in FILES {
+    for (name, text) in model_files() {
         assert!(builder_names(text).is_empty(), "{name}");
-        assert!(model_imports(text).is_empty(), "{name}");
+        let imports: Vec<String> = model_imports(text).into_iter().collect();
+        if name == "rom_image.rs" {
+            assert_eq!(imports, ["rom_model.rs"]);
+        } else {
+            assert!(imports.is_empty(), "{name}: {imports:?}");
+        }
     }
     // every model file in the directory is listed by some brick (no orphan model)
     let dir = packages_root().join("brick-models/src/models");
@@ -181,7 +204,7 @@ fn the_real_tree_is_independent() {
         .filter(|n| n != "mod.rs")
         .collect();
     on_disk.sort();
-    let mut listed: Vec<String> = FILES.iter().map(|(n, _)| n.to_string()).collect();
+    let mut listed: Vec<String> = model_files().iter().map(|(n, _)| n.to_string()).collect();
     listed.sort();
     assert_eq!(on_disk, listed);
 }
@@ -498,7 +521,7 @@ fn fix_5_byte_and_c_string_prefixes_are_lexed() {
 
 #[test]
 fn fix_5_the_worked_models_hide_nothing_and_a_brick_file_defines_none() {
-    for (name, text) in FILES {
+    for (name, text) in model_files() {
         assert!(hidden_imports(name, text).is_empty(), "{name}");
     }
     let brick = std::fs::read_to_string(program_dir().join("src/bricks/ripple_adder.rs")).unwrap();

@@ -3,7 +3,6 @@ package legacy
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"strings"
 )
@@ -57,12 +56,12 @@ func checkExactKeys(raw []byte, t reflect.Type) error {
 		seen := map[string]bool{}
 		for i, k := range keys {
 			if seen[k] {
-				return fmt.Errorf("duplicate key %q", short(k))
+				return errDuplicateKey(short(k))
 			}
 			seen[k] = true
 			ft, ok := fields[k]
 			if !ok {
-				return fmt.Errorf("key %q is not a field name (names are case-exact)", short(k))
+				return errNotFieldName(short(k))
 			}
 			if err := checkExactKeys(vals[i], ft); err != nil {
 				return err
@@ -76,7 +75,7 @@ func checkExactKeys(raw []byte, t reflect.Type) error {
 		seen := map[string]bool{}
 		for i, k := range keys {
 			if seen[k] {
-				return fmt.Errorf("duplicate key %q", short(k))
+				return errDuplicateKey(short(k))
 			}
 			seen[k] = true
 			if err := checkExactKeys(vals[i], t.Elem()); err != nil {

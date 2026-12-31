@@ -1,0 +1,14 @@
+-- expect: W0817
+-- row: VER04y 3.2 a field of List
+-- phase: check
+-- message: the state type: `List<Bits<4>>` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
+warrant t v1 profile machine
+  record S(a: List<Bits<4>>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = true
+  model s_step(s: S, e: I) -> S = s
+  machine M:
+    state S
+    inputs I
+    init s_init
+    step s_step

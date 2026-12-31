@@ -62,10 +62,12 @@
 %
 % That single sentence fixes all four rows: it states that LIKE poles — which
 % it glosses as "North to North" — REPEL, and that OPPOSITE poles — which it
-% glosses as "North to South" — ATTRACT. An ADJ `table` carries ONE provenance
-% envelope, so the `source`/`locator`/`trust` below hold that span, and every
-% row is a token drawn straight from it. The source is a primary U.S.
-% government NASA science-education page (nasa.gov), so `trust authoritative`.
+% glosses as "North to South" — ATTRACT. An ADJ `table` has one envelope
+% `source`; further sentences belong in `cites` clauses, and a row may carry
+% its own `{ … }` block (ADJ-TABLES RS-5e). Here, the
+% `source`/`locator`/`trust` below hold that span, and every row is a token
+% drawn straight from it. The source is a primary U.S. government NASA
+% science-education page (nasa.gov), so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

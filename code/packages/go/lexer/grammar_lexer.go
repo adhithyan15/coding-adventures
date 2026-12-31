@@ -32,6 +32,7 @@ package lexer
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	grammartools "github.com/adhithyan15/coding-adventures/code/packages/go/grammar-tools"
 )
@@ -340,6 +341,9 @@ func (ctx *LexerContext) PrecededByNewline() bool {
 type GrammarLexer struct {
 	// c is the shared, immutable compiled grammar.
 	c *Compiled
+
+	// claimed records that a parser took this lexer for its own (Claim).
+	claimed atomic.Bool
 
 	source string
 	pos    int

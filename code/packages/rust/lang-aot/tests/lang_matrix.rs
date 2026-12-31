@@ -2302,6 +2302,96 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — #21479 -- `true` is a bool primary in an `if` condition (the issue's first reproducer).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { if true { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `false` is a bool primary: `let b: bool = false;` then `if b` is not taken.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let b: bool = false; if b { return 9; } return 7; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- a bool parameter passed the literal `false` takes the else branch.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(b: bool) -> u8 { if b { return 9; } return 7; } fn main() -> u8 { return f(false); }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `!!true` is true.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { if !!true { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- a bool `const` initialised with `true`, read in a condition.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "const T: bool = true; fn main() -> u8 { if T { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `fn main() -> bool { return true; }` is a bool function result; the caller branches on it.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn t() -> bool { return true; } fn main() -> u8 { if t() { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `let b: bool = x > y` over u4 operands (the issue's second reproducer): 3 > 5 is false.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u4 = 3; let y: u4 = 5; let b: bool = x > y; if b { return 1; } return 0; }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `let b: bool = x < y` over u4 operands: 3 < 5 is true.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u4 = 3; let y: u4 = 5; let b: bool = x < y; if b { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `let b: bool = x >= y` over u8 operands compares at full width: 200 >= 100 is true.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 200; let y: u8 = 100; let b: bool = x >= y; if b { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Oct — `let` + `if` + comparison; `main` is void so the process exits 0.
     Prog {
         lang: Language::Oct,
@@ -12961,34 +13051,18 @@ fn run_llvm(p: &Prog) -> Option<RunResult> {
     let exe = dir.path().join("prog");
     let mut cmd = Command::new("clang");
     cmd.arg("-x").arg("ir").arg(&ll_path);
-    // Link the tagged-value lisp runtime iff the program calls a `__dyn_*`
-    // primitive (cons/car/box_int/… — McCarthy Lisp + Twig dynamic values,
-    // E6d-2b), OR a plain `__twig_gc_alloc`/`__twig_alloc_bytes`/
-    // `__twig_alloc_ref_array_bytes`/`__twig_gc_live_bytes` call with no
-    // `__dyn_*` alongside it — the shape introduced by routing
-    // `alloc_bytes`/`alloc_array` (Brainfuck's tape / LANG-FULL E5 arrays,
-    // including plain typed-language arrays like ALGOL's that never touch a
-    // `__dyn_*` primitive) through the same GC-tracked allocator records/cons
-    // cells already used (Twig GC completion round). `dynval_runtime.c`
-    // implements the tagged-word model and calls the conservative GC, which
-    // now lives in the `gc-core-capi` staticlib (twig_gc.c was retired in
-    // #118b-2b); `twig_runtime.c` supplies `__twig_alloc_bytes` itself, *and*
-    // its own `__twig_input_i64`/`__twig_input_str`/`__twig_str_concat`/
-    // `__twig_str_eq`/`__twig_str_cmp` — the same five functions
-    // `PRINT_RUNTIME_C` below also defines a simpler standalone version of.
-    //
-    // `__twig_alloc_ref_array_bytes` (array reference-tracing fix, Twig GC
-    // completion round) is `alloc_array`'s new allocator — a fresh symbol
-    // `__twig_alloc_bytes`'s own check above never catches, so every ALGOL/
-    // Twig program using an array (which no longer emits `@__twig_alloc_bytes`
-    // at all) would silently link WITHOUT `twig_runtime.c` and fail with an
-    // undefined-symbol linker error, misreported by this harness as "did not
-    // complete" rather than a clear link failure. Found by running the full
-    // matrix after the array reference-tracing fix, not assumed.
+    // These symbols require the real runtime, including compiled arrays
+    // whose allocation helpers link against the collector.
     let uses_gc_runtime = ll.contains("@__dyn_")
         || ll.contains("@__twig_gc_alloc")
         || ll.contains("@__twig_alloc_bytes")
-        || ll.contains("@__twig_alloc_ref_array_bytes")
+        || ll.contains("@__twig_alloc_byte_buffer")
+        || ll.contains("@__twig_load_byte")
+        || ll.contains("@__twig_store_byte")
+        || ll.contains("@__twig_load_field")
+        || ll.contains("@__twig_store_field")
+        || ll.contains("@__twig_alloc_array")
+        || ll.contains("@__twig_alloc_ref_array")
         || ll.contains("@__twig_gc_live_bytes")
         // Runtime slices must execute the production bounds-checked helper.
         || ll.contains("@__twig_str_slice")
@@ -17239,7 +17313,7 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
         // `bool` return / static / argument / `&&` rows on all eight columns
         // (48 cells).
-        (Language::Nib, 76, 604),
+        (Language::Nib, 85, 676),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30818,7 +30892,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 76);
+    assert_eq!(executed, 85);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 

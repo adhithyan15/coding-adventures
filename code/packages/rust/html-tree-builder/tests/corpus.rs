@@ -107,7 +107,10 @@ fn fragment_context(line: &str) -> FragmentContext {
 }
 
 fn tree_for(case: &Case, scripting: HtmlScriptingMode) -> Option<Vec<String>> {
-    let options = TreeBuilderOptions { scripting };
+    let options = TreeBuilderOptions {
+        scripting,
+        ..TreeBuilderOptions::default()
+    };
     let lines = match &case.fragment {
         Some(context) => parse_fragment(&case.data, &fragment_context(context), options)
             .ok()

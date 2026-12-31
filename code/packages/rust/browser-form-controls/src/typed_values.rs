@@ -40,6 +40,20 @@ pub fn normalize_color(value: &str) -> Option<String> {
         .then(|| value.to_ascii_lowercase())
 }
 
+/// The step a temporal type uses when `step` supplies none: one minute for
+/// times, otherwise one day, month or week. Always positive.
+fn default_step(kind: ControlKind) -> i64 {
+    match kind {
+        ControlKind::Time | ControlKind::DateTimeLocal => 60 * MILLIS_PER_SECOND,
+        _ => 1,
+    }
+}
+
+/// The `step` attribute counted in the type's unit (milliseconds for times;
+/// days, months or weeks otherwise). `None` means the string supplies no
+/// usable step, including one that rounds to zero in that unit, so the default
+/// step applies. A returned step is therefore always positive and safe to
+/// divide by.
 pub fn parse_typed_step(kind: ControlKind, value: &str) -> Option<i64> {
     let value = value.trim().parse::<f64>().ok()?;
     if !value.is_finite() || value <= 0.0 {
@@ -57,7 +71,10 @@ pub fn parse_typed_step(kind: ControlKind, value: &str) -> Option<i64> {
     {
         return None;
     }
-    Some(scaled as i64)
+    // Nothing smaller than one unit can be counted: a tiny positive number
+    // passes the whole-number tolerance above but rounds to zero.
+    let units = scaled.round() as i64;
+    (units > 0).then_some(units)
 }
 
 pub fn typed_constraints(
@@ -70,13 +87,9 @@ pub fn typed_constraints(
     let maximum = max.and_then(|value| parse_typed_value(kind, value).map(|value| value.scalar));
     let authored_step = step.map(str::trim);
     let validates_step = authored_step != Some("any");
-    let default_step = match kind {
-        ControlKind::Time | ControlKind::DateTimeLocal => 60 * MILLIS_PER_SECOND,
-        _ => 1,
-    };
     let step = authored_step
         .and_then(|value| parse_typed_step(kind, value))
-        .unwrap_or(default_step);
+        .unwrap_or_else(|| default_step(kind));
     TypedValueConstraints {
         minimum,
         maximum,
@@ -92,7 +105,14 @@ pub fn step_typed_value(
     forward: bool,
 ) -> Option<String> {
     let base = i128::from(constraints.minimum.unwrap_or(0));
-    let step = i128::from(constraints.step);
+    // `TypedValueConstraints` can be built by hand, so do not trust its step
+    // to be positive. The arithmetic is in `i128`, where `i64` inputs cannot
+    // overflow.
+    let step = i128::from(if constraints.step > 0 {
+        constraints.step
+    } else {
+        default_step(kind)
+    });
     let current = parse_typed_value(kind, value).map(|value| i128::from(value.scalar));
     let mut next = match current {
         Some(current) if constraints.validates_step && (current - base) % step != 0 => {
@@ -309,100 +329,4 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_and_normalizes_every_temporal_family() {
-        for (kind, authored, normalized) in [
-            (ControlKind::Date, "2024-02-29", "2024-02-29"),
-            (ControlKind::Month, "2024-07", "2024-07"),
-            (ControlKind::Week, "2020-W53", "2020-W53"),
-            (ControlKind::Time, "09:30:05.120", "09:30:05.12"),
-            (
-                ControlKind::DateTimeLocal,
-                "2024-02-29T09:30:05.120",
-                "2024-02-29T09:30:05.12",
-            ),
-        ] {
-            assert_eq!(
-                parse_typed_value(kind, authored).unwrap().normalized,
-                normalized
-            );
-        }
-        assert!(parse_typed_value(ControlKind::Date, "2023-02-29").is_none());
-        assert!(parse_typed_value(ControlKind::Week, "2021-W53").is_none());
-        assert!(parse_typed_value(ControlKind::Time, "24:00").is_none());
-    }
-
-    #[test]
-    fn steps_temporal_values_with_bounds_and_alignment() {
-        let constraints = typed_constraints(
-            ControlKind::Date,
-            Some("2024-01-01"),
-            Some("2024-01-09"),
-            Some("2"),
-        );
-        assert_eq!(
-            step_typed_value(ControlKind::Date, "2024-01-02", constraints, true).as_deref(),
-            Some("2024-01-03")
-        );
-        assert_eq!(
-            step_typed_value(ControlKind::Date, "2024-01-09", constraints, true).as_deref(),
-            Some("2024-01-09")
-        );
-        let time = typed_constraints(ControlKind::Time, None, None, Some("0.5"));
-        assert_eq!(
-            step_typed_value(ControlKind::Time, "12:00", time, true).as_deref(),
-            Some("12:00:00.5")
-        );
-        assert_eq!(parse_typed_step(ControlKind::Time, "0.001"), Some(1));
-        assert_eq!(parse_typed_step(ControlKind::Date, "2"), Some(2));
-        assert!(parse_typed_step(ControlKind::Date, "0.5").is_none());
-        assert!(parse_typed_step(ControlKind::Time, "0.0001").is_none());
-    }
-
-    #[test]
-    fn temporal_scalars_round_trip_across_calendar_boundaries() {
-        for days in (-25_567..=47_847).step_by(37) {
-            let formatted = format_typed_value(ControlKind::Date, days).unwrap();
-            assert_eq!(
-                parse_typed_value(ControlKind::Date, &formatted)
-                    .unwrap()
-                    .scalar,
-                days
-            );
-        }
-        for months in (-840..=1_560).step_by(11) {
-            let formatted = format_typed_value(ControlKind::Month, months).unwrap();
-            assert_eq!(
-                parse_typed_value(ControlKind::Month, &formatted)
-                    .unwrap()
-                    .scalar,
-                months
-            );
-        }
-        for weeks in (-3_650..=6_780).step_by(13) {
-            let formatted = format_typed_value(ControlKind::Week, weeks).unwrap();
-            assert_eq!(
-                parse_typed_value(ControlKind::Week, &formatted)
-                    .unwrap()
-                    .scalar,
-                weeks
-            );
-        }
-        assert_eq!(
-            parse_typed_value(ControlKind::Week, "1970-W01")
-                .unwrap()
-                .scalar,
-            0
-        );
-    }
-
-    #[test]
-    fn normalizes_simple_colors() {
-        assert_eq!(normalize_color("#A0b1C2").as_deref(), Some("#a0b1c2"));
-        assert!(normalize_color("red").is_none());
-        assert!(normalize_color("#abcd").is_none());
-    }
-}
+mod tests;

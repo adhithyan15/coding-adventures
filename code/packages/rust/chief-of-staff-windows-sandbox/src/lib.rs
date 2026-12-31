@@ -25,6 +25,7 @@
 //!     re-verifies the agent through its held handle
 //!     the path is exactly that handle's final path
 //!     the agent's own AppContainer SID (profile only during creation)
+//!     claims the agent; removes what an earlier run left (the ledger)
 //!     one ACE on the image: that SID may read and run it
 //!   spawn(arguments, environment)
 //!     a job: kill on close, one process, no UI
@@ -113,7 +114,8 @@
 //!
 //! An LPAC token reads nothing ALL APPLICATION PACKAGES may, its own image
 //! included. So `WindowsConfinement::prepare_verified` adds one ACE to the
-//! image: this SID may read and execute it.
+//! image: this SID may read and execute it. It is removed when the agent has
+//! exited.
 //!
 //! ## Direct grants (P2.8c)
 //!
@@ -139,7 +141,9 @@
 //! must be a regular file and not a reparse point, at exactly its final
 //! path, owned and writable only as an executable must be, and not the
 //! agent's own image. Once the agent has exited, every ACE naming its SID
-//! is removed from the file again. The working directory is the
+//! is removed from the file again, and from the image. A supervisor that
+//! dies first, or a removal that fails, is caught by the grant ledger
+//! ([`GrantSession`]) at the next preparation. The working directory is the
 //! system directory, which ALL RESTRICTED APPLICATION PACKAGES (S-1-15-2-2,
 //! which LPAC keeps) may read.
 //!
@@ -160,11 +164,18 @@ use capability_cage::{Action, Category};
 use capability_os_sandbox::{OsFamily, PlanRejection, SandboxCoverage, SandboxPlan};
 use std::fmt;
 
+mod ledger;
+pub use ledger::{
+    Access, AccessEntry, AccessError, AccessList, GrantError, GrantLedgerStore, GrantSession,
+    SaveError, StoredRecord,
+};
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    is_less_privileged_app_container, ConfinedChild, SpawnRequest, WindowsConfinement,
+    explicit_entries, is_less_privileged_app_container, ConfinedChild, SpawnRequest,
+    WindowsConfinement,
 };
 
 /// The variable that carries the values of the handles passed on to the
@@ -194,6 +205,10 @@ pub enum ConfinementError {
     Container(String),
     /// The ACE that lets the agent read its own image could not be set.
     ImageAccess(String),
+    /// The grant ledger could not be read or saved, or is corrupt.
+    Ledger(String),
+    /// An access entry from this or an earlier run could not be removed.
+    Revoke(String),
     /// The caller sets an environment variable outside the closed set
     /// (S-I4a), or a value that is not plain.
     Environment(String),
@@ -222,6 +237,8 @@ impl fmt::Display for ConfinementError {
             Self::Executable(why) => write!(f, "executable refused: {why}"),
             Self::Container(why) => write!(f, "AppContainer refused: {why}"),
             Self::ImageAccess(why) => write!(f, "image access entry refused: {why}"),
+            Self::Ledger(why) => write!(f, "grant ledger refused: {why}"),
+            Self::Revoke(why) => write!(f, "access entries not removed: {why}"),
             Self::Environment(why) => write!(f, "agent environment refused: {why}"),
             Self::Argument(why) => write!(f, "argument refused: {why}"),
             Self::Create(why) => write!(f, "process creation failed: {why}"),
@@ -231,6 +248,16 @@ impl fmt::Display for ConfinementError {
 }
 
 impl std::error::Error for ConfinementError {}
+
+impl From<GrantError> for ConfinementError {
+    fn from(error: GrantError) -> Self {
+        match error {
+            GrantError::Ledger(why) => Self::Ledger(why),
+            GrantError::Revoke(failures) => Self::Revoke(failures.join("; ")),
+            GrantError::Grant(why) => Self::Grant(why),
+        }
+    }
+}
 
 /// The plan is one this applier can run: for Windows, launchable, and with
 /// no `Direct` rule but file reads ([`direct_read_grants`], P2.8c).
@@ -251,7 +278,7 @@ pub fn check_plan(plan: &SandboxPlan) -> Result<(), ConfinementError> {
 ///   Direct fs:read   C:\data\in.txt   →  "C:\data\in.txt"
 ///   Direct fs:write  ...                →  Unsupported: no-write-up
 ///   Direct fs:create / delete / list    →  Unsupported: a whole directory
-///   Brokered or LaunchTime rules        →  not a grant; skipped
+///   Brokered, LaunchTime or Ambient     →  not a grant; skipped
 /// ```
 ///
 /// The paths are only syntactically exact here (`capability-os-sandbox`
@@ -523,6 +550,35 @@ mod tests {
 
     fn text(units: &[u16]) -> String {
         String::from_utf16(units).unwrap()
+    }
+
+    #[test]
+    fn an_ambient_rule_neither_refuses_the_plan_nor_grants_anything() {
+        // The base of an AppContainer launch leaves randomness, the clock and
+        // threads to every process (D18S S-P1a, #22161, #22549): the job
+        // counts processes, not threads, and a container with no capabilities
+        // gates named resources. So the applier has nothing to add or take.
+        // The plan is plain data, so this runs on any host.
+        for (category, action) in [
+            ("rand", "read"),
+            ("time", "read"),
+            ("time", "sleep"),
+            ("thread", "spawn"),
+            ("thread", "message"),
+        ] {
+            let manifest = format!(
+                r#"{{"version": 1, "package": "rust/agent", "justification": "x",
+                     "capabilities": [{{"category": "{category}", "action": "{action}",
+                                        "target": "*", "justification": "x"}}]}}"#
+            );
+            let plan = capability_os_sandbox::plan_from_json(&manifest, OsFamily::Windows).unwrap();
+            assert_eq!(check_plan(&plan), Ok(()), "{category}:{action}");
+            assert_eq!(
+                direct_read_grants(&plan),
+                Ok(Vec::new()),
+                "{category}:{action}"
+            );
+        }
     }
 
     #[test]

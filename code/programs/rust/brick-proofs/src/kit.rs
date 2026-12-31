@@ -59,6 +59,46 @@ pub struct SetInfo {
     pub obligations: Vec<String>,
 }
 
+/// How strong a piece of evidence is.  The ladder of ING05 and VER18 is
+/// `tested < bounded(N) < exhaustive < checked`; **`bounded(N)` is deliberately not a variant**:
+/// ING05 2.10 says a time-dependent brick never labels a waveform `bounded(N)`, so a part of the
+/// pattern that cannot be stated here is not expressible at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rung {
+    /// Run on chosen inputs; says nothing about the others.
+    Tested,
+    /// Every case of a stated finite domain was run (enumeration, or a whole period of a machine
+    /// with no inputs after reset).
+    Exhaustive,
+    /// A SAT miter whose DRAT certificate an independent checker accepted.
+    Checked,
+}
+
+impl Rung {
+    /// The word a report prints.
+    pub fn word(self) -> &'static str {
+        match self {
+            Rung::Tested => "tested",
+            Rung::Exhaustive => "exhaustive",
+            Rung::Checked => "checked",
+        }
+    }
+}
+
+/// One part of the ING05 2.10 pattern that is **not a receipt row**: parts 2 and 3 (part 1 is the
+/// receipt's own rows, read by `conform`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternPart {
+    /// 2 or 3.
+    pub part: u8,
+    /// What was run and over what, in one sentence.
+    pub what: String,
+    /// The rung the evidence earns.
+    pub rung: Rung,
+    /// The method, in a few words.
+    pub how: String,
+}
+
 /// What the callback of [`BrickProof::prove`] is: the engine, handed the whole job list.
 pub type Engine<'a> = dyn FnMut(&[Job<'_>]) -> Result<String, Failure> + 'a;
 
@@ -87,6 +127,20 @@ pub trait BrickProof {
     fn model_files(&self) -> Vec<(String, String)>;
     /// The names of the model sabotages (deliberately wrong models) the brick lists.
     fn sabotages(&self) -> Vec<String>;
+    /// For a time-dependent brick (ING05 2.10): **run** parts 2 and 3 of the pattern (the spec
+    /// machine alone, and the netlist simulated from reset at the pins) and say what each earned.
+    /// An empty list is right only for a brick that does not declare [`BrickProof::time_dependent`].  An `Err` is a
+    /// failed part: the first clock at which a pin disagreed.
+    fn pattern(&self) -> Result<Vec<PatternPart>, String> {
+        Ok(Vec::new())
+    }
+    /// Whether the brick is about a sequence of clocks, so that row 6b must run (a brick declared
+    /// time-dependent whose `pattern()` has no parts fails).
+    ///
+    /// There is deliberately **no default**: every brick must answer this question in its own
+    /// registration, so a new time-dependent brick cannot skip row 6b by staying silent (row 6b
+    /// is never opt-in by silence).
+    fn time_dependent(&self) -> bool;
     /// Prove every registered parameter set: build, make the claims, call `engine` on the jobs.
     /// `sabotage` is `None` for the real models and `Some(i)` to substitute the `i`-th wrong
     /// model in every claim (it must then be **rejected** by the engine).
@@ -178,4 +232,147 @@ pub fn module_digests(b: &dyn BrickProof) -> Result<Vec<(String, String)>, Strin
         out.push((s.module.clone(), module_digest(&net)?));
     }
     Ok(out)
+}
+
+/// # The structural lint of a reset synchroniser (ING05 4.2, as built B9)
+///
+/// The netlist `net` must be exactly this shape, with `stages` flip-flops:
+///
+/// ```text
+///   1 ──► [D DFF_R Q] ──► [D DFF_R Q] ──► ... ──► [D DFF_R Q] ──► NOT ──► rst_out
+///            reset=rst_in    reset=rst_in             reset=rst_in
+/// ```
+///
+/// * **assert reaches every flop**: each is reset by `rst_in` itself, on the clock `clk`;
+/// * **only the release is registered**: the one combinational cell is the inverter of the last
+///   `Q`, which is the only output; `rst_in` is read by reset pins only; the first `D` is the
+///   constant 1 and each later `D` is the `Q` before it.  So no `Q` but the last is seen outside,
+///   and nothing can release `rst_out` except a 1 walking down the whole chain.
+///
+/// Like the pin lint it checks shape, not values, and says nothing about metastability.
+pub fn check_reset_synchroniser(net: &FlatNetlist, stages: usize) -> Result<(), String> {
+    let mut next = 2u32; // ids 0 and 1 are the constants; input bits follow in port order
+    let (mut clk, mut rst) = (None, None);
+    for p in &net.inputs {
+        if p.width == 1 && p.name == "clk" {
+            clk = Some(next);
+        }
+        if p.width == 1 && p.name == "rst_in" {
+            rst = Some(next);
+        }
+        next = next.saturating_add(p.width);
+    }
+    let clk = clk.ok_or("no input port `clk`")?;
+    let rst = rst.ok_or("no input port `rst_in`")?;
+    if stages < 2 || net.flops.len() != stages {
+        return Err(format!(
+            "expected {stages} stages (at least 2), found {} flops",
+            net.flops.len()
+        ));
+    }
+    // The D each flop must have: 1, then the Q before it.  `previous` ends as the last Q.
+    let mut previous = 1u32;
+    for (k, f) in net.flops.iter().enumerate() {
+        if f.r != Some(rst) || f.s.is_some() {
+            return Err(format!("the assert does not reach flop {k} as a reset"));
+        }
+        if f.clk != clk {
+            return Err(format!("the clock of flop {k} is not `clk`"));
+        }
+        if f.d != previous {
+            return Err(format!("the D of flop {k} is not the stage before it"));
+        }
+        previous = u32::try_from(net.first_flop_id() + k as u64).map_err(|_| "id out of range")?;
+    }
+    match &net.cells[..] {
+        [c] if c.kind == hnl_flat::CellKind::Not && c.ins == [previous] => {}
+        _ => {
+            return Err(
+                "the only cell is the inverter of the last stage: the release is only registered"
+                    .to_string(),
+            )
+        }
+    }
+    // Cell ids follow the flop ids, so the inverter's output is the first cell id.
+    let inverted = u32::try_from(net.first_cell_id()).map_err(|_| "id out of range")?;
+    match &net.outputs[..] {
+        [o] if o.name == "rst_out" && o.bits.len() == 1 => {
+            if o.bits[0] == inverted {
+                Ok(())
+            } else {
+                Err("`rst_out` is not the inverted last stage".to_string())
+            }
+        }
+        _ => Err("there is exactly one output, the bit `rst_out`".to_string()),
+    }
+}
+
+/// # The structural lint of an asynchronous pin (ING05 4.1 and 9.8)
+///
+/// Simulation and SAT compare *values*; neither can see that a pin reached logic **without going
+/// through two flip-flops**, if the logic then happens to compute the right thing.  So the shape
+/// is checked on the flat netlist itself.  For every bit of the input port `port`:
+///
+/// ```text
+///   pin ──► D [flop A] Q ──► D [flop B] Q ──► (anything)
+///
+///   pin:    read by exactly one flop, as its D; by no cell, no output, no other flop pin
+///   A's Q:  read by exactly one flop, as its D; by no cell and no output
+///   A != B
+/// ```
+///
+/// Two-valued semantics cannot say anything about metastability; this is a structural claim only,
+/// under `gate.sequential.ideal-dff` and `gate.cdc.async-input-synchronised`.
+pub fn check_synchronised_input(net: &FlatNetlist, port: &str) -> Result<(), String> {
+    let mut first = 2u64; // ids 0 and 1 are the constants; input bits follow in port order
+    let mut bits = None;
+    for p in &net.inputs {
+        if p.name == port {
+            bits = Some((first, u64::from(p.width)));
+        }
+        first += u64::from(p.width);
+    }
+    let (start, width) = bits.ok_or_else(|| format!("no input port `{port}`"))?;
+    let q0 = net.first_flop_id();
+    for k in 0..width {
+        let pin = u32::try_from(start + k).map_err(|_| "id out of range".to_string())?;
+        let stage_one = only_flop_reading(net, pin, &format!("{port}[{k}]"))?;
+        let q_one = u32::try_from(q0 + stage_one as u64).map_err(|_| "id out of range")?;
+        let stage_two = only_flop_reading(net, q_one, &format!("stage one of {port}[{k}]"))?;
+        if stage_one == stage_two {
+            return Err(format!("{port}[{k}]: one flop feeds itself"));
+        }
+    }
+    Ok(())
+}
+
+/// The index of the one flop whose `D` is `id`, when nothing else reads `id`.
+fn only_flop_reading(net: &FlatNetlist, id: u32, what: &str) -> Result<usize, String> {
+    if net.cells.iter().any(|c| c.ins.contains(&id)) {
+        return Err(format!("{what} reaches combinational logic"));
+    }
+    if net.outputs.iter().any(|o| o.bits.contains(&id)) {
+        return Err(format!("{what} reaches an output port"));
+    }
+    if net
+        .flops
+        .iter()
+        .any(|f| f.clk == id || f.r == Some(id) || f.s == Some(id))
+    {
+        return Err(format!("{what} drives a clock, reset or set pin"));
+    }
+    let readers: Vec<usize> = net
+        .flops
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.d == id)
+        .map(|(k, _)| k)
+        .collect();
+    match readers[..] {
+        [one] => Ok(one),
+        _ => Err(format!(
+            "{what} must be the D of exactly one flop, and is the D of {}",
+            readers.len()
+        )),
+    }
 }

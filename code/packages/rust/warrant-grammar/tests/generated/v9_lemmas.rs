@@ -1647,7 +1647,10 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
-        max_retries: 100,
+        // The generator below owns its retries: it redraws 100 times itself
+        // before it reports exhaustion.  The engine must not multiply that,
+        // or one exhausted case costs 101 * 100 draws and `discarded` lies.
+        max_retries: 0,
         max_shrink_steps: 1000,
         is_ci: std::env::var("CI").is_ok(),
     };
@@ -1855,6 +1858,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {

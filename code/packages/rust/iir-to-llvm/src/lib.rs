@@ -791,9 +791,12 @@ pub fn lower_iir_to_llvm(
         for (_, pty) in &f.params {
             params.push(llvm_type_for(pty, &f.name)?);
         }
+        let wraps = is_c_entry(module, &f.name) && c_main_return_extension(&f.return_type, ret).is_some();
+        let symbol = if wraps { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&f.name) };
         callee_sigs.insert(f.name.clone(), FnSig {
             param_types: params,
             return_type: ret,
+            symbol,
         });
     }
 
@@ -825,16 +828,15 @@ pub fn lower_iir_to_llvm(
     // line, returns an i64 handle to a `[i64 len][bytes]` heap block).
     let mut used_input_str = false;
     let mut used_alloc_bytes = false;
-    let mut used_gc_alloc = false;
-    // AOT00-T1y: set when any `alloc` takes the default/16-byte pair shape
-    // (movable `__twig_gc_alloc_pair`), distinct from `used_gc_alloc` (the
-    // conservative, kind-0 `__twig_gc_alloc` fallback for any other size).
+    let mut used_load_byte = false;
+    let mut used_store_byte = false;
+    let mut used_gc_alloc_cell = false;
+    // The default and 16-byte cell shapes retain their movable pair layout.
     let mut used_gc_alloc_pair = false;
-    // AOT00-T8 follow-up: `field_store` and `array_set` both need the
-    // generational write barrier (`@__twig_gc_write_barrier`) so a real minor
-    // collection can eventually be turned on for LLVM output — see
-    // `lower_field_store`/`lower_array_set`'s own docs for why the call is
-    // unconditional (no pointer/non-pointer discrimination needed).
+    let mut used_field_load = false;
+    let mut used_field_store = false;
+    // Array stores emit the barrier directly. The checked field store
+    // performs it inside the runtime.
     let mut used_write_barrier = false;
     // Twig GC completion round: `call_builtin "gc_live_bytes"` (a diagnostic,
     // mirroring aarch64/x86_64-backend's identically-named builtin) lowers to
@@ -930,27 +932,29 @@ pub fn lower_iir_to_llvm(
                 }
                 _ => {}
             }
-            if i.op == "alloc_bytes" {
-                used_alloc_bytes = true;
+            match i.op.as_str() {
+                "alloc_bytes" => used_alloc_bytes = true,
+                "load_byte" => used_load_byte = true,
+                "store_byte" => used_store_byte = true,
+                _ => {}
             }
             if i.op == "alloc" {
-                // AOT00-T1y: the default/16-byte pair shape (every Twig
-                // record/union/cons/closure allocation site) is movable via
-                // `__twig_gc_alloc_pair`, mirroring `aarch64-backend`/
-                // `x86_64-backend`'s identical branch. Any other explicit
-                // size keeps the conservative, kind-0 `__twig_gc_alloc` path
-                // — its field layout is unknown here, so a precise ref-map
-                // would be unsound.
                 let explicit_size: Option<i64> = match i.srcs.first() {
                     Some(Operand::Int(n)) if *n > 0 => Some(*n),
                     _ => None,
                 };
                 match explicit_size {
                     None | Some(16) => used_gc_alloc_pair = true,
-                    Some(_) => used_gc_alloc = true,
+                    Some(_) => used_gc_alloc_cell = true,
                 }
             }
-            if i.op == "field_store" || i.op == "array_set" {
+            if i.op == "field_load" {
+                used_field_load = true;
+            }
+            if i.op == "field_store" {
+                used_field_store = true;
+            }
+            if i.op == "array_set" {
                 used_write_barrier = true;
             }
             if i.op == "print_str" {
@@ -1098,54 +1102,27 @@ define internal void @__iir_windows_stdout_binary() {\n\
         // LLVM intrinsic for pow; direct libm call is the canonical approach.
         out.push_str("declare double @pow(double, double)\n");
     }
-    if used_alloc_bytes || used_arrays || used_conversions || used_str_index || used_putchar || used_getchar
-        || used_input_more || used_input_i64 || used_input_str || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc
-        || used_gc_alloc_pair || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
+    if used_alloc_bytes || used_load_byte || used_store_byte || used_arrays
+        || used_conversions || used_str_index || used_putchar || used_getchar
+        || used_input_more || used_input_i64 || used_input_str || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc_cell
+        || used_gc_alloc_pair || used_field_load || used_field_store || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
         || used_gc_collect_minor_precise || used_gc_kind_of {
         out.push('\n');
-        if used_alloc_bytes || used_arrays {
-            // Twig GC completion round: `alloc_bytes` (Brainfuck's byte tape)
-            // used to call raw `@calloc`, which is never freed and never
-            // traced — a genuine, permanent leak, confirmed by investigation
-            // to be the one remaining gap once `alloc`/`gc_alloc` (records/
-            // cons cells) were confirmed to already auto-collect via
-            // `__gc_alloc_kind`'s pre-allocation check. `@__twig_alloc_bytes`
-            // (twig_runtime.c, already used by aarch64/x86_64-backend for the
-            // identical op, and internally by this same runtime's own
-            // string-concat/-slice helpers) routes through that same
-            // GC-tracked allocator instead. `alloc_array` (LANG-FULL E5) also
-            // declares this — a scalar-element array (`array<i64>`/
-            // `array<f64>`) still allocates its backing block through this
-            // same no-ref allocator; see `@__twig_alloc_ref_array_bytes`
-            // below for the reference-element case and why the two must stay
-            // distinct rather than one allocator covering every element type.
-            out.push_str("declare i64 @__twig_alloc_bytes(i64)\n");
+        if used_alloc_bytes {
+            out.push_str("declare i64 @__twig_alloc_byte_buffer(i64)\n");
+        }
+        if used_load_byte {
+            out.push_str("declare i64 @__twig_load_byte(i64, i64)\n");
+        }
+        if used_store_byte {
+            out.push_str("declare void @__twig_store_byte(i64, i64, i64)\n");
         }
         if used_arrays {
-            // Twig GC completion round (array reference-tracing fix,
-            // corrected after security review — see `elem_is_gc_reference`
-            // and `lower_alloc_array`'s doc comment for the full mechanism
-            // and why this is LLVM-only/conditional, not applied
-            // unconditionally or on the native backends). A `str`/`any`/
-            // `symbol`/`ref<T>` array element is itself a GC handle; a scalar
-            // (`i64`/`f64`) element is not. `alloc_array` picks its allocator
-            // per-array based on the *original* IIR element type: a
-            // reference-typed array calls this allocator, which registers
-            // under `__gc_register_ref_array_kind(NULL, 0, 8)` so every
-            // element slot is traced as a possible reference (`tail_from = 8`
-            // skips the length header) — otherwise a string/symbol reachable
-            // ONLY via an array element could be collected out from under a
-            // live array. A scalar-element array instead keeps calling the
-            // plain `@__twig_alloc_bytes` above, registered under the no-ref
-            // HeapKind — this is declared unconditionally whenever any array
-            // exists (a single module may contain both kinds of array), and
-            // an unused `declare` is harmless.
-            out.push_str("declare i64 @__twig_alloc_ref_array_bytes(i64)\n");
+            out.push_str("declare i64 @__twig_alloc_array(i64, i64)\n");
+            out.push_str("declare i64 @__twig_alloc_ref_array(i64)\n");
         }
-        if used_gc_alloc {
-            // E6d-6-LLVM: the GC allocator (twig_gc.c), shared with the native
-            // backend. `i64 __twig_gc_alloc(i64 n_bytes)` returns a heap pointer.
-            out.push_str("declare i64 @__twig_gc_alloc(i64)\n");
+        if used_gc_alloc_cell {
+            out.push_str("declare i64 @__twig_gc_alloc_cell(i64)\n");
         }
         if used_gc_alloc_pair {
             // AOT00-T1y: `gc-core-capi::__twig_gc_alloc_pair` (twig_compat.rs)
@@ -1155,15 +1132,13 @@ define internal void @__iir_windows_stdout_binary() {\n\
             // is fixed. `i64 __twig_gc_alloc_pair()` returns a heap pointer.
             out.push_str("declare i64 @__twig_gc_alloc_pair()\n");
         }
+        if used_field_load {
+            out.push_str("declare i64 @__twig_load_field(i64, i64)\n");
+        }
+        if used_field_store {
+            out.push_str("declare void @__twig_store_field(i64, i64, i64)\n");
+        }
         if used_write_barrier {
-            // AOT00-T8 follow-up: the generational write barrier. `void
-            // __twig_gc_write_barrier(i64 parent, i64 child)` records `parent`
-            // (the field_store/array_set target) in the remembered set when
-            // it's already OLD, so a later minor collection rescans it for
-            // young objects it may now reference — the pointers a young-only
-            // cycle would otherwise never see. See `lower_field_store` and
-            // `lower_array_set` for why every store calls it unconditionally,
-            // not just reference-typed ones.
             out.push_str("declare void @__twig_gc_write_barrier(i64, i64)\n");
         }
         if used_gc_live_bytes {
@@ -1341,9 +1316,13 @@ define internal void @__iir_windows_stdout_binary() {\n\
     for func in &module.functions {
         out.push('\n');
         let internal = module.entry_point.as_deref().is_some_and(|entry| entry != func.name);
+        // The C start-up code calls the entry `main` and reads its result as
+        // a C `int` exit status (see `c_main_return_extension`).
+        let c_entry = is_c_entry(module, &func.name);
         lower_function(
             func,
             internal,
+            c_entry,
             &callee_sigs,
             &globals,
             &global_types,
@@ -1626,6 +1605,11 @@ struct FnSig {
     param_types: Vec<&'static str>,
     /// LLVM return type name.
     return_type: &'static str,
+    /// The LLVM symbol a call site names: the function's own name, except
+    /// for a narrow C entry `main`, whose body is emitted under
+    /// [`C_ENTRY_BODY`] behind an `i32 @main` wrapper (see
+    /// [`c_main_return_extension`]).
+    symbol: String,
 }
 
 /// Per-function lowering state.
@@ -1746,6 +1730,59 @@ impl FnState<'_> {
     }
 }
 
+/// The symbol a narrow C entry `main`'s own body is emitted under; the
+/// exported `@main` is then a small `i32` wrapper around it.
+const C_ENTRY_BODY: &str = "__iir_c_entry_main";
+
+/// Whether `name` is the program's C entry: the module's entry point, named
+/// `main`, which the C start-up code calls.
+fn is_c_entry(module: &IIRModule, name: &str) -> bool {
+    module.entry_point.as_deref() == Some(name) && name == "main"
+}
+
+/// How a program's C entry `main` whose result is narrower than a C `int`
+/// must be widened to one: `Some("zext")`, `Some("sext")`, or `None` when the
+/// result already fills an `int` (or is wider, or `void`).
+///
+/// The C start-up code calls `main` and uses all 32 bits of its result as the
+/// process exit status. The x86-64 calling conventions do **not** require a
+/// callee to extend an `i1`/`i8`/`i16` result to 32 bits, so a bare
+/// `define i1 @main() { ret i1 true }` compiles to `movb $1, %al` and leaves
+/// whatever was in the upper bits of `eax`:
+///
+/// | host    | exit status seen      | why                                        |
+/// |---------|-----------------------|--------------------------------------------|
+/// | Linux   | 1 (by luck)           | `waitpid` keeps only the low 8 bits        |
+/// | Windows | e.g. 1827912449       | `GetExitCodeProcess` reports all 32 bits   |
+///
+/// A `zeroext` / `signext` return attribute is **not** enough: off Darwin,
+/// LLVM's x86 back end widens such a result only to 8 bits
+/// (`getTypeForExtReturn`), so `define zeroext i1 @main()` still compiles to
+/// `movb $1, %al` and Windows still sees garbage. Instead the program's body
+/// is emitted as an internal function [`C_ENTRY_BODY`] and the exported
+/// `main` is a wrapper that widens the result explicitly in IR:
+///
+/// ```text
+/// define i32 @main() {
+///   %.cmain.r = call i1 @__iir_c_entry_main()
+///   %.cmain.w = zext i1 %.cmain.r to i32
+///   ret i32 %.cmain.w
+/// }
+/// ```
+///
+/// `bool` and the unsigned widths zero-extend; the signed widths
+/// sign-extend, as a C `int main` would. A call to `main` from inside the
+/// program goes to the body (its [`FnSig::symbol`]), so it still sees the
+/// narrow value.
+fn c_main_return_extension(iir_return_type: &str, llvm_ret_ty: &str) -> Option<&'static str> {
+    match llvm_ret_ty {
+        "i1" => Some("zext"),
+        "i8" | "i16" if iir_return_type.starts_with('i') => Some("sext"),
+        "i8" | "i16" => Some("zext"),
+        _ => None,
+    }
+}
+
 /// Emit one LLVM `define` block for one IIR function.
 // One argument per module-wide table the body needs (LANG83 PR5a added the
 // string ceiling); bundling them into a struct would only rename the list.
@@ -1753,6 +1790,7 @@ impl FnState<'_> {
 fn lower_function(
     func: &IIRFunction,
     internal: bool,
+    c_entry: bool,
     callee_sigs: &HashMap<String, FnSig>,
     globals: &HashMap<String, String>,
     global_types: &HashMap<String, &'static str>,
@@ -1762,8 +1800,12 @@ fn lower_function(
 ) -> Result<(), IIRLlvmError> {
     // ── Header line: `define <ret> @<name>(<params>) {`
     let ret_ty = llvm_type_for(&func.return_type, &func.name)?;
-    let linkage = if internal { "internal " } else { "" };
-    out.push_str(&format!("define {linkage}{ret_ty} @{}(", llvm_fn_ident(&func.name)));
+    // A narrow C entry `main` is emitted under `C_ENTRY_BODY` (internal)
+    // behind an `i32 @main` wrapper written after the body.
+    let widen = if c_entry { c_main_return_extension(&func.return_type, ret_ty) } else { None };
+    let linkage = if internal || widen.is_some() { "internal " } else { "" };
+    let symbol = if widen.is_some() { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&func.name) };
+    out.push_str(&format!("define {linkage}{ret_ty} @{symbol}("));
     for (i, (pname, pty)) in func.params.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
@@ -1869,6 +1911,27 @@ fn lower_function(
     }
 
     out.push_str("}\n");
+
+    // ── The `i32 @main` wrapper of a narrow C entry (see
+    // `c_main_return_extension`): call the body, widen its result in IR so
+    // every bit of the exit status is defined, and return that. Its locals
+    // are `%.cmain.*`: a `.` cannot appear in a source identifier, so they
+    // never clash with a parameter's name.
+    if let Some(ext) = widen {
+        let mut params = Vec::with_capacity(func.params.len());
+        let mut args = Vec::with_capacity(func.params.len());
+        for (pname, pty) in &func.params {
+            let llvm_pty = llvm_type_for(pty, &func.name)?;
+            params.push(format!("{llvm_pty} %{pname}"));
+            args.push(format!("{llvm_pty} %{pname}"));
+        }
+        out.push_str(&format!(
+            "\ndefine i32 @{}({}) {{\n  %.cmain.r = call {ret_ty} @{C_ENTRY_BODY}({})\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n",
+            llvm_fn_ident(&func.name),
+            params.join(", "),
+            args.join(", "),
+        ));
+    }
     Ok(())
 }
 
@@ -3474,36 +3537,7 @@ fn emit_real_range_check(operand: &str, state: &mut FnState, out: &mut String) {
 // LLVM05 — byte-tape memory ops (Brainfuck's implicit tape)
 // ---------------------------------------------------------------------------
 
-/// Lower `alloc_bytes dest <- size` — allocate a `size`-byte, zero-filled tape.
-///
-/// ```llvm
-/// %raw  = call i64 @__twig_alloc_bytes(i64 <size>)
-/// %dest = inttoptr i64 %raw to ptr
-/// ```
-///
-/// `@__twig_alloc_bytes` (`twig_runtime.c`) zero-initialises, same as the raw
-/// `@calloc` this used to call — but that raw `calloc` was a genuine,
-/// permanent leak (never freed, never traced): confirmed by investigation to
-/// be the one remaining Twig-GC gap on this backend once `alloc`/`gc_alloc`
-/// (records/cons cells) were confirmed to already auto-collect via
-/// `__gc_alloc_kind`'s pre-allocation check. `__twig_alloc_bytes` registers
-/// its blocks under a no-ref `HeapKind` (an empty field map — a Brainfuck
-/// tape holds no GC references, so nothing needs tracing), matching how this
-/// same runtime already allocates strings. Returns an i64 handle, like
-/// `@__twig_gc_alloc`; `inttoptr` recovers the `ptr` `load_byte`/`store_byte`
-/// expect in `env` — same shape `lower_field_store`/`lower_field_load` already
-/// use to turn `alloc`'s i64 handle back into a pointer.
-///
-/// `dest` (the tape base) is bound in `env` as an LLVM `ptr`; it is written
-/// exactly once by the `lower_brainfuck_for_aot` preamble, so it is never a
-/// promoted stack slot — later `load_byte`/`store_byte` read it straight from
-/// `env`.
-///
-/// The `size` operand is a compile-time constant from `lower_brainfuck_for_aot`
-/// (30000); we emit it verbatim. A hostile hand-built IIR could pass a huge or
-/// negative literal, but `__twig_alloc_bytes` returns `0` (null) for `n <= 0`,
-/// same "crash on first store, not a compile-time or memory-safety defect in
-/// this emitter" contract the native `alloc_bytes` lowering already relies on.
+/// Allocate a distinct zeroed byte buffer and bind its native handle.
 fn lower_alloc_bytes(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3511,9 +3545,7 @@ fn lower_alloc_bytes(
 ) -> Result<(), IIRLlvmError> {
     let dest = require_dest(instr, "alloc_bytes", state.fn_name)?.to_string();
     let size = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
-    let raw = state.fresh("abraw");
-    out.push_str(&format!("  {raw} = call i64 @__twig_alloc_bytes(i64 {size})\n"));
-    out.push_str(&format!("  %{dest} = inttoptr i64 {raw} to ptr\n"));
+    out.push_str(&format!("  %{dest} = call i64 @__twig_alloc_byte_buffer(i64 {size})\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
@@ -3540,7 +3572,7 @@ fn lower_alloc_bytes(
 /// `srcs[0]`, when present, is the compile-time payload size in bytes; default 16
 /// (a 2-word `LispyPair`), matching the native backend. **(AOT00-T1y)** The
 /// default/16-byte case is movable (`__twig_gc_alloc_pair`); any other explicit
-/// size falls back to the conservative `__twig_gc_alloc(size)`.
+/// size uses the conservative `__twig_gc_alloc_cell(size)`.
 fn lower_alloc(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Result<(), IIRLlvmError> {
     let dest = require_dest(instr, "alloc", state.fn_name)?.to_string();
     let explicit_size: Option<i64> = match instr.srcs.first() {
@@ -3552,30 +3584,14 @@ fn lower_alloc(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Resul
             out.push_str(&format!("  %{dest} = call i64 @__twig_gc_alloc_pair()\n"));
         }
         Some(size) => {
-            out.push_str(&format!("  %{dest} = call i64 @__twig_gc_alloc(i64 {size})\n"));
+            out.push_str(&format!("  %{dest} = call i64 @__twig_gc_alloc_cell(i64 {size})\n"));
         }
     }
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
 
-/// `field_store ptr, idx, value` (no dest) — `[ptr + idx*8] = value`. `idx` is a
-/// compile-time field index; values are raw 64-bit words.
-///
-/// **AOT00-T8 follow-up:** every store also calls the generational write
-/// barrier (`@__twig_gc_write_barrier(ptr, value)`), unconditionally — `ptr`
-/// is always a live GC object (the field_store target), but `value` may or may
-/// not be a heap reference (this op has no static type information to tell
-/// the two apart, unlike `vm-core`'s interpreter, which skips the call for a
-/// non-`HeapRef` `Value`). Per the barrier's own contract
-/// (`gc_core::FlatHeap::write_barrier`'s doc), that's fine: it never
-/// dereferences `value`, only inspects `ptr`'s generation, and recording an
-/// old parent that didn't actually store a young child is a harmless
-/// over-approximation — the alternative (only calling it for statically-known
-/// reference fields) would require plumbing field-type information this op
-/// doesn't carry, and a missed call on a genuine reference store is a real
-/// use-after-free once minor collection is enabled, so the unconditional call
-/// is the only sound choice here.
+/// Store a raw word through the checked cell runtime and its write barrier.
 fn lower_field_store(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Result<(), IIRLlvmError> {
     if instr.dest.is_some() {
         return Err(IIRLlvmError::InvalidOperand {
@@ -3586,25 +3602,16 @@ fn lower_field_store(instr: &IIRInstr, state: &mut FnState, out: &mut String) ->
     let ptr = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = field_index(instr, 1, state.fn_name)?;
     let val = resolve_operand(instr.srcs.get(2), &state.env, "i64", state.fn_name)?;
-    let p = state.fresh("fsp");
-    out.push_str(&format!("  {p} = inttoptr i64 {ptr} to ptr\n"));
-    let ep = state.fresh("fsep");
-    out.push_str(&format!("  {ep} = getelementptr i64, ptr {p}, i64 {idx}\n"));
-    out.push_str(&format!("  store i64 {val}, ptr {ep}\n"));
-    out.push_str(&format!("  call void @__twig_gc_write_barrier(i64 {ptr}, i64 {val})\n"));
+    out.push_str(&format!("  call void @__twig_store_field(i64 {ptr}, i64 {idx}, i64 {val})\n"));
     Ok(())
 }
 
-/// `field_load ptr, idx -> dest` — `dest = [ptr + idx*8]` (a raw 64-bit word).
+/// Load a raw word through the checked cell runtime.
 fn lower_field_load(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Result<(), IIRLlvmError> {
     let dest = require_dest(instr, "field_load", state.fn_name)?.to_string();
     let ptr = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = field_index(instr, 1, state.fn_name)?;
-    let p = state.fresh("flp");
-    out.push_str(&format!("  {p} = inttoptr i64 {ptr} to ptr\n"));
-    let ep = state.fresh("flep");
-    out.push_str(&format!("  {ep} = getelementptr i64, ptr {p}, i64 {idx}\n"));
-    out.push_str(&format!("  %{dest} = load i64, ptr {ep}\n"));
+    out.push_str(&format!("  %{dest} = call i64 @__twig_load_field(i64 {ptr}, i64 {idx})\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
@@ -3663,18 +3670,7 @@ fn field_index(instr: &IIRInstr, at: usize, fn_name: &str) -> Result<i64, IIRLlv
     }
 }
 
-/// Lower `load_byte dest <- base, idx` — read one tape cell, zero-extended.
-///
-/// ```llvm
-/// %p = getelementptr i8, ptr <base>, i64 <idx>
-/// %b = load i8, ptr %p
-/// %dest = zext i8 %b to i64
-/// ```
-///
-/// The 8-bit cell becomes an `i64` register (the uniform BF value width); the
-/// `zext` is the load half of the "byte width only at the tape boundary"
-/// contract. `dest` may be a promoted slot — the slot wrapper stores the
-/// `i64` value we leave in `env[dest]`.
+/// Load one zero-extended byte through the checked byte-buffer runtime.
 fn lower_load_byte(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3683,26 +3679,12 @@ fn lower_load_byte(
     let dest = require_dest(instr, "load_byte", state.fn_name)?.to_string();
     let base = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
-    let p = state.fresh("gep");
-    let b = state.fresh("byte");
-    out.push_str(&format!("  {p} = getelementptr i8, ptr {base}, i64 {idx}\n"));
-    out.push_str(&format!("  {b} = load i8, ptr {p}\n"));
-    out.push_str(&format!("  %{dest} = zext i8 {b} to i64\n"));
+    out.push_str(&format!("  %{dest} = call i64 @__twig_load_byte(i64 {base}, i64 {idx})\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
 
-/// Lower `store_byte base, idx, val` (no dest) — write the low byte of `val`.
-///
-/// ```llvm
-/// %p = getelementptr i8, ptr <base>, i64 <idx>
-/// %t = trunc i64 <val> to i8
-/// store i8 %t, ptr %p
-/// ```
-///
-/// The `trunc` is the store half of the tape-boundary contract; it is exactly
-/// what makes Brainfuck's 8-bit cell wrap-around (`255 + 1 == 0`) fall out
-/// even though the arithmetic ran at `i64` width.
+/// Store the low byte of a word through the checked byte-buffer runtime.
 fn lower_store_byte(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3717,11 +3699,7 @@ fn lower_store_byte(
     let base = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
     let val = resolve_operand(instr.srcs.get(2), &state.env, "i64", state.fn_name)?;
-    let p = state.fresh("gep");
-    let t = state.fresh("trunc");
-    out.push_str(&format!("  {p} = getelementptr i8, ptr {base}, i64 {idx}\n"));
-    out.push_str(&format!("  {t} = trunc i64 {val} to i8\n"));
-    out.push_str(&format!("  store i8 {t}, ptr {p}\n"));
+    out.push_str(&format!("  call void @__twig_store_byte(i64 {base}, i64 {idx}, i64 {val})\n"));
     Ok(())
 }
 
@@ -3886,7 +3864,7 @@ fn lower_global_store(
 // LANG-FULL E5 — bounds-checked arrays (static / length-prefixed model)
 // ---------------------------------------------------------------------------
 //
-// An array is a single `calloc` block laid out as a **length header followed by
+// An array is a single GC allocation laid out as a **length header followed by
 // the elements**:
 //
 //   base ──► [ i64 length | element 0 | element 1 | … ]   (zero-filled)
@@ -3922,87 +3900,11 @@ fn array_elem_llvm(elem: &str, fn_name: &str) -> Result<(&'static str, u32), IIR
 
 /// Lower `alloc_array dest <- count : array<T>`.
 ///
-/// ```llvm
-/// %sz    = mul i64 <count>, <elemsize>
-/// %total = add i64 %sz, 8
-/// %raw   = call i64 @__twig_alloc_ref_array_bytes(i64 %total)   ; or @__twig_alloc_bytes for scalar T
-/// %base  = inttoptr i64 %raw to ptr
-/// store i64 <count>, ptr %base                 ; length header
-/// %dest  = getelementptr i8, ptr %base, i64 8  ; handle = payload
-/// ```
-///
-/// `dest`'s bounds-checked handle model (a `ptr` 8 bytes into the block, past
-/// the length header) is unchanged — `FlatHeap::find_header` resolves an
-/// *interior* address to its enclosing block, so this offset pointer stays a
-/// valid, collectible root exactly like a base-address one.
-///
-/// **Reference-tracing fix (was a real, pre-existing correctness gap, found
-/// by a security review during the `@calloc`→`@__twig_alloc_bytes` fix and
-/// tracked as a follow-up rather than silently assumed away):**
-/// `array_elem_llvm` maps `llvm_type_for`'s *LLVM* type, not the original IIR
-/// type — and `llvm_type_for` maps several heap-*handle* types (`"str"`,
-/// `"any"`, `"symbol"`, `"ref<Lispy...>"`) down to the same `"i64"` LLVM type
-/// plain integers use, so `array<str>`/`array<any>`/`array<symbol>` elements
-/// pass this function's checks (`algol-iir-compiler`'s `string array` feature
-/// already emits exactly this shape). Registering the array's block under
-/// `@__twig_alloc_bytes`'s no-ref `HeapKind` was only sound for genuinely
-/// scalar elements (`i1`/`i8`/`i16`/`i32`/`i64`/`float`/`double`) — for a
-/// heap-handle element type, the collector's precise tracer never scanned the
-/// array's payload for the handles stored inside it, so a string/symbol
-/// reachable *only* via an array element (no separate long-lived reference
-/// elsewhere) could be collected while the array still held a now-dangling
-/// handle.
-///
-/// Fixed by checking the *original IIR element type* (`elem`, before
-/// `array_elem_llvm` collapses it) via [`elem_is_gc_reference`] and calling
-/// `@__twig_alloc_ref_array_bytes` (`twig_runtime.c`) — registers under
-/// `__gc_register_ref_array_kind(NULL, 0, 8)`, `tail_from = 8` skipping the
-/// length header, tracing every element slot as a reference, the same
-/// primitive McCarthy Lisp's variable-length ref arrays already use — only
-/// when the element genuinely carries a reference; a scalar-element array
-/// keeps calling the original no-ref `@__twig_alloc_bytes`.
-///
-/// **This distinction is not just a micro-optimisation — it is required for
-/// soundness, found by a second security-review round on an earlier draft of
-/// this very fix.** This backend's collector also has a real, live, exposed
-/// *compacting* collector (`gc_collect_compacting`, callable directly from
-/// Twig source). Its mobility classifier treats every word of a
-/// ref-array-kind object's tail as a candidate reference edge; if a **scalar**
-/// array's element bits coincidentally equal some *other* live, movable
-/// object's exact base address, that unrelated object would be pulled into
-/// the "reachable via this array" set and, if actually relocated during
-/// compaction, the array's own scalar word would be silently **overwritten**
-/// with the object's new (forwarded) address by `fixup_ref_fields` — real
-/// data corruption, not mere harmless over-retention (over-retention *is*
-/// sound for the non-moving mark/sweep path alone, which is why an earlier
-/// draft of this fix mistakenly applied the reference-tracing allocator
-/// unconditionally). Restricting it to genuinely reference-typed elements
-/// avoids ever registering a scalar array under a kind the compactor may
-/// relocate through, so this corruption path cannot occur for `array<T>`
-/// where `T` is a real scalar. The native backends (`aarch64-backend`/
-/// `x86_64-backend`) do **not** get this precise fix: the AOT specialiser
-/// collapses `array<T>`'s element type to `any` before native codegen ever
-/// sees it, so there is no reliable way to conditionally select the
-/// reference-tracing allocator there without risking the same corruption on
-/// a genuinely scalar array — they keep calling `@__twig_alloc_bytes`
-/// unconditionally, same as before this round, leaving the narrower
-/// (dangling-reference, not corruption) bug in place for reference-typed
-/// arrays on those two backends until element-type information can be
-/// threaded through the specialiser. See
-/// `AOT00-T7-array-reference-tracing.md` for the full writeup.
-///
-/// **Trust boundary (size overflow).** `count` is a *compiler-produced* operand
-/// (a constant or a bounded length expression from a frontend), not an
-/// end-user-controlled value, so the size `mul`/`add` is left as plain wrapping
-/// i64 arithmetic. A hostile *hand-built* IIR could pass `count ≈ 2⁶¹` so
-/// `count*elemsize + 8` wraps to a small allocation while the stored `len`
-/// stays huge — letting later in-bounds-looking indices overrun the
-/// undersized block at runtime. This is the same trust contract the existing
-/// `alloc_bytes` lowering already relies on (its `size` is likewise
-/// unchecked), and the array path is strictly *safer*: it adds the per-access
-/// bounds check `alloc_bytes` lacks. A future hardening could gate the size
-/// on `@llvm.umul.with.overflow.i64` and branch to the same trap; unneeded
-/// for the trusted-frontend threat model.
+/// The runtime validates the signed count and owns size arithmetic, allocation,
+/// and length-header initialization. Use the original element type to select
+/// the tracing kind before its LLVM representation erases that distinction.
+/// LLVM's array handle stays at `base + 8`, where existing typed element GEPs
+/// expect it. The collector can locate the allocation from that interior pointer.
 fn lower_alloc_array(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -4014,18 +3916,15 @@ fn lower_alloc_array(
         detail: format!("alloc_array type_hint must be array<T>, got {:?}", instr.type_hint),
     })?;
     let (_, elem_size) = array_elem_llvm(&elem, state.fn_name)?;
-    let alloc_fn =
-        if elem_is_gc_reference(&elem) { "__twig_alloc_ref_array_bytes" } else { "__twig_alloc_bytes" };
     let count = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
-    let sz = state.fresh("asz");
-    let total = state.fresh("atot");
     let raw = state.fresh("araw");
     let base = state.fresh("abase");
-    out.push_str(&format!("  {sz} = mul i64 {count}, {elem_size}\n"));
-    out.push_str(&format!("  {total} = add i64 {sz}, 8\n"));
-    out.push_str(&format!("  {raw} = call i64 @{alloc_fn}(i64 {total})\n"));
+    if elem_is_gc_reference(&elem) {
+        out.push_str(&format!("  {raw} = call i64 @__twig_alloc_ref_array(i64 {count})\n"));
+    } else {
+        out.push_str(&format!("  {raw} = call i64 @__twig_alloc_array(i64 {count}, i64 {elem_size})\n"));
+    }
     out.push_str(&format!("  {base} = inttoptr i64 {raw} to ptr\n"));
-    out.push_str(&format!("  store i64 {count}, ptr {base}\n"));
     out.push_str(&format!("  %{dest} = getelementptr i8, ptr {base}, i64 8\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
@@ -4038,7 +3937,7 @@ fn lower_alloc_array(
 /// collapses to `"i64"` for non-scalar reasons: `"str"`, `"any"`,
 /// `"ref<any>"`, `"symbol"`, and any `"ref<Lispy...>"`. Used by
 /// `lower_alloc_array` to choose between the reference-tracing
-/// `@__twig_alloc_ref_array_bytes` and the plain no-ref `@__twig_alloc_bytes`
+/// `@__twig_alloc_ref_array` and the scalar `@__twig_alloc_array`
 /// — see that function's doc comment for why this distinction is required
 /// for soundness (not just precision) under the compacting collector.
 fn elem_is_gc_reference(elem: &str) -> bool {
@@ -4098,12 +3997,8 @@ fn lower_array_get(
 /// Lower `array_set handle, idx, val : T` (no dest) — bounds-checked element store.
 ///
 /// **AOT00-T8 follow-up:** every store also calls the generational write
-/// barrier (`@__twig_gc_write_barrier(i64 parent, i64 child)`), unconditionally
-/// — mirrors `lower_field_store`'s identical fix and its full soundness
-/// argument (the barrier never dereferences `child`, only inspects `parent`'s
-/// generation, so a non-reference element is a harmless over-approximation;
-/// this op has no static information distinguishing a reference element array
-/// from a scalar one worth special-casing).
+/// barrier (`@__twig_gc_write_barrier(i64 parent, i64 child)`). Array element
+/// words can contain references, and the barrier accepts scalar words too.
 ///
 /// **`parent` must be the array's true GC-payload base, NOT `handle`.**
 /// `lower_alloc_array` returns `handle = raw_payload + 8` as the IIR-level
@@ -4894,7 +4789,7 @@ fn lower_call(
     let args_joined = arg_parts.join(", ");
 
     let ret_ty = sig.return_type;
-    let callee_ref = llvm_fn_ident(&callee);
+    let callee_ref = sig.symbol.clone();
     if let Some(dest) = &instr.dest {
         out.push_str(&format!(
             "  %{dest} = call {ret_ty} @{callee_ref}({args_joined})\n"

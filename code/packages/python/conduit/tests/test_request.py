@@ -1,6 +1,11 @@
 """Tests for Request — HTTP request wrapper."""
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from coding_adventures.conduit.halt_exception import HaltException
 from coding_adventures.conduit.request import Request
@@ -130,21 +135,21 @@ class TestRequestJson:
 
     def test_invalid_json_raises_halt_400(self) -> None:
         r = Request(_env(body="{bad json"))
-        with pytest.raises(HaltException) as exc_info:
+        with raises(HaltException) as exc_info:
             r.json()
         assert exc_info.value.status == 400
         assert "invalid JSON" in exc_info.value.body
 
     def test_invalid_json_content_type_set(self) -> None:
         r = Request(_env(body="not-json"))
-        with pytest.raises(HaltException) as exc_info:
+        with raises(HaltException) as exc_info:
             r.json()
         headers = dict(exc_info.value.halt_headers)
         assert "text/plain" in headers.get("content-type", "")
 
     def test_empty_body_invalid_json(self) -> None:
         r = Request(_env(body=""))
-        with pytest.raises(HaltException) as exc_info:
+        with raises(HaltException) as exc_info:
             r.json()
         assert exc_info.value.status == 400
 
@@ -200,3 +205,14 @@ class TestRequestRawAccess:
         env = _env(method="DELETE")
         r = Request(env)
         assert r["REQUEST_METHOD"] == "DELETE"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test of this module into ``suite``."""
+    register_namespace(suite, "conduit/test_request", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

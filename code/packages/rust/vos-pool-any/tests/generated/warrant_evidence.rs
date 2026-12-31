@@ -2357,7 +2357,10 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
-        max_retries: 100,
+        // The generator below owns its retries: it redraws 100 times itself
+        // before it reports exhaustion.  The engine must not multiply that,
+        // or one exhausted case costs 101 * 100 draws and `discarded` lies.
+        max_retries: 0,
         max_shrink_steps: 1000,
         is_ci: std::env::var("CI").is_ok(),
     };
@@ -2545,6 +2548,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2704,7 +2713,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {
@@ -6946,8 +6954,8 @@ fn neg_prop_alloc_any_choice(fault: Fault) -> Verdict {
     prop_alloc_any_choice(fault).0
 }
 
-fn neg_fuz_alloc_any_choice(fault: Fault) -> Verdict {
-    fuz_alloc_any_choice(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alloc_any_choice(fault: Fault) -> (Verdict, Stats) {
+    fuz_alloc_any_choice(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_alpha_build_with_oracle(fault: Fault) -> Verdict {
@@ -6958,8 +6966,8 @@ fn neg_prop_alpha_build_with_oracle(fault: Fault) -> Verdict {
     prop_alpha_build_with_oracle(fault).0
 }
 
-fn neg_fuz_alpha_build_with_oracle(fault: Fault) -> Verdict {
-    fuz_alpha_build_with_oracle(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alpha_build_with_oracle(fault: Fault) -> (Verdict, Stats) {
+    fuz_alpha_build_with_oracle(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_00(fault: Fault) -> Verdict {
@@ -6970,8 +6978,8 @@ fn neg_prop_free_oracle_00(fault: Fault) -> Verdict {
     prop_free_oracle_00(fault).0
 }
 
-fn neg_fuz_free_oracle_00(fault: Fault) -> Verdict {
-    fuz_free_oracle_00(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_00(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_00(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_01(fault: Fault) -> Verdict {
@@ -6982,8 +6990,8 @@ fn neg_prop_free_oracle_01(fault: Fault) -> Verdict {
     prop_free_oracle_01(fault).0
 }
 
-fn neg_fuz_free_oracle_01(fault: Fault) -> Verdict {
-    fuz_free_oracle_01(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_01(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_01(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_02(fault: Fault) -> Verdict {
@@ -6994,8 +7002,8 @@ fn neg_prop_free_oracle_02(fault: Fault) -> Verdict {
     prop_free_oracle_02(fault).0
 }
 
-fn neg_fuz_free_oracle_02(fault: Fault) -> Verdict {
-    fuz_free_oracle_02(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_02(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_02(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_03(fault: Fault) -> Verdict {
@@ -7006,8 +7014,8 @@ fn neg_prop_free_oracle_03(fault: Fault) -> Verdict {
     prop_free_oracle_03(fault).0
 }
 
-fn neg_fuz_free_oracle_03(fault: Fault) -> Verdict {
-    fuz_free_oracle_03(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_03(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_03(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_04(fault: Fault) -> Verdict {
@@ -7018,8 +7026,8 @@ fn neg_prop_free_oracle_04(fault: Fault) -> Verdict {
     prop_free_oracle_04(fault).0
 }
 
-fn neg_fuz_free_oracle_04(fault: Fault) -> Verdict {
-    fuz_free_oracle_04(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_04(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_04(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_05(fault: Fault) -> Verdict {
@@ -7030,8 +7038,8 @@ fn neg_prop_free_oracle_05(fault: Fault) -> Verdict {
     prop_free_oracle_05(fault).0
 }
 
-fn neg_fuz_free_oracle_05(fault: Fault) -> Verdict {
-    fuz_free_oracle_05(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_05(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_05(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_06(fault: Fault) -> Verdict {
@@ -7042,8 +7050,8 @@ fn neg_prop_free_oracle_06(fault: Fault) -> Verdict {
     prop_free_oracle_06(fault).0
 }
 
-fn neg_fuz_free_oracle_06(fault: Fault) -> Verdict {
-    fuz_free_oracle_06(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_06(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_06(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_07(fault: Fault) -> Verdict {
@@ -7054,8 +7062,8 @@ fn neg_prop_free_oracle_07(fault: Fault) -> Verdict {
     prop_free_oracle_07(fault).0
 }
 
-fn neg_fuz_free_oracle_07(fault: Fault) -> Verdict {
-    fuz_free_oracle_07(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_07(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_07(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_08(fault: Fault) -> Verdict {
@@ -7066,8 +7074,8 @@ fn neg_prop_free_oracle_08(fault: Fault) -> Verdict {
     prop_free_oracle_08(fault).0
 }
 
-fn neg_fuz_free_oracle_08(fault: Fault) -> Verdict {
-    fuz_free_oracle_08(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_08(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_08(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_09(fault: Fault) -> Verdict {
@@ -7078,8 +7086,8 @@ fn neg_prop_free_oracle_09(fault: Fault) -> Verdict {
     prop_free_oracle_09(fault).0
 }
 
-fn neg_fuz_free_oracle_09(fault: Fault) -> Verdict {
-    fuz_free_oracle_09(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_09(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_09(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_10(fault: Fault) -> Verdict {
@@ -7090,8 +7098,8 @@ fn neg_prop_free_oracle_10(fault: Fault) -> Verdict {
     prop_free_oracle_10(fault).0
 }
 
-fn neg_fuz_free_oracle_10(fault: Fault) -> Verdict {
-    fuz_free_oracle_10(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_10(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_10(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_11(fault: Fault) -> Verdict {
@@ -7102,8 +7110,8 @@ fn neg_prop_free_oracle_11(fault: Fault) -> Verdict {
     prop_free_oracle_11(fault).0
 }
 
-fn neg_fuz_free_oracle_11(fault: Fault) -> Verdict {
-    fuz_free_oracle_11(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_11(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_11(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_12(fault: Fault) -> Verdict {
@@ -7114,8 +7122,8 @@ fn neg_prop_free_oracle_12(fault: Fault) -> Verdict {
     prop_free_oracle_12(fault).0
 }
 
-fn neg_fuz_free_oracle_12(fault: Fault) -> Verdict {
-    fuz_free_oracle_12(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_12(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_12(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_13(fault: Fault) -> Verdict {
@@ -7126,8 +7134,8 @@ fn neg_prop_free_oracle_13(fault: Fault) -> Verdict {
     prop_free_oracle_13(fault).0
 }
 
-fn neg_fuz_free_oracle_13(fault: Fault) -> Verdict {
-    fuz_free_oracle_13(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_13(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_13(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_14(fault: Fault) -> Verdict {
@@ -7138,8 +7146,8 @@ fn neg_prop_free_oracle_14(fault: Fault) -> Verdict {
     prop_free_oracle_14(fault).0
 }
 
-fn neg_fuz_free_oracle_14(fault: Fault) -> Verdict {
-    fuz_free_oracle_14(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_14(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_14(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_15(fault: Fault) -> Verdict {
@@ -7150,8 +7158,8 @@ fn neg_prop_free_oracle_15(fault: Fault) -> Verdict {
     prop_free_oracle_15(fault).0
 }
 
-fn neg_fuz_free_oracle_15(fault: Fault) -> Verdict {
-    fuz_free_oracle_15(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_15(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_15(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_16(fault: Fault) -> Verdict {
@@ -7162,8 +7170,8 @@ fn neg_prop_free_oracle_16(fault: Fault) -> Verdict {
     prop_free_oracle_16(fault).0
 }
 
-fn neg_fuz_free_oracle_16(fault: Fault) -> Verdict {
-    fuz_free_oracle_16(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_16(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_16(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_17(fault: Fault) -> Verdict {
@@ -7174,8 +7182,8 @@ fn neg_prop_free_oracle_17(fault: Fault) -> Verdict {
     prop_free_oracle_17(fault).0
 }
 
-fn neg_fuz_free_oracle_17(fault: Fault) -> Verdict {
-    fuz_free_oracle_17(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_17(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_17(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_18(fault: Fault) -> Verdict {
@@ -7186,8 +7194,8 @@ fn neg_prop_free_oracle_18(fault: Fault) -> Verdict {
     prop_free_oracle_18(fault).0
 }
 
-fn neg_fuz_free_oracle_18(fault: Fault) -> Verdict {
-    fuz_free_oracle_18(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_18(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_18(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_19(fault: Fault) -> Verdict {
@@ -7198,8 +7206,8 @@ fn neg_prop_free_oracle_19(fault: Fault) -> Verdict {
     prop_free_oracle_19(fault).0
 }
 
-fn neg_fuz_free_oracle_19(fault: Fault) -> Verdict {
-    fuz_free_oracle_19(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_19(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_19(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_20(fault: Fault) -> Verdict {
@@ -7210,8 +7218,8 @@ fn neg_prop_free_oracle_20(fault: Fault) -> Verdict {
     prop_free_oracle_20(fault).0
 }
 
-fn neg_fuz_free_oracle_20(fault: Fault) -> Verdict {
-    fuz_free_oracle_20(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_20(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_20(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_21(fault: Fault) -> Verdict {
@@ -7222,8 +7230,8 @@ fn neg_prop_free_oracle_21(fault: Fault) -> Verdict {
     prop_free_oracle_21(fault).0
 }
 
-fn neg_fuz_free_oracle_21(fault: Fault) -> Verdict {
-    fuz_free_oracle_21(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_21(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_21(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_22(fault: Fault) -> Verdict {
@@ -7234,8 +7242,8 @@ fn neg_prop_free_oracle_22(fault: Fault) -> Verdict {
     prop_free_oracle_22(fault).0
 }
 
-fn neg_fuz_free_oracle_22(fault: Fault) -> Verdict {
-    fuz_free_oracle_22(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_22(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_22(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_23(fault: Fault) -> Verdict {
@@ -7246,8 +7254,8 @@ fn neg_prop_free_oracle_23(fault: Fault) -> Verdict {
     prop_free_oracle_23(fault).0
 }
 
-fn neg_fuz_free_oracle_23(fault: Fault) -> Verdict {
-    fuz_free_oracle_23(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_23(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_23(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_24(fault: Fault) -> Verdict {
@@ -7258,8 +7266,8 @@ fn neg_prop_free_oracle_24(fault: Fault) -> Verdict {
     prop_free_oracle_24(fault).0
 }
 
-fn neg_fuz_free_oracle_24(fault: Fault) -> Verdict {
-    fuz_free_oracle_24(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_24(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_24(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_25(fault: Fault) -> Verdict {
@@ -7270,8 +7278,8 @@ fn neg_prop_free_oracle_25(fault: Fault) -> Verdict {
     prop_free_oracle_25(fault).0
 }
 
-fn neg_fuz_free_oracle_25(fault: Fault) -> Verdict {
-    fuz_free_oracle_25(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_25(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_25(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_26(fault: Fault) -> Verdict {
@@ -7282,8 +7290,8 @@ fn neg_prop_free_oracle_26(fault: Fault) -> Verdict {
     prop_free_oracle_26(fault).0
 }
 
-fn neg_fuz_free_oracle_26(fault: Fault) -> Verdict {
-    fuz_free_oracle_26(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_26(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_26(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_27(fault: Fault) -> Verdict {
@@ -7294,8 +7302,8 @@ fn neg_prop_free_oracle_27(fault: Fault) -> Verdict {
     prop_free_oracle_27(fault).0
 }
 
-fn neg_fuz_free_oracle_27(fault: Fault) -> Verdict {
-    fuz_free_oracle_27(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_27(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_27(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_28(fault: Fault) -> Verdict {
@@ -7306,8 +7314,8 @@ fn neg_prop_free_oracle_28(fault: Fault) -> Verdict {
     prop_free_oracle_28(fault).0
 }
 
-fn neg_fuz_free_oracle_28(fault: Fault) -> Verdict {
-    fuz_free_oracle_28(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_28(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_28(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_29(fault: Fault) -> Verdict {
@@ -7318,8 +7326,8 @@ fn neg_prop_free_oracle_29(fault: Fault) -> Verdict {
     prop_free_oracle_29(fault).0
 }
 
-fn neg_fuz_free_oracle_29(fault: Fault) -> Verdict {
-    fuz_free_oracle_29(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_29(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_29(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_30(fault: Fault) -> Verdict {
@@ -7330,8 +7338,8 @@ fn neg_prop_free_oracle_30(fault: Fault) -> Verdict {
     prop_free_oracle_30(fault).0
 }
 
-fn neg_fuz_free_oracle_30(fault: Fault) -> Verdict {
-    fuz_free_oracle_30(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_30(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_30(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_31(fault: Fault) -> Verdict {
@@ -7342,8 +7350,8 @@ fn neg_prop_free_oracle_31(fault: Fault) -> Verdict {
     prop_free_oracle_31(fault).0
 }
 
-fn neg_fuz_free_oracle_31(fault: Fault) -> Verdict {
-    fuz_free_oracle_31(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_31(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_31(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_32(fault: Fault) -> Verdict {
@@ -7354,8 +7362,8 @@ fn neg_prop_free_oracle_32(fault: Fault) -> Verdict {
     prop_free_oracle_32(fault).0
 }
 
-fn neg_fuz_free_oracle_32(fault: Fault) -> Verdict {
-    fuz_free_oracle_32(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_32(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_32(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_33(fault: Fault) -> Verdict {
@@ -7366,8 +7374,8 @@ fn neg_prop_free_oracle_33(fault: Fault) -> Verdict {
     prop_free_oracle_33(fault).0
 }
 
-fn neg_fuz_free_oracle_33(fault: Fault) -> Verdict {
-    fuz_free_oracle_33(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_33(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_33(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_34(fault: Fault) -> Verdict {
@@ -7378,8 +7386,8 @@ fn neg_prop_free_oracle_34(fault: Fault) -> Verdict {
     prop_free_oracle_34(fault).0
 }
 
-fn neg_fuz_free_oracle_34(fault: Fault) -> Verdict {
-    fuz_free_oracle_34(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_34(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_34(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_35(fault: Fault) -> Verdict {
@@ -7390,8 +7398,8 @@ fn neg_prop_free_oracle_35(fault: Fault) -> Verdict {
     prop_free_oracle_35(fault).0
 }
 
-fn neg_fuz_free_oracle_35(fault: Fault) -> Verdict {
-    fuz_free_oracle_35(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_35(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_35(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_36(fault: Fault) -> Verdict {
@@ -7402,8 +7410,8 @@ fn neg_prop_free_oracle_36(fault: Fault) -> Verdict {
     prop_free_oracle_36(fault).0
 }
 
-fn neg_fuz_free_oracle_36(fault: Fault) -> Verdict {
-    fuz_free_oracle_36(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_36(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_36(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_37(fault: Fault) -> Verdict {
@@ -7414,8 +7422,8 @@ fn neg_prop_free_oracle_37(fault: Fault) -> Verdict {
     prop_free_oracle_37(fault).0
 }
 
-fn neg_fuz_free_oracle_37(fault: Fault) -> Verdict {
-    fuz_free_oracle_37(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_37(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_37(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_38(fault: Fault) -> Verdict {
@@ -7426,8 +7434,8 @@ fn neg_prop_free_oracle_38(fault: Fault) -> Verdict {
     prop_free_oracle_38(fault).0
 }
 
-fn neg_fuz_free_oracle_38(fault: Fault) -> Verdict {
-    fuz_free_oracle_38(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_38(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_38(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_39(fault: Fault) -> Verdict {
@@ -7438,8 +7446,8 @@ fn neg_prop_free_oracle_39(fault: Fault) -> Verdict {
     prop_free_oracle_39(fault).0
 }
 
-fn neg_fuz_free_oracle_39(fault: Fault) -> Verdict {
-    fuz_free_oracle_39(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_39(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_39(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_40(fault: Fault) -> Verdict {
@@ -7450,8 +7458,8 @@ fn neg_prop_free_oracle_40(fault: Fault) -> Verdict {
     prop_free_oracle_40(fault).0
 }
 
-fn neg_fuz_free_oracle_40(fault: Fault) -> Verdict {
-    fuz_free_oracle_40(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_40(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_40(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_41(fault: Fault) -> Verdict {
@@ -7462,8 +7470,8 @@ fn neg_prop_free_oracle_41(fault: Fault) -> Verdict {
     prop_free_oracle_41(fault).0
 }
 
-fn neg_fuz_free_oracle_41(fault: Fault) -> Verdict {
-    fuz_free_oracle_41(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_41(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_41(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_42(fault: Fault) -> Verdict {
@@ -7474,8 +7482,8 @@ fn neg_prop_free_oracle_42(fault: Fault) -> Verdict {
     prop_free_oracle_42(fault).0
 }
 
-fn neg_fuz_free_oracle_42(fault: Fault) -> Verdict {
-    fuz_free_oracle_42(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_42(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_42(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_43(fault: Fault) -> Verdict {
@@ -7486,8 +7494,8 @@ fn neg_prop_free_oracle_43(fault: Fault) -> Verdict {
     prop_free_oracle_43(fault).0
 }
 
-fn neg_fuz_free_oracle_43(fault: Fault) -> Verdict {
-    fuz_free_oracle_43(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_43(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_43(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_44(fault: Fault) -> Verdict {
@@ -7498,8 +7506,8 @@ fn neg_prop_free_oracle_44(fault: Fault) -> Verdict {
     prop_free_oracle_44(fault).0
 }
 
-fn neg_fuz_free_oracle_44(fault: Fault) -> Verdict {
-    fuz_free_oracle_44(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_44(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_44(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_45(fault: Fault) -> Verdict {
@@ -7510,8 +7518,8 @@ fn neg_prop_free_oracle_45(fault: Fault) -> Verdict {
     prop_free_oracle_45(fault).0
 }
 
-fn neg_fuz_free_oracle_45(fault: Fault) -> Verdict {
-    fuz_free_oracle_45(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_45(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_45(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_46(fault: Fault) -> Verdict {
@@ -7522,8 +7530,8 @@ fn neg_prop_free_oracle_46(fault: Fault) -> Verdict {
     prop_free_oracle_46(fault).0
 }
 
-fn neg_fuz_free_oracle_46(fault: Fault) -> Verdict {
-    fuz_free_oracle_46(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_46(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_46(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_47(fault: Fault) -> Verdict {
@@ -7534,8 +7542,8 @@ fn neg_prop_free_oracle_47(fault: Fault) -> Verdict {
     prop_free_oracle_47(fault).0
 }
 
-fn neg_fuz_free_oracle_47(fault: Fault) -> Verdict {
-    fuz_free_oracle_47(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_47(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_47(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_48(fault: Fault) -> Verdict {
@@ -7546,8 +7554,8 @@ fn neg_prop_free_oracle_48(fault: Fault) -> Verdict {
     prop_free_oracle_48(fault).0
 }
 
-fn neg_fuz_free_oracle_48(fault: Fault) -> Verdict {
-    fuz_free_oracle_48(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_48(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_48(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_49(fault: Fault) -> Verdict {
@@ -7558,8 +7566,8 @@ fn neg_prop_free_oracle_49(fault: Fault) -> Verdict {
     prop_free_oracle_49(fault).0
 }
 
-fn neg_fuz_free_oracle_49(fault: Fault) -> Verdict {
-    fuz_free_oracle_49(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_49(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_49(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_50(fault: Fault) -> Verdict {
@@ -7570,8 +7578,8 @@ fn neg_prop_free_oracle_50(fault: Fault) -> Verdict {
     prop_free_oracle_50(fault).0
 }
 
-fn neg_fuz_free_oracle_50(fault: Fault) -> Verdict {
-    fuz_free_oracle_50(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_50(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_50(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_51(fault: Fault) -> Verdict {
@@ -7582,8 +7590,8 @@ fn neg_prop_free_oracle_51(fault: Fault) -> Verdict {
     prop_free_oracle_51(fault).0
 }
 
-fn neg_fuz_free_oracle_51(fault: Fault) -> Verdict {
-    fuz_free_oracle_51(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_51(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_51(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_52(fault: Fault) -> Verdict {
@@ -7594,8 +7602,8 @@ fn neg_prop_free_oracle_52(fault: Fault) -> Verdict {
     prop_free_oracle_52(fault).0
 }
 
-fn neg_fuz_free_oracle_52(fault: Fault) -> Verdict {
-    fuz_free_oracle_52(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_52(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_52(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_53(fault: Fault) -> Verdict {
@@ -7606,8 +7614,8 @@ fn neg_prop_free_oracle_53(fault: Fault) -> Verdict {
     prop_free_oracle_53(fault).0
 }
 
-fn neg_fuz_free_oracle_53(fault: Fault) -> Verdict {
-    fuz_free_oracle_53(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_53(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_53(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_54(fault: Fault) -> Verdict {
@@ -7618,8 +7626,8 @@ fn neg_prop_free_oracle_54(fault: Fault) -> Verdict {
     prop_free_oracle_54(fault).0
 }
 
-fn neg_fuz_free_oracle_54(fault: Fault) -> Verdict {
-    fuz_free_oracle_54(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_54(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_54(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_55(fault: Fault) -> Verdict {
@@ -7630,8 +7638,8 @@ fn neg_prop_free_oracle_55(fault: Fault) -> Verdict {
     prop_free_oracle_55(fault).0
 }
 
-fn neg_fuz_free_oracle_55(fault: Fault) -> Verdict {
-    fuz_free_oracle_55(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_55(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_55(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_56(fault: Fault) -> Verdict {
@@ -7642,8 +7650,8 @@ fn neg_prop_free_oracle_56(fault: Fault) -> Verdict {
     prop_free_oracle_56(fault).0
 }
 
-fn neg_fuz_free_oracle_56(fault: Fault) -> Verdict {
-    fuz_free_oracle_56(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_56(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_56(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_57(fault: Fault) -> Verdict {
@@ -7654,8 +7662,8 @@ fn neg_prop_free_oracle_57(fault: Fault) -> Verdict {
     prop_free_oracle_57(fault).0
 }
 
-fn neg_fuz_free_oracle_57(fault: Fault) -> Verdict {
-    fuz_free_oracle_57(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_57(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_57(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_58(fault: Fault) -> Verdict {
@@ -7666,8 +7674,8 @@ fn neg_prop_free_oracle_58(fault: Fault) -> Verdict {
     prop_free_oracle_58(fault).0
 }
 
-fn neg_fuz_free_oracle_58(fault: Fault) -> Verdict {
-    fuz_free_oracle_58(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_58(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_58(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_59(fault: Fault) -> Verdict {
@@ -7678,8 +7686,8 @@ fn neg_prop_free_oracle_59(fault: Fault) -> Verdict {
     prop_free_oracle_59(fault).0
 }
 
-fn neg_fuz_free_oracle_59(fault: Fault) -> Verdict {
-    fuz_free_oracle_59(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_59(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_59(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_60(fault: Fault) -> Verdict {
@@ -7690,8 +7698,8 @@ fn neg_prop_free_oracle_60(fault: Fault) -> Verdict {
     prop_free_oracle_60(fault).0
 }
 
-fn neg_fuz_free_oracle_60(fault: Fault) -> Verdict {
-    fuz_free_oracle_60(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_60(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_60(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_61(fault: Fault) -> Verdict {
@@ -7702,8 +7710,8 @@ fn neg_prop_free_oracle_61(fault: Fault) -> Verdict {
     prop_free_oracle_61(fault).0
 }
 
-fn neg_fuz_free_oracle_61(fault: Fault) -> Verdict {
-    fuz_free_oracle_61(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_61(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_61(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_62(fault: Fault) -> Verdict {
@@ -7714,8 +7722,8 @@ fn neg_prop_free_oracle_62(fault: Fault) -> Verdict {
     prop_free_oracle_62(fault).0
 }
 
-fn neg_fuz_free_oracle_62(fault: Fault) -> Verdict {
-    fuz_free_oracle_62(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_62(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_62(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_oracle_63(fault: Fault) -> Verdict {
@@ -7726,8 +7734,8 @@ fn neg_prop_free_oracle_63(fault: Fault) -> Verdict {
     prop_free_oracle_63(fault).0
 }
 
-fn neg_fuz_free_oracle_63(fault: Fault) -> Verdict {
-    fuz_free_oracle_63(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_oracle_63(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_oracle_63(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_alloc_safe(fault: Fault) -> Verdict {
@@ -7738,8 +7746,8 @@ fn neg_prop_alloc_safe(fault: Fault) -> Verdict {
     prop_alloc_safe(fault).0
 }
 
-fn neg_fuz_alloc_safe(fault: Fault) -> Verdict {
-    fuz_alloc_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_alloc_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_alloc_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_free_safe(fault: Fault) -> Verdict {
@@ -7750,8 +7758,8 @@ fn neg_prop_free_safe(fault: Fault) -> Verdict {
     prop_free_safe(fault).0
 }
 
-fn neg_fuz_free_safe(fault: Fault) -> Verdict {
-    fuz_free_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_free_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_free_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_safety_alpha_build(fault: Fault) -> Verdict {
@@ -7762,8 +7770,8 @@ fn neg_prop_safety_alpha_build(fault: Fault) -> Verdict {
     prop_safety_alpha_build(fault).0
 }
 
-fn neg_fuz_safety_alpha_build(fault: Fault) -> Verdict {
-    fuz_safety_alpha_build(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_safety_alpha_build(fault: Fault) -> (Verdict, Stats) {
+    fuz_safety_alpha_build(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_safety_init(fault: Fault) -> Verdict {
@@ -7774,8 +7782,8 @@ fn neg_prop_safety_init(fault: Fault) -> Verdict {
     prop_safety_init(fault).0
 }
 
-fn neg_fuz_safety_init(fault: Fault) -> Verdict {
-    fuz_safety_init(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_safety_init(fault: Fault) -> (Verdict, Stats) {
+    fuz_safety_init(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -8675,13 +8683,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/alloc_img/field-zero", "negctl", "alloc_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alloc_safe", neg_fuz_alloc_safe)];
-        let caught: Vec<&str> = attacking("alloc_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alloc_safe", neg_fuz_alloc_safe)];
+        let caught: Vec<&str> = attacking("alloc_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/alloc_img/field-flip-last", "negctl", "alloc_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alloc_safe", neg_fuz_alloc_safe)];
-        let caught: Vec<&str> = attacking("alloc_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alloc_safe", neg_fuz_alloc_safe)];
+        let caught: Vec<&str> = attacking("alloc_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_any/negctl/example/alloc_out/wrong-ctor", "negctl", "alloc_out", "") }, || {
@@ -8700,8 +8708,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/alloc_out/wrong-ctor", "negctl", "alloc_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alloc_safe", neg_fuz_alloc_safe)];
-        let caught: Vec<&str> = attacking("alloc_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alloc_safe", neg_fuz_alloc_safe)];
+        let caught: Vec<&str> = attacking("alloc_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/vos_pool_any/negctl/exhaustive/alpha_w/field-zero", "negctl", "alpha_w", "") }, || {
@@ -8725,13 +8733,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/alpha_w/field-zero", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 70] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alpha_build_with_oracle", neg_fuz_alpha_build_with_oracle), ("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 70] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alpha_build_with_oracle", neg_fuz_alpha_build_with_oracle), ("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/alpha_w/field-flip", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 70] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alpha_build_with_oracle", neg_fuz_alpha_build_with_oracle), ("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 70] = [("alloc_any_choice", neg_fuz_alloc_any_choice), ("alpha_build_with_oracle", neg_fuz_alpha_build_with_oracle), ("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("alloc_safe", neg_fuz_alloc_safe), ("free_safe", neg_fuz_free_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_any/negctl/example/cfg_b/field-zero", "negctl", "cfg_b", "") }, || {
@@ -8770,13 +8778,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/free_img/field-zero", "negctl", "free_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 65] = [("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("free_safe", neg_fuz_free_safe)];
-        let caught: Vec<&str> = attacking("free_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 65] = [("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("free_safe", neg_fuz_free_safe)];
+        let caught: Vec<&str> = attacking("free_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/free_img/field-flip-last", "negctl", "free_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 65] = [("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("free_safe", neg_fuz_free_safe)];
-        let caught: Vec<&str> = attacking("free_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 65] = [("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("free_safe", neg_fuz_free_safe)];
+        let caught: Vec<&str> = attacking("free_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/vos_pool_any/negctl/exhaustive/free_out/wrong-ctor", "negctl", "free_out", "") }, || {
@@ -8790,8 +8798,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/free_out/wrong-ctor", "negctl", "free_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 65] = [("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("free_safe", neg_fuz_free_safe)];
-        let caught: Vec<&str> = attacking("free_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 65] = [("free_oracle_00", neg_fuz_free_oracle_00), ("free_oracle_01", neg_fuz_free_oracle_01), ("free_oracle_02", neg_fuz_free_oracle_02), ("free_oracle_03", neg_fuz_free_oracle_03), ("free_oracle_04", neg_fuz_free_oracle_04), ("free_oracle_05", neg_fuz_free_oracle_05), ("free_oracle_06", neg_fuz_free_oracle_06), ("free_oracle_07", neg_fuz_free_oracle_07), ("free_oracle_08", neg_fuz_free_oracle_08), ("free_oracle_09", neg_fuz_free_oracle_09), ("free_oracle_10", neg_fuz_free_oracle_10), ("free_oracle_11", neg_fuz_free_oracle_11), ("free_oracle_12", neg_fuz_free_oracle_12), ("free_oracle_13", neg_fuz_free_oracle_13), ("free_oracle_14", neg_fuz_free_oracle_14), ("free_oracle_15", neg_fuz_free_oracle_15), ("free_oracle_16", neg_fuz_free_oracle_16), ("free_oracle_17", neg_fuz_free_oracle_17), ("free_oracle_18", neg_fuz_free_oracle_18), ("free_oracle_19", neg_fuz_free_oracle_19), ("free_oracle_20", neg_fuz_free_oracle_20), ("free_oracle_21", neg_fuz_free_oracle_21), ("free_oracle_22", neg_fuz_free_oracle_22), ("free_oracle_23", neg_fuz_free_oracle_23), ("free_oracle_24", neg_fuz_free_oracle_24), ("free_oracle_25", neg_fuz_free_oracle_25), ("free_oracle_26", neg_fuz_free_oracle_26), ("free_oracle_27", neg_fuz_free_oracle_27), ("free_oracle_28", neg_fuz_free_oracle_28), ("free_oracle_29", neg_fuz_free_oracle_29), ("free_oracle_30", neg_fuz_free_oracle_30), ("free_oracle_31", neg_fuz_free_oracle_31), ("free_oracle_32", neg_fuz_free_oracle_32), ("free_oracle_33", neg_fuz_free_oracle_33), ("free_oracle_34", neg_fuz_free_oracle_34), ("free_oracle_35", neg_fuz_free_oracle_35), ("free_oracle_36", neg_fuz_free_oracle_36), ("free_oracle_37", neg_fuz_free_oracle_37), ("free_oracle_38", neg_fuz_free_oracle_38), ("free_oracle_39", neg_fuz_free_oracle_39), ("free_oracle_40", neg_fuz_free_oracle_40), ("free_oracle_41", neg_fuz_free_oracle_41), ("free_oracle_42", neg_fuz_free_oracle_42), ("free_oracle_43", neg_fuz_free_oracle_43), ("free_oracle_44", neg_fuz_free_oracle_44), ("free_oracle_45", neg_fuz_free_oracle_45), ("free_oracle_46", neg_fuz_free_oracle_46), ("free_oracle_47", neg_fuz_free_oracle_47), ("free_oracle_48", neg_fuz_free_oracle_48), ("free_oracle_49", neg_fuz_free_oracle_49), ("free_oracle_50", neg_fuz_free_oracle_50), ("free_oracle_51", neg_fuz_free_oracle_51), ("free_oracle_52", neg_fuz_free_oracle_52), ("free_oracle_53", neg_fuz_free_oracle_53), ("free_oracle_54", neg_fuz_free_oracle_54), ("free_oracle_55", neg_fuz_free_oracle_55), ("free_oracle_56", neg_fuz_free_oracle_56), ("free_oracle_57", neg_fuz_free_oracle_57), ("free_oracle_58", neg_fuz_free_oracle_58), ("free_oracle_59", neg_fuz_free_oracle_59), ("free_oracle_60", neg_fuz_free_oracle_60), ("free_oracle_61", neg_fuz_free_oracle_61), ("free_oracle_62", neg_fuz_free_oracle_62), ("free_oracle_63", neg_fuz_free_oracle_63), ("free_safe", neg_fuz_free_safe)];
+        let caught: Vec<&str> = attacking("free_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/vos_pool_any/negctl/example/init/field-zero", "negctl", "init", "") }, || {
@@ -8825,13 +8833,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/init/field-zero", "negctl", "init", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_pool_any/negctl/fuzz/init/field-flip", "negctl", "init", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     suite

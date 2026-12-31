@@ -221,6 +221,90 @@ impl From<io::Error> for PlatformError {
     }
 }
 
+/// Test-only ways to break [`accept_next`], so the tests can show that they
+/// notice. Outside tests this is an empty value and both rules always hold.
+#[cfg(any(unix, test))]
+#[derive(Debug, Clone, Copy, Default)]
+struct AcceptRules {
+    /// Defect: report a failed connection setup as if `accept` had failed.
+    #[cfg(test)]
+    return_setup_errors: bool,
+    /// Defect: report `ECONNABORTED` instead of trying the next connection.
+    #[cfg(test)]
+    return_aborted: bool,
+}
+
+/// Take the next usable connection off a non-blocking listener.
+///
+/// The caller reads an error from here as news about the *listener*, so only
+/// `accept` itself may produce one. What goes wrong with a single connection
+/// stays here:
+///
+/// | what happens                           | result                      |
+/// |----------------------------------------|-----------------------------|
+/// | nothing is waiting (`WouldBlock`)      | `Ok(None)`                  |
+/// | the peer gave up (`ECONNABORTED`)      | try the next one            |
+/// | `prepare` fails on the accepted socket | drop it, try the next one   |
+/// | any other `accept` error               | `Err`                       |
+///
+/// The second and third rows are ordinary events: a client may reset its
+/// connection while it still waits in the backlog. `accept` then hands over a
+/// socket on which `setsockopt` fails (`EINVAL` on macOS and the BSDs), and
+/// taking that for a broken listener would let one client stop a server.
+///
+/// Each retry has used up one entry of the backlog, so the loop ends.
+#[cfg(any(unix, test))]
+fn accept_next<C>(
+    mut accept: impl FnMut() -> io::Result<C>,
+    mut prepare: impl FnMut(&C) -> Result<(), PlatformError>,
+    rules: AcceptRules,
+) -> Result<Option<C>, PlatformError> {
+    // Only the test build has anything to read in `rules`.
+    let _ = rules;
+    loop {
+        match accept() {
+            Ok(connection) => match prepare(&connection) {
+                Ok(()) => return Ok(Some(connection)),
+                Err(_error) => {
+                    #[cfg(test)]
+                    if rules.return_setup_errors {
+                        return Err(_error);
+                    }
+                    // `connection` is dropped here, which closes it.
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => {
+                #[cfg(test)]
+                if rules.return_aborted {
+                    return Err(PlatformError::from(error));
+                }
+            }
+            Err(error) => return Err(PlatformError::from(error)),
+        }
+    }
+}
+
+/// Run one non-blocking system call, asking again for as long as it reports
+/// `Interrupted` (EINTR).
+///
+/// EINTR is not a failure of the file descriptor: a signal cut the call short
+/// before it transferred anything, so repeating it cannot lose or duplicate
+/// bytes. Because the descriptors here are non-blocking, the retry cannot stall
+/// either. Every other outcome, `WouldBlock` included, is returned at once, so
+/// a persistent error cannot spin this loop.
+///
+/// `accept` needs no wrapper: the standard library already retries it on Unix.
+#[cfg(any(unix, test))]
+fn retry_interrupted<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match call() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            outcome => return outcome,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AcceptedStream {
     pub stream: StreamId,
@@ -317,6 +401,17 @@ pub trait TransportPlatform {
     ) -> Result<(), PlatformError>;
 
     fn accept(&mut self, listener: ListenerId) -> Result<Option<AcceptedStream>, PlatformError>;
+
+    /// The address this stream's peer connected **to**. A listener bound to
+    /// `0.0.0.0` only knows the wildcard; the accepted socket knows which of the
+    /// host's addresses was used.
+    ///
+    /// The default is [`PlatformError::Unsupported`]; callers then fall back
+    /// to the listener's address.
+    fn stream_local_addr(&self, stream: StreamId) -> Result<SocketAddr, PlatformError> {
+        let _ = stream;
+        Err(PlatformError::Unsupported("stream local address"))
+    }
 
     /// Adopt an already-connected socket as a managed stream, returning its
     /// `StreamId`.  This is the receiving half of an **accept fan-out**: a single
@@ -472,6 +567,7 @@ pub mod bsd {
         timers: BTreeMap<TimerId, TimerState>,
         wakeups: BTreeMap<WakeupId, WakeupState>,
         resources: BTreeMap<u64, ResourceId>,
+        pub(super) accept_rules: AcceptRules,
     }
 
     impl KqueueTransportPlatform {
@@ -484,6 +580,7 @@ pub mod bsd {
                 timers: BTreeMap::new(),
                 wakeups: BTreeMap::new(),
                 resources: BTreeMap::new(),
+                accept_rules: AcceptRules::default(),
             })
         }
 
@@ -659,6 +756,15 @@ pub mod bsd {
             Ok(id)
         }
 
+        fn stream_local_addr(&self, stream: StreamId) -> Result<SocketAddr, PlatformError> {
+            self.streams
+                .get(&stream)
+                .ok_or(PlatformError::InvalidResource)?
+                .socket
+                .local_addr()
+                .map_err(PlatformError::from)
+        }
+
         fn local_addr(&self, listener: ListenerId) -> Result<SocketAddr, PlatformError> {
             self.listeners
                 .get(&listener)
@@ -693,27 +799,30 @@ pub mod bsd {
                 .listeners
                 .get(&listener)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.accept() {
-                Ok((stream, peer_addr)) => {
+            let accepted = accept_next(
+                || state.socket.accept(),
+                |(stream, _)| {
                     stream.set_nonblocking(true)?;
-                    Self::configure_stream_defaults(&stream, state.defaults)?;
-                    let id = StreamId(self.alloc_token());
-                    self.register_resource(id.0, ResourceId::Stream(id));
-                    self.streams.insert(
-                        id,
-                        StreamState {
-                            socket: stream,
-                            interest: StreamInterest::none(),
-                        },
-                    );
-                    Ok(Some(AcceptedStream {
-                        stream: id,
-                        peer_addr,
-                    }))
-                }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
-                Err(error) => Err(PlatformError::from(error)),
-            }
+                    Self::configure_stream_defaults(stream, state.defaults)
+                },
+                self.accept_rules,
+            )?;
+            let Some((stream, peer_addr)) = accepted else {
+                return Ok(None);
+            };
+            let id = StreamId(self.alloc_token());
+            self.register_resource(id.0, ResourceId::Stream(id));
+            self.streams.insert(
+                id,
+                StreamState {
+                    socket: stream,
+                    interest: StreamInterest::none(),
+                },
+            );
+            Ok(Some(AcceptedStream {
+                stream: id,
+                peer_addr,
+            }))
         }
 
         fn adopt_stream(&mut self, fd: AdoptableFd) -> Result<StreamId, PlatformError> {
@@ -787,7 +896,7 @@ pub mod bsd {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.read(buffer) {
+            match retry_interrupted(|| state.socket.read(buffer)) {
                 Ok(0) => Ok(ReadOutcome::Closed),
                 Ok(n) => Ok(ReadOutcome::Read(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -806,7 +915,7 @@ pub mod bsd {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write(buffer) {
+            match retry_interrupted(|| state.socket.write(buffer)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -825,7 +934,7 @@ pub mod bsd {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write_vectored(buffers) {
+            match retry_interrupted(|| state.socket.write_vectored(buffers)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1072,6 +1181,7 @@ pub mod linux {
         timers: BTreeMap<TimerId, LinuxTimerState>,
         wakeups: BTreeMap<WakeupId, LinuxWakeupState>,
         resources: BTreeMap<u64, ResourceId>,
+        pub(super) accept_rules: AcceptRules,
     }
 
     impl EpollTransportPlatform {
@@ -1084,6 +1194,7 @@ pub mod linux {
                 timers: BTreeMap::new(),
                 wakeups: BTreeMap::new(),
                 resources: BTreeMap::new(),
+                accept_rules: AcceptRules::default(),
             })
         }
 
@@ -1184,42 +1295,46 @@ pub mod linux {
 
         fn drain_counter_fd(fd: &OwnedFd) -> Result<(), PlatformError> {
             let mut buffer = 0u64;
-            let read = unsafe {
-                libc::read(
-                    fd.as_raw_fd(),
-                    (&mut buffer as *mut u64).cast(),
-                    std::mem::size_of::<u64>(),
-                )
-            };
-            if read == -1 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::WouldBlock {
-                    Ok(())
+            let outcome = retry_interrupted(|| {
+                let read = unsafe {
+                    libc::read(
+                        fd.as_raw_fd(),
+                        (&mut buffer as *mut u64).cast(),
+                        std::mem::size_of::<u64>(),
+                    )
+                };
+                if read == -1 {
+                    Err(io::Error::last_os_error())
                 } else {
-                    Err(PlatformError::from(error))
+                    Ok(())
                 }
-            } else {
-                Ok(())
+            });
+            match outcome {
+                // Nothing to drain: the counter is already zero.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+                outcome => outcome.map_err(PlatformError::from),
             }
         }
 
         fn write_counter_fd(fd: &OwnedFd, value: u64) -> Result<(), PlatformError> {
-            let written = unsafe {
-                libc::write(
-                    fd.as_raw_fd(),
-                    (&value as *const u64).cast(),
-                    std::mem::size_of::<u64>(),
-                )
-            };
-            if written == -1 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::WouldBlock {
-                    Ok(())
+            let outcome = retry_interrupted(|| {
+                let written = unsafe {
+                    libc::write(
+                        fd.as_raw_fd(),
+                        (&value as *const u64).cast(),
+                        std::mem::size_of::<u64>(),
+                    )
+                };
+                if written == -1 {
+                    Err(io::Error::last_os_error())
                 } else {
-                    Err(PlatformError::from(error))
+                    Ok(())
                 }
-            } else {
-                Ok(())
+            });
+            match outcome {
+                // The counter is full, so a wake is already pending.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+                outcome => outcome.map_err(PlatformError::from),
             }
         }
 
@@ -1361,6 +1476,15 @@ pub mod linux {
             Ok(id)
         }
 
+        fn stream_local_addr(&self, stream: StreamId) -> Result<SocketAddr, PlatformError> {
+            self.streams
+                .get(&stream)
+                .ok_or(PlatformError::InvalidResource)?
+                .socket
+                .local_addr()
+                .map_err(PlatformError::from)
+        }
+
         fn local_addr(&self, listener: ListenerId) -> Result<SocketAddr, PlatformError> {
             self.listeners
                 .get(&listener)
@@ -1402,27 +1526,30 @@ pub mod linux {
                 .listeners
                 .get(&listener)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.accept() {
-                Ok((stream, peer_addr)) => {
+            let accepted = accept_next(
+                || state.socket.accept(),
+                |(stream, _)| {
                     stream.set_nonblocking(true)?;
-                    Self::configure_stream_defaults(&stream, state.defaults)?;
-                    let id = StreamId(self.alloc_token());
-                    self.register_resource(id.0, ResourceId::Stream(id));
-                    self.streams.insert(
-                        id,
-                        StreamState {
-                            socket: stream,
-                            interest: StreamInterest::none(),
-                        },
-                    );
-                    Ok(Some(AcceptedStream {
-                        stream: id,
-                        peer_addr,
-                    }))
-                }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
-                Err(error) => Err(PlatformError::from(error)),
-            }
+                    Self::configure_stream_defaults(stream, state.defaults)
+                },
+                self.accept_rules,
+            )?;
+            let Some((stream, peer_addr)) = accepted else {
+                return Ok(None);
+            };
+            let id = StreamId(self.alloc_token());
+            self.register_resource(id.0, ResourceId::Stream(id));
+            self.streams.insert(
+                id,
+                StreamState {
+                    socket: stream,
+                    interest: StreamInterest::none(),
+                },
+            );
+            Ok(Some(AcceptedStream {
+                stream: id,
+                peer_addr,
+            }))
         }
 
         fn adopt_stream(&mut self, fd: AdoptableFd) -> Result<StreamId, PlatformError> {
@@ -1496,7 +1623,7 @@ pub mod linux {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.read(buffer) {
+            match retry_interrupted(|| state.socket.read(buffer)) {
                 Ok(0) => Ok(ReadOutcome::Closed),
                 Ok(n) => Ok(ReadOutcome::Read(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1515,7 +1642,7 @@ pub mod linux {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write(buffer) {
+            match retry_interrupted(|| state.socket.write(buffer)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1534,7 +1661,7 @@ pub mod linux {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write_vectored(buffers) {
+            match retry_interrupted(|| state.socket.write_vectored(buffers)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1655,24 +1782,7 @@ pub mod linux {
                 .ok_or(PlatformError::InvalidResource)?;
             let fd = state.fd.try_clone().map_err(PlatformError::from)?;
             Ok(WakeHandle::from_trigger(move || {
-                let value: u64 = 1;
-                let written = unsafe {
-                    libc::write(
-                        fd.as_raw_fd(),
-                        (&value as *const u64).cast(),
-                        std::mem::size_of::<u64>(),
-                    )
-                };
-                if written == -1 {
-                    let error = io::Error::last_os_error();
-                    if error.kind() == io::ErrorKind::WouldBlock {
-                        Ok(())
-                    } else {
-                        Err(PlatformError::from(error))
-                    }
-                } else {
-                    Ok(())
-                }
+                Self::write_counter_fd(&fd, 1)
             }))
         }
 
@@ -1765,6 +1875,30 @@ pub mod linux {
         libc::timespec {
             tv_sec: duration.as_secs().min(i64::MAX as u64) as libc::time_t,
             tv_nsec: duration.subsec_nanos() as libc::c_long,
+        }
+    }
+
+    #[cfg(test)]
+    mod counter_fd_tests {
+        use super::*;
+
+        /// The helpers against a real `eventfd`: a signal cannot be aimed at
+        /// them from here (the retry itself is tested with a scripted closure),
+        /// but their ordinary outcomes can be checked.
+        #[test]
+        fn counter_fd_helpers_write_drain_and_tolerate_would_block() {
+            let fd = EpollTransportPlatform::create_eventfd().expect("eventfd");
+            EpollTransportPlatform::write_counter_fd(&fd, 1).expect("write counter");
+            EpollTransportPlatform::drain_counter_fd(&fd).expect("drain counter");
+            // Drained already, so this read would block, which is not an error.
+            EpollTransportPlatform::drain_counter_fd(&fd).expect("drain empty counter");
+            // Filling the counter makes the next write block, likewise fine.
+            EpollTransportPlatform::write_counter_fd(&fd, u64::MAX - 1).expect("fill counter");
+            EpollTransportPlatform::write_counter_fd(&fd, 1).expect("write full counter");
+            // Any other failure still reaches the caller: `eventfd` rejects
+            // `u64::MAX` with EINVAL.
+            EpollTransportPlatform::write_counter_fd(&fd, u64::MAX)
+                .expect_err("invalid counter value");
         }
     }
 }
@@ -2496,32 +2630,21 @@ pub mod windows {
             let listen_socket = raw_socket_value(listener_state.socket.as_raw_socket());
             let accept_socket = raw_socket_value(socket.as_raw_socket());
 
-            if let Err(error) = Self::update_accept_context(accept_socket, listen_socket) {
-                output.push(PlatformEvent::Error {
-                    resource: ResourceId::Listener(listener),
-                    error,
-                });
+            // From here on a failure is about this one connection (the client
+            // may have reset it already), never about the listener. Reporting it
+            // as a listener error would end the caller's event loop, so the
+            // socket is dropped instead and `poll` queues another `AcceptEx`.
+            if Self::update_accept_context(accept_socket, listen_socket).is_err() {
                 return;
             }
 
             let stream: TcpStream = socket.into();
-            if let Err(error) = stream.set_nonblocking(true) {
-                output.push(PlatformEvent::Error {
-                    resource: ResourceId::Listener(listener),
-                    error: PlatformError::from(error),
-                });
+            if stream.set_nonblocking(true).is_err() {
                 return;
             }
 
-            let peer_addr = match stream.peer_addr() {
-                Ok(peer_addr) => peer_addr,
-                Err(error) => {
-                    output.push(PlatformEvent::Error {
-                        resource: ResourceId::Listener(listener),
-                        error: PlatformError::from(error),
-                    });
-                    return;
-                }
+            let Ok(peer_addr) = stream.peer_addr() else {
+                return;
             };
 
             listener_state
@@ -2615,19 +2738,28 @@ pub mod windows {
             &mut self,
             listener: ListenerId,
         ) -> Result<Option<AcceptedStream>, PlatformError> {
-            let state = self
-                .listeners
-                .get_mut(&listener)
-                .ok_or(PlatformError::InvalidResource)?;
-            let Some(accepted) = state.completed_accepts.pop_front() else {
-                return Ok(None);
-            };
-            let defaults = state.defaults;
-            let WindowsCompletedAccept { stream, peer_addr } = accepted;
+            // A connection that cannot be set up is dropped and the next one
+            // tried: an error from here would read as "the listener failed".
+            let (id, stream, peer_addr) = loop {
+                let state = self
+                    .listeners
+                    .get_mut(&listener)
+                    .ok_or(PlatformError::InvalidResource)?;
+                let Some(accepted) = state.completed_accepts.pop_front() else {
+                    return Ok(None);
+                };
+                let defaults = state.defaults;
+                let WindowsCompletedAccept { stream, peer_addr } = accepted;
 
-            Self::configure_stream_defaults(&stream, defaults)?;
-            let id = StreamId(self.alloc_token());
-            self.associate_stream(&stream, id)?;
+                if Self::configure_stream_defaults(&stream, defaults).is_err() {
+                    continue;
+                }
+                let id = StreamId(self.alloc_token());
+                if self.associate_stream(&stream, id).is_err() {
+                    continue;
+                }
+                break (id, stream, peer_addr);
+            };
             self.register_resource(id.0, ResourceId::Stream(id));
             self.streams.insert(
                 id,
@@ -3462,6 +3594,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn retry_interrupted_retries_only_interrupted_calls() {
+        // A closure that plays back a script stands in for the system call, so
+        // no real signal is needed to produce EINTR.
+        let script = |steps: [Result<usize, io::ErrorKind>; 3]| {
+            let mut steps = steps.into_iter();
+            move || steps.next().expect("script").map_err(io::Error::from)
+        };
+
+        let mut twice_interrupted = script([
+            Err(io::ErrorKind::Interrupted),
+            Err(io::ErrorKind::Interrupted),
+            Ok(8),
+        ]);
+        assert_eq!(
+            retry_interrupted(&mut twice_interrupted).expect("retried call"),
+            8
+        );
+
+        // Anything else, `WouldBlock` included, comes back from the first call.
+        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::BrokenPipe] {
+            let mut failing = script([Err(kind), Ok(8), Ok(8)]);
+            let error = retry_interrupted(&mut failing).expect_err("not retried");
+            assert_eq!(error.kind(), kind);
+        }
+    }
+
     #[cfg(target_os = "linux")]
     mod linux_tests {
         use super::*;
@@ -3566,5 +3725,182 @@ mod tests {
             let mut platform = WindowsTransportPlatform::new().expect("create platform");
             assert_ipv6_listener_stays_ipv6_only(&mut platform);
         }
+    }
+}
+
+/// One connection's troubles must not look like the listener's.
+#[cfg(test)]
+mod accept_next_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A connection that records, when dropped, that it was closed.
+    struct Socket<'a> {
+        id: u32,
+        closed: &'a RefCell<Vec<u32>>,
+    }
+
+    impl Drop for Socket<'_> {
+        fn drop(&mut self) {
+            self.closed.borrow_mut().push(self.id);
+        }
+    }
+
+    /// Run `accept_next` over a scripted backlog. `Ok(id)` answers from
+    /// `accept` are connections; setting up connection `broken` fails the way a
+    /// reset socket does on macOS. Returns the outcome and what was closed
+    /// before the caller got its hands on the result.
+    fn run(
+        script: Vec<Result<u32, io::ErrorKind>>,
+        broken: u32,
+        rules: AcceptRules,
+    ) -> (Result<Option<u32>, PlatformError>, Vec<u32>) {
+        let closed = RefCell::new(Vec::new());
+        let mut script = script.into_iter();
+        let outcome = accept_next(
+            || match script.next().unwrap_or(Err(io::ErrorKind::WouldBlock)) {
+                Ok(id) => Ok(Socket {
+                    id,
+                    closed: &closed,
+                }),
+                Err(kind) => Err(io::Error::from(kind)),
+            },
+            |socket| {
+                if socket.id == broken {
+                    Err(io::Error::from(io::ErrorKind::InvalidInput).into())
+                } else {
+                    Ok(())
+                }
+            },
+            rules,
+        );
+        let before = closed.borrow().clone();
+        (outcome.map(|socket| socket.map(|socket| socket.id)), before)
+    }
+
+    #[test]
+    fn a_connection_that_cannot_be_set_up_is_closed_and_the_next_one_taken() {
+        let script = vec![Ok(1), Ok(2)];
+        let (outcome, closed) = run(script.clone(), 1, AcceptRules::default());
+        assert_eq!(outcome, Ok(Some(2)));
+        assert_eq!(closed, [1]);
+
+        let defect = AcceptRules {
+            return_setup_errors: true,
+            ..AcceptRules::default()
+        };
+        assert_eq!(
+            run(script, 1, defect).0,
+            Err(PlatformError::InvalidResource)
+        );
+    }
+
+    #[test]
+    fn a_lone_broken_connection_leaves_nothing_to_accept() {
+        let (outcome, closed) = run(vec![Ok(1)], 1, AcceptRules::default());
+        assert_eq!(outcome, Ok(None));
+        assert_eq!(closed, [1]);
+    }
+
+    #[test]
+    fn an_aborted_connection_is_skipped() {
+        let script = vec![
+            Err(io::ErrorKind::ConnectionAborted),
+            Err(io::ErrorKind::ConnectionAborted),
+            Ok(3),
+        ];
+        let (outcome, _) = run(script.clone(), 0, AcceptRules::default());
+        assert_eq!(outcome, Ok(Some(3)));
+
+        let defect = AcceptRules {
+            return_aborted: true,
+            ..AcceptRules::default()
+        };
+        assert!(run(script, 0, defect).0.is_err());
+    }
+
+    #[test]
+    fn errors_from_accept_itself_are_still_returned() {
+        let script = vec![Err(io::ErrorKind::PermissionDenied), Ok(1)];
+        let (outcome, _) = run(script, 0, AcceptRules::default());
+        assert_eq!(outcome, Err(PlatformError::PermissionDenied));
+    }
+}
+
+/// The case that ended a server: a client that resets its connection while it
+/// still waits in the backlog, on the real platform of this machine.
+#[cfg(all(
+    test,
+    any(
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    )
+))]
+mod reset_before_accept_tests {
+    use super::*;
+    use socket2::{Domain, Socket, Type};
+    use std::net::TcpStream;
+    use std::thread;
+
+    #[cfg(target_os = "linux")]
+    use super::linux::EpollTransportPlatform as Platform;
+
+    #[cfg(not(target_os = "linux"))]
+    use super::bsd::KqueueTransportPlatform as Platform;
+
+    /// A listening platform whose backlog holds one reset connection and,
+    /// behind it, one healthy client.
+    fn reset_then_healthy() -> (Platform, ListenerId, TcpStream) {
+        let mut platform = Platform::new().expect("platform");
+        let listener = platform
+            .bind_listener(
+                BindAddress::Ip(SocketAddr::from(([127, 0, 0, 1], 0))),
+                ListenerOptions::default(),
+            )
+            .expect("bind");
+        let address = platform.local_addr(listener).expect("address");
+
+        let doomed = Socket::new(Domain::IPV4, Type::STREAM, None).expect("socket");
+        doomed.connect(&address.into()).expect("connect");
+        // A zero linger time turns the close into a reset.
+        doomed.set_linger(Some(Duration::ZERO)).expect("linger");
+        drop(doomed);
+        thread::sleep(Duration::from_millis(50));
+
+        let healthy = TcpStream::connect(address).expect("connect");
+        thread::sleep(Duration::from_millis(50));
+        (platform, listener, healthy)
+    }
+
+    #[test]
+    fn a_reset_connection_does_not_read_as_a_listener_error() {
+        let (mut platform, listener, healthy) = reset_then_healthy();
+        let wanted = healthy.local_addr().expect("client address");
+        // Some systems hand the reset socket over like any other, so it may
+        // be accepted first; it must never be an error.
+        let found = (0..3).any(|_| {
+            platform
+                .accept(listener)
+                .expect("accept")
+                .is_some_and(|accepted| accepted.peer_addr == wanted)
+        });
+        assert!(found, "the healthy client was not accepted");
+    }
+
+    /// The same backlog with the defect switched on. Only the BSD family
+    /// refuses to configure a reset socket, so only there can it be seen.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn returning_setup_errors_is_noticed_on_a_real_reset_socket() {
+        let (mut platform, listener, _healthy) = reset_then_healthy();
+        platform.accept_rules.return_setup_errors = true;
+        assert_eq!(
+            platform.accept(listener),
+            Err(PlatformError::InvalidResource)
+        );
     }
 }

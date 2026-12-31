@@ -30,5 +30,6 @@ code := grammartools.CompileParserGrammar(g, "toy.grammar", "toy") // emits Rele
 Only the parser package's lazy `GrammarParser` (built over a resumable lexer
 with `parser.NewGrammarParserWithLexer`) applies the rules; a parser over a
 token slice ignores them. Malformed lines, a second section, a pair declared
-twice and the caps (`MaxRelexRules`, `MaxRelexFrom`, `MaxRelexLine`) are
+twice and the caps (`MaxRelexRules`, `MaxRelexFrom`, `MaxRelexLine`, and
+`MaxRelexPairs`, 4096 (target, from) pairs in all) are
 refused with `Line N: …` errors whose texts are exported constants.

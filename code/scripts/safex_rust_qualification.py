@@ -4,6 +4,22 @@
 Cargo execution stays in the Actions shell so the job timeout owns it. This
 script supplies immutable argv, performs a preflight, then checks bounded logs
 and writes a small unsigned run summary. It does not create receipt entries.
+
+Input identity (SAFEX16, "Input identity")
+------------------------------------------
+This file lists *which* files the profile depends on (``PROFILE_INPUTS``), not
+what their bytes should hash to. Think of a lab notebook: we do not decide in
+advance what the sample weighs, we weigh it, write the number down, and check
+at the end that it is still the same sample.
+
+    preflight   hash each listed file   -> must equal the source commit's blob
+    cargo test  run with --locked       -> Cargo rejects a stale Cargo.lock
+    verify      hash each file again    -> must equal what preflight wrote
+
+A hand-written hash here would have to change whenever a shared file such as
+``Cargo.lock`` changed, and two pull requests doing that always conflict. The
+exception is the pair of Cargo config files below: they can change which
+programs Cargo runs, so their exact reviewed digests stay.
 """
 
 from __future__ import annotations
@@ -74,6 +90,8 @@ TARGET_ARGS = {
         "safex_language_conformance",
         "--test",
         "safex_unicode_qualification",
+        "--test",
+        "safex_diagnostic_compatibility",
         "--",
         "--show-output",
     ],
@@ -123,12 +141,20 @@ SOURCE_TESTS = MODEL_TESTS | {
     "class_escapes_are_single_items_and_raw_bracket_carets_follow_grammar",
     "directed_source_mutations_keep_independent_error_precedence",
     "recognizer_resource_limits_are_independent_and_preallocation_bounded",
+    "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
+    "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
 }
 API_TESTS = MODEL_TESTS | {
     "checked_api_matches_the_pinned_bounded_domain",
     "checked_parser_corpus_pins_supported_and_rejected_constructs",
     "comparison_control_rejects_a_mutated_candidate_and_lf_is_raw_source",
     "checked_compile_limits_remain_typed_rejections",
+    "fixed_semantic_mutants_have_public_api_discriminators",
+    "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
+    "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
+}
+COMPATIBILITY_TESTS = {
+    "curated_diagnostics_follow_the_public_safex13_discriminators",
 }
 API_COST_COUNTS = {"1": 13, "2": 221, "3": 4095}
 API_CONSTRUCTOR_COUNTS = {
@@ -146,55 +172,11 @@ API_CONSTRUCTOR_COUNTS = {
 UNICODE_CONTROL = "unicode_scalar_negative_controls_and_boundary_witnesses"
 UNICODE_FULL = "full_unicode_scalar_primitive_and_utf8_offset_qualification"
 
+# Exact reviewed digests, deliberately: Cargo config can name a compiler wrapper,
+# linker, runner or extra flags, none of which ``--locked`` constrains.
 EXPECTED_CONFIG_SHA256 = {
     ".cargo/config.toml": "81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a",
     "code/packages/rust/.cargo/config.toml": "335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684",
-}
-EXPECTED_INPUT_IDENTITIES = {
-    "code/packages/rust/regex-engine/src/ast.rs": {
-        "git_blob": "8f0b83621ffe1cc259abaca69ca1f2d37515a764",
-    },
-    "code/packages/rust/regex-engine/src/casefold.rs": {
-        "git_blob": "c4e34c7977a53011dd6952a88c116988e45a5a31",
-    },
-    "code/packages/rust/regex-engine/src/checked.rs": {
-        "git_blob": "6b53cd6d9ef3528fd84858546ad4a6effdb797b3",
-    },
-    "code/packages/rust/regex-engine/src/checked/runtime.rs": {
-        "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
-    },
-    "code/packages/rust/regex-engine/src/lib.rs": {
-        "git_blob": "ad976088b74a0c0f0168b2f1fa37f66712858f08",
-    },
-    "code/packages/rust/regex-engine/src/program.rs": {
-        "git_blob": "2fd9c4dbe0e5674e6bf44dd3b2ca0f9d6a153680",
-    },
-    "code/packages/rust/regex-engine/src/scalar.rs": {
-        "git_blob": "448cbc1408977511b1077ed573b1dd9eee160d32",
-    },
-    "code/packages/rust/regex-engine/src/unicode_tables.rs": {
-        "git_blob": "403b146de2e53a441117b62a317eadea0d474045",
-    },
-    "code/packages/rust/Cargo.toml": {
-        "git_blob": "6c5f239e0271d69331cc915329f6f25c2df90970",
-    },
-    "code/packages/rust/Cargo.lock": {
-        "git_blob": "89b77875559ff19a874c057ff6453fe2c3130a7b",
-    },
-    "code/packages/rust/regex-engine/Cargo.toml": {
-        "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
-    },
-    "mise.toml": {
-        "git_blob": "b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e",
-    },
-    "code/specs/SAFEX05-rust-language-evidence.md": {
-        "git_blob": "000f8f85bf34eb53ec89c51dc386970316c61ec3",
-        "sha256": "2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711",
-    },
-    "code/specs/fixtures/safex-v0/source_tokens.json": {
-        "git_blob": "30d80969aa55d3957604f66989e8efe598fc135b",
-        "sha256": "32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145",
-    },
 }
 CONFIG_RELATIVE_PATHS = [
     f"{prefix}.cargo/{name}"
@@ -231,15 +213,20 @@ PROFILE_INPUTS = [
     "code/packages/rust/regex-engine/src/scalar.rs",
     "code/packages/rust/regex-engine/src/unicode_tables.rs",
     "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+    "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
     "code/packages/rust/regex-engine/tests/support/safex_source.rs",
     "code/packages/rust/regex-engine/tests/safex_source_language.rs",
     "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
     "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs",
+    "code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs",
+    "code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs",
     "code/specs/SAFEX00-checked-pattern-language.md",
     "code/specs/SAFEX03-rust-checked-compilation.md",
     "code/specs/SAFEX04-rust-boolean-execution.md",
     "code/specs/SAFEX05-rust-language-evidence.md",
+    "code/specs/SAFEX09-source-bound-helper-receipts.md",
     "code/specs/SAFEX10-independent-source-language-oracle.md",
+    "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
     "code/specs/SAFEX13-rust-compile-diagnostics.md",
     "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
     "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",
@@ -265,6 +252,7 @@ TARGETS_BY_COMMAND = {
         "safex_source_language": SOURCE_TESTS,
         "safex_language_conformance": API_TESTS,
         "safex_unicode_qualification": {UNICODE_CONTROL, UNICODE_FULL},
+        "safex_diagnostic_compatibility": COMPATIBILITY_TESTS,
     },
     "3": {"safex_unicode_qualification": {UNICODE_FULL}},
 }
@@ -274,6 +262,7 @@ RUNNING_TARGETS = {
     "Running tests/safex_source_language.rs": "safex_source_language",
     "Running tests/safex_language_conformance.rs": "safex_language_conformance",
     "Running tests/safex_unicode_qualification.rs": "safex_unicode_qualification",
+    "Running tests/safex_diagnostic_compatibility.rs": "safex_diagnostic_compatibility",
 }
 TEST_LINE = re.compile(
     r"(?:^|[\s\[(])test ([^\s]+)(?: - should panic)? \.\.\. (ok|ignored|FAILED)(?:,.*)?$"
@@ -386,22 +375,84 @@ def capture_config_state(
     return states, errors
 
 
+def reached_through_symlink(root: Path, relative: str) -> bool:
+    """Say whether ``relative`` is anything but its own path under ``root``.
+
+    ``is_file`` and ``read_bytes`` follow links, so a link to an identical copy
+    elsewhere would hash correctly while Cargo read a file the commit never
+    named (and which can change at any moment). Every component is checked,
+    because linking a parent directory has the same effect as linking the file:
+
+        root/code/packages/rust/regex-engine/src -> /elsewhere/src
+
+    ``root`` itself is resolved first; where the checkout lives is not at issue.
+    """
+    base = root.resolve()
+    current = base
+    for part in Path(relative).parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return current.resolve() != current
+
+
 def file_identity(root: Path, relative: str) -> dict[str, str]:
     path = root / relative
+    if reached_through_symlink(root, relative):
+        raise ProfileError(f"profile input is reached through a symlink: {relative}")
     if not path.is_file():
         raise ProfileError(f"required profile input is missing: {relative}")
     data = path.read_bytes()
     return {"git_blob": git_blob_id(data), "sha256": sha256(data)}
 
 
-def identity_errors(inputs: dict[str, dict[str, str]]) -> list[str]:
+def committed_input_errors(
+    root: Path, commit: str, inputs: dict[str, dict[str, str]]
+) -> list[str]:
+    """Require every observed input to be the file ``commit`` actually holds.
+
+    The run record claims "these results belong to commit C". That is only true
+    if the bytes we hashed are the bytes in C. Git's tree for C already knows the
+    blob ID of every path, so it is the expected value and nobody has to copy it
+    into this file by hand:
+
+    ====================  ===========================
+    checkout state        outcome
+    ====================  ===========================
+    same bytes as C       accepted
+    edited, not in C      differs from the commit
+    untracked             not a file in the commit
+    symlink in C          not a file in the commit
+    ====================  ===========================
+
+    ``--no-replace-objects`` stops a local ``refs/replace`` entry from
+    substituting another tree for the recorded commit.
+    """
+    completed = subprocess.run(
+        ["git", "--no-replace-objects", "ls-tree", "-z", commit, "--", *inputs],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        timeout=15,
+    )
+    # Each NUL-terminated entry is "<mode> <type> <object-id>\t<path>".
+    committed: dict[str, str] = {}
+    for entry in completed.stdout.split(b"\0"):
+        metadata, separator, path = entry.partition(b"\t")
+        if not separator:
+            continue
+        mode, kind, blob = metadata.split()
+        if kind == b"blob" and mode in (b"100644", b"100755"):
+            committed[path.decode("utf-8")] = blob.decode("ascii")
+
     errors: list[str] = []
-    for relative, expected in EXPECTED_INPUT_IDENTITIES.items():
-        observed = inputs.get(relative)
-        if observed is None:
-            errors.append(f"pinned profile input is missing: {relative}")
-        elif any(observed.get(key) != value for key, value in expected.items()):
-            errors.append(f"pinned profile input identity mismatch: {relative}")
+    for relative, observed in inputs.items():
+        if relative not in committed:
+            errors.append(
+                f"profile input is not a file in the source commit: {relative}"
+            )
+        elif observed["git_blob"] != committed[relative]:
+            errors.append(f"profile input differs from the source commit: {relative}")
     return errors
 
 
@@ -698,11 +749,10 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
         summary["inputs"] = {
             relative: file_identity(root, relative) for relative in PROFILE_INPUTS
         }
-        summary["errors"].extend(identity_errors(summary["inputs"]))
         summary["errors"].extend(profile_source_inventory_errors(root))
         head = (
             subprocess.run(
-                ["git", "rev-parse", "HEAD"],
+                ["git", "--no-replace-objects", "rev-parse", "HEAD"],
                 cwd=root,
                 check=True,
                 capture_output=True,
@@ -713,7 +763,7 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
         )
         tree = (
             subprocess.run(
-                ["git", "rev-parse", "HEAD^{tree}"],
+                ["git", "--no-replace-objects", "rev-parse", "HEAD^{tree}"],
                 cwd=root,
                 check=True,
                 capture_output=True,
@@ -723,6 +773,7 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
             .strip()
         )
         summary["source"] = {"commit": head, "tree": tree}
+        summary["errors"].extend(committed_input_errors(root, head, summary["inputs"]))
         workflow_sha = summary["run"]["GITHUB_SHA"]
         if workflow_sha and workflow_sha != head:
             summary["errors"].append(

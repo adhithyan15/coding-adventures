@@ -8,10 +8,10 @@
 % deposition): a new `phase_change_alt_name(change, alt_name)` table names
 % the OLDER or ALTERNATE word the SAME already-cited LibreTexts pages state
 % for a direction, decoded from spans already sitting unused inside
-% `states-of-matter.adj`'s own header and provenance block — no new
-% WebFetch. That table's `name` column has room for only the PRIMARY name;
-% the SAME already-quoted sentences also carry a second word for three of
-% the six directions that never made it into a row:
+% `states-of-matter.adj`'s own header and provenance block — copied, not
+% re-checked against the page at authoring. That table's `name` column has room
+% for only the PRIMARY name; the SAME already-quoted sentences also carry a
+% second word for three of the six directions that never made it into a row:
 %
 %   solid_to_liquid → fusion
 %     "an older term that you may see sometimes is fusion"
@@ -46,14 +46,15 @@
 % Provenance: reproduces, byte-for-byte, the SAME solid_to_liquid span
 % already quoted inside `states-of-matter.adj`'s own provenance block, from
 % the SAME LibreTexts "Melting, Freezing, and Sublimation" page that table
-% already cites — no new WebFetch, only a different schema decoding a part
-% of each already-verified quote. An ADJ `table` carries ONE provenance
-% envelope (per `states-of-matter.adj`'s own convention), so
-% `source`/`locator`/`trust` below hold the solid_to_liquid span; the
-% liquid_to_solid/liquid_to_gas rows' own spans are listed above for
-% independent auditability. `trust consensus` — the same tier
-% `states-of-matter.adj` already carries (LibreTexts is a secondary
-% teaching reference, not a primary source).
+% already cites — copied and not re-checked against the page at authoring; only
+% the schema differs, decoding a part of each already-verified quote. An ADJ
+% `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here
+% (per `states-of-matter.adj`'s own convention), `source`/`locator`/`trust`
+% below hold the solid_to_liquid span; the liquid_to_solid/liquid_to_gas rows'
+% own spans are listed above for independent auditability. `trust consensus` —
+% the same tier `states-of-matter.adj` already carries (LibreTexts is a
+% secondary teaching reference, not a primary source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

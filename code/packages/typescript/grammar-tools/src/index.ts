@@ -43,6 +43,8 @@ export type {
   Repetition,
   Alternation,
   Sequence,
+  AdjacencyPredicate,
+  AdjacencyPredicateElement,
   GrammarElement,
   GrammarRule,
   ParserGrammar,
@@ -57,6 +59,7 @@ export {
   grammarRuleReferences,
   MAX_RELEX_RULES,
   MAX_RELEX_FROM,
+  MAX_RELEX_PAIRS,
 } from "./parser-grammar.js";
 
 // Cross-validation
@@ -64,3 +67,5 @@ export { crossValidate } from "./cross-validator.js";
 
 // Compiler
 export { compileTokenGrammar, compileParserGrammar } from "./compiler.js";
+export { ByteTokenPatternError, compileByteTokenPattern } from "./byte-token-pattern.js";
+export type { ByteTokenOperation, ByteTokenProgram } from "./byte-token-pattern.js";

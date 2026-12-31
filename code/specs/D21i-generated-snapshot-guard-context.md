@@ -217,3 +217,15 @@ Markdown changes implement no registration API, generated guard or consumer
 activation. Exact API/generator contracts and source/compiled/import/effect/
 origin checks remain prerequisites. Native/browser confinement, F8, Warrant,
 hardware-bound F13 and release qualification remain unavailable.
+
+## 8. D21k concrete module split
+
+D21k fixes the conceptual factory as two generated modules: a pure no-import
+context allocator, and a guard factory importing that allocator plus only the
+fixed read-only registry entry. The latter returns the frozen context/guard
+pair and captures its own freshly allocated identity. Neither imports trusted
+program construction or host/mint. This makes §§2/6 concrete; it does not
+introduce a caller-selected context/verifier or claim the guard module has no
+runtime dependency. The fixed registry import requires later exact closed-
+assembly bundling and source/import/effect/origin proofs before F8 or consumer
+activation. D21j supplies once-only registration; D21k remains design only.

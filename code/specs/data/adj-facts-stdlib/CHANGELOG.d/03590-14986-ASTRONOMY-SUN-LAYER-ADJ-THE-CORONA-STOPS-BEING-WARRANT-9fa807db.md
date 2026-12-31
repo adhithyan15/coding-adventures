@@ -8,7 +8,7 @@
 
   Measured 2026-09-16 UTC by this table's own fetch of NASA's "Layers of the Sun" (The Sun Spot), inline
   tags removed without inserting a space, only ASCII whitespace collapsed.
-  - Both row spans and the envelope occur **exactly once** on the page and **zero** times against a 404
+  - Both row spans and the envelope occur **exactly once** in the page's tag-stripped text and **zero** times against a 404
     control on the same host.
   - The envelope is the page's framing sentence, *"The Sun and its atmosphere consist of several zones or
     layers."*, which names **neither** layer -- measured, not assumed: neither `photosphere`, `corona`

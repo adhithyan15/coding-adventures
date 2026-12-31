@@ -76,6 +76,10 @@ const (
 	// MaxRelexLine is the longest relex line accepted, in bytes, checked
 	// before the line is split.
 	MaxRelexLine = 4096
+	// MaxRelexPairs is the most (target, from) pairs one section may declare
+	// in all. Without it MaxRelexRules × MaxRelexFrom allows 262,144 pairs,
+	// and the parser's tables grow with them (#22360).
+	MaxRelexPairs = 4096
 )
 
 // Messages of the `relex:` section. Each error reads "Line N: " followed by
@@ -92,6 +96,8 @@ const (
 	RelexLineTooLongMessage = "Relex rule longer than %d bytes"
 	// RelexTooManyRulesMessage: more than MaxRelexRules rules.
 	RelexTooManyRulesMessage = "Too many relex rules (max %d)"
+	// RelexTooManyPairsMessage: more than MaxRelexPairs (target, from) pairs.
+	RelexTooManyPairsMessage = "Too many relex (target, from) pairs (max %d)"
 	// RelexDuplicatePairMessage: a (target, source) pair declared twice.
 	RelexDuplicatePairMessage = "Relex rule for %s from %s already declared on line %d"
 	// RelexUndefinedTokenMessage is ValidateParserGrammar's report of a relex
@@ -207,6 +213,11 @@ func extractRelexSection(source string) (string, []RelexRule, error) {
 		}
 		if len(rules) >= MaxRelexRules {
 			return "", nil, relexError(lineNumber, RelexTooManyRulesMessage, MaxRelexRules)
+		}
+		// Checked before the pairs are recorded, so seenPairs never holds
+		// more than MaxRelexPairs entries.
+		if len(seenPairs)+len(rule.From) > MaxRelexPairs {
+			return "", nil, relexError(lineNumber, RelexTooManyPairsMessage, MaxRelexPairs)
 		}
 		for _, from := range rule.From {
 			key := [2]string{rule.Target, from}

@@ -54,7 +54,12 @@ import { LEGACY_DOC_SHARD_SHA256 } from "../src/doc-shard-legacy.js";
 
 const PLAN: DocShardPlan = { path: "x/DOC.md", headingLevel: 2, newestFirst: true };
 const OLDEST_FIRST: DocShardPlan = { ...PLAN, newestFirst: false };
+const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";
+const BACKLOG_HEADING_PLAN = DOC_SHARD_PLANS.find(
+  (plan) => plan.path === BACKLOG_PATH,
+);
 const DUCTUS_CHANGELOG = "code/packages/typescript/script-ductus/CHANGELOG.md";
+const SCALAR_AFFINE_CHANGELOG = "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md";
 const HINDI_CHANGELOG = "code/learning/human-languages/hindi/CHANGELOG.md";
 const JAPANESE_CHANGELOG = "code/learning/human-languages/japanese/CHANGELOG.md";
 const MALAYALAM_CHANGELOG = "code/learning/human-languages/malayalam/CHANGELOG.md";
@@ -80,6 +85,26 @@ const JAPANESE_PLAN: DocShardPlan = {
   newestFirst: true,
 };
 const JAPANESE_MIGRATION_MAX_RANK = 290;
+
+/**
+ * Pick the real legacy corpus by its semantic path, not registry position.
+ * This fixture guards that the chosen plan remains heading-shaped and that a
+ * content-pinned entry exists before any test indexes the allowlist.
+ */
+function pinnedBacklogLegacyFixture(): {
+  plan: DocShardPlan;
+  legacyName: string;
+} {
+  expect(BACKLOG_HEADING_PLAN).toBeDefined();
+  expect(BACKLOG_HEADING_PLAN?.headingLevel).toBe(2);
+  expect(BACKLOG_HEADING_PLAN?.entryShape).toBeUndefined();
+
+  const pinnedNames = LEGACY_DOC_SHARD_SHA256[BACKLOG_PATH];
+  expect(pinnedNames).toBeDefined();
+  const legacyName = Object.keys(pinnedNames ?? {})[0];
+  expect(legacyName).toBeDefined();
+  return { plan: BACKLOG_HEADING_PLAN!, legacyName: legacyName! };
+}
 const NINE_TRACK_CHANGELOG_BASELINES = [
   ["arabic", 570, 104_264, 57, "bfb10e2c45d469af0082f81e882feb5685a4267db85d72bc361661165fd73053"],
   ["chinese", 170, 51_687, 17, "a0fb7baa7935181b848a60a7377c92e66f4aa889b5cb68c22fe9e77a22a60442"],
@@ -122,8 +147,99 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Keep all seven, five, and four existing version sections, respectively.
+  "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
+  "code/packages/typescript/lexer/CHANGELOG.md": 4,
+  "code/packages/typescript/parser/CHANGELOG.md": 3,
+  // Four measured version sections; preserve this per-path history floor.
+  "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
+  "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
+  // Sharded so concurrent TLS changes stop sharing one append point (#22149).
+  "code/packages/rust/tls-platform/CHANGELOG.md": 4,
+  // Three version sections; sharded before the #22843 change.
+  "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // Sharded for the IIR work, whose branches each add an entry.
+  "code/packages/rust/aot-core/CHANGELOG.md": 7,
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
+  // A 0.1.0 and an Unreleased section each; sharded before the #23619 change.
+  "code/packages/rust/html-lexer/CHANGELOG.md": 2,
+  "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
+  // One Unreleased section; sharded before the #23619 change.
+  "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
+  // Six shards; sharded in b7e8f3c1587 with only its DOC_SHARD_PLANS entry.
+  "code/packages/rust/venture-browser-windows/CHANGELOG.md": 5,
   "code/sites/landing-page/CHANGELOG.md": 5,
+  // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
+  "code/packages/ruby/css_lexer/CHANGELOG.md": 1,
+  "code/packages/ruby/css_parser/CHANGELOG.md": 2,
+  "code/packages/rust/css-lexer/CHANGELOG.md": 1,
+  "code/packages/rust/css-parser/CHANGELOG.md": 2,
+  "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
+  "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
+  // The gate-level package has three preserved historical sections.
+  "code/packages/rust/x86-64-gatelevel/CHANGELOG.md": 2,
+  // Chief of Staff / Vault package changelogs below the usual floor: each must
+  // keep clearing its current entry count minus one, so shrinking still fails.
+  "code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
+  "code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.md": 0,
+  "code/packages/go/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/go/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 7,
+  "code/packages/go/chief-of-staff-channel-store/CHANGELOG.md": 2,
+  "code/packages/python/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 5,
+  "code/packages/python/chief-of-staff-channel-store/CHANGELOG.md": 3,
+  "code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
+  "code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md": 2,
+  "code/packages/rust/capability-os-sandbox/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md": 4,
+  "code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-biometric-approval/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-broker-callbacks/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-broker-e2e/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-broker-protocol/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-broker-roots/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-channel-endpoints/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 4,
+  // dom-core (BR04, #22450): two entries when sharded; it must keep clearing
+  // its entry count minus one, so a lost shard still fails.
+  "code/packages/rust/dom-core/CHANGELOG.md": 1,
+  // Sharded so concurrent GIF codec fixes add separate files (#23224).
+  "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
+  // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+  "code/packages/rust/image-codec-jpeg/CHANGELOG.md": 2,
+  "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,
+  "code/packages/rust/chief-of-staff-daemon-installer/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-daemon-keyring/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-daemon-runtime/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-hardware-key-approval/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-macos-sandbox/CHANGELOG.md": 0,
+  "code/packages/rust/chief-of-staff-notification-approval/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-pipeline-bindings/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-process-hardening/CHANGELOG.md": 1,
+  "code/packages/rust/chief-of-staff-secure-host-channel/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-skill-package/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-skill-runtime/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md": 5,
+  // Sharded so concurrent EINTR and backend changes add separate files (#22661).
+  "code/packages/rust/native-event-core/CHANGELOG.md": 5,
+  // Sharded so concurrent HTTP client fixes add separate files (#23170).
+  "code/packages/rust/http1-client/CHANGELOG.md": 5,
+  // Sharded so concurrent smart-home command-path changes add separate files (#22674).
+  "code/packages/rust/smart-home-automation-runtime/CHANGELOG.md": 0,
+  "code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 6,
+  "code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md": 5,
+  "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
+  // Four version sections, minus one, so a lost shard still fails.
+  "code/programs/typescript/engram-electron/CHANGELOG.md": 3,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,
@@ -559,6 +675,55 @@ describe("HL26 Script Ductus changelog ownership", () => {
   });
 });
 
+describe("NN59b scalar-affine program changelog ownership", () => {
+  it("registers the append-only newest-first bullet plan and removes its projection", () => {
+    const plan = DOC_SHARD_PLANS.find((candidate) => candidate.path === SCALAR_AFFINE_CHANGELOG);
+    expect(plan).toEqual({
+      path: SCALAR_AFFINE_CHANGELOG,
+      headingLevel: 2,
+      newestFirst: true,
+      appendOnly: true,
+      entryShape: "bullet",
+    });
+
+    let cause: unknown;
+    try {
+      lstatSync(safeDocumentPath(defaultRepoRoot(), SCALAR_AFFINE_CHANGELOG));
+    } catch (error) {
+      cause = error;
+    }
+    expect(isAbsentErrno((cause as NodeJS.ErrnoException | undefined)?.code)).toBe(true);
+  });
+
+  it("preserves the old monolith byte-for-byte beneath the new feature entry", () => {
+    const plan = DOC_SHARD_PLANS.find((candidate) => candidate.path === SCALAR_AFFINE_CHANGELOG);
+    expect(plan).toBeDefined();
+    const shards = readDocShards(safeDocumentPath(defaultRepoRoot(), SCALAR_AFFINE_CHANGELOG), plan!);
+    expect(shards).not.toBeNull();
+    const feature = [...shards!].find(([name]) => Number(name.slice(0, 5)) === 350);
+    expect(feature?.[1]).toContain("Require exact (steps, compilations, forwards) counts");
+    const historical = new Map(
+      [...shards!].filter(([name]) => name === DOC_META_SHARD || Number(name.slice(0, 5)) <= 340),
+    );
+    const rendered = joinDocShards(historical, plan!);
+    expect(Buffer.byteLength(rendered)).toBe(8892);
+    expect(splitDocument(rendered, "bullet").sections).toHaveLength(34);
+    expect(createHash("sha256").update(rendered).digest("hex")).toBe(
+      "e2f6f44d633b0ac752b9d266fcf4d2658134aef61263bbf5ed0b79dbd26d4262",
+    );
+  });
+
+  it("pins the ignored projection and shard whitespace policy", () => {
+    const root = defaultRepoRoot();
+    const ignore = readFileSync(join(root, ".gitignore"), "utf8");
+    const attributes = readFileSync(join(root, ".gitattributes"), "utf8");
+    expect(ignore.split("\n")).toContain(`/${SCALAR_AFFINE_CHANGELOG}`);
+    expect(attributes.split("\n")).toContain(
+      "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md whitespace=-blank-at-eof",
+    );
+  });
+});
+
 describe("docShardDirectoryFor", () => {
   it("maps X.md to X.d", () => {
     expect(docShardDirectoryFor("a/BACKLOG.md")).toBe("a/BACKLOG.d");
@@ -792,7 +957,7 @@ describe("docShardFilename", () => {
 describe("Markdown shard filename grammar", () => {
   it("rejects a document title copied into a numbered entry", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-title-"));
-    const plan = DOC_SHARD_PLANS[0];
+    const plan = PLAN;
     const document = join(root, "CHANGELOG.md");
     const dir = docShardDirectoryFor(document);
     const heading = `${"#".repeat(plan.headingLevel)} Fixed entry`;
@@ -870,8 +1035,7 @@ describe("Markdown shard filename grammar", () => {
 
   it("accepts only the exact content-pinned legacy corpus", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-legacy-"));
-    const plan = DOC_SHARD_PLANS[0];
-    const legacyName = Object.keys(LEGACY_DOC_SHARD_SHA256[plan.path])[0];
+    const { plan, legacyName } = pinnedBacklogLegacyFixture();
     const document = join(root, ...plan.path.split("/"));
     const dir = docShardDirectoryFor(document);
     const source = join(
@@ -895,8 +1059,7 @@ describe("Markdown shard filename grammar", () => {
 
   it("rejects a new legacy-shaped name even when its body is old", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-new-legacy-"));
-    const plan = DOC_SHARD_PLANS[0];
-    const legacyName = Object.keys(LEGACY_DOC_SHARD_SHA256[plan.path])[0];
+    const { plan, legacyName } = pinnedBacklogLegacyFixture();
     const document = join(root, ...plan.path.split("/"));
     const dir = docShardDirectoryFor(document);
     const source = join(
@@ -917,8 +1080,7 @@ describe("Markdown shard filename grammar", () => {
 
   it("refuses to reshard a grandfathered append-only document", () => {
     const root = mkdtempSync(join(tmpdir(), "doc-shard-legacy-write-"));
-    const plan = DOC_SHARD_PLANS[0];
-    const legacyName = Object.keys(LEGACY_DOC_SHARD_SHA256[plan.path])[0];
+    const { plan, legacyName } = pinnedBacklogLegacyFixture();
     const document = join(root, ...plan.path.split("/"));
     const dir = docShardDirectoryFor(document);
     const source = join(
@@ -1310,6 +1472,32 @@ describe("the measured bullet-shaped document", () => {
   });
 });
 
+describe("the Store run changelog", () => {
+  const STORE_PATH = "code/packages/go/storage-lsm-run-store/CHANGELOG.md";
+
+  it("has exactly one newest-first level-two bullet plan", () => {
+    const plans = DOC_SHARD_PLANS.filter((plan) => plan.path === STORE_PATH);
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toEqual({
+      path: STORE_PATH,
+      headingLevel: 2,
+      newestFirst: true,
+      entryShape: "bullet",
+    });
+  });
+
+  it("keeps its five-entry historical projection byte-exact above floor four", () => {
+    expect(SMALL_DOCUMENT_FLOORS[STORE_PATH]).toBe(4);
+    const plan = DOC_SHARD_PLANS.find((candidate) => candidate.path === STORE_PATH)!;
+    const rendered = unshardDocContents(defaultRepoRoot(), plan);
+    expect(splitDocument(rendered, "bullet").sections).toHaveLength(5);
+    expect(Buffer.byteLength(rendered)).toBe(822);
+    expect(createHash("sha256").update(rendered).digest("hex")).toBe(
+      "bd2f02531ffed68c04bdd1c36344804dc4ceff21491f20dd8bb97055430920dd",
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The test this file exists for.
 // ---------------------------------------------------------------------------
@@ -1473,6 +1661,16 @@ describe("the append-only deletion guard covers every plan", () => {
     ).filter((glob) => !hasWholeEntry(text, glob));
 
     expect(missing).toEqual([]);
+  });
+
+  it("registers each Store path in both Books guards exactly once", () => {
+    const text = workflow();
+    const storeGlob = "code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md";
+    const storeAggregate = "code/packages/go/storage-lsm-run-store/CHANGELOG.md";
+    const activeLines = text.split("\n");
+
+    expect(activeLines.filter((line) => line.includes(storeGlob))).toHaveLength(1);
+    expect(activeLines.filter((line) => line.includes(storeAggregate))).toHaveLength(1);
   });
 
   it("keeps mutable planning owners outside the append-only deletion guard", () => {

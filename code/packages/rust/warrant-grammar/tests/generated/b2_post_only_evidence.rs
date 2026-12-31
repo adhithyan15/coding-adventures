@@ -3407,7 +3407,10 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
-        max_retries: 100,
+        // The generator below owns its retries: it redraws 100 times itself
+        // before it reports exhaustion.  The engine must not multiply that,
+        // or one exhausted case costs 101 * 100 draws and `discarded` lies.
+        max_retries: 0,
         max_shrink_steps: 1000,
         is_ci: std::env::var("CI").is_ok(),
     };
@@ -3628,6 +3631,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -4384,8 +4393,8 @@ fn neg_prop_advance_post(fault: Fault) -> Verdict {
     prop_advance_post(fault).0
 }
 
-fn neg_fuz_advance_post(fault: Fault) -> Verdict {
-    fuz_advance_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_advance_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_advance_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_marker_post(fault: Fault) -> Verdict {
@@ -4396,8 +4405,8 @@ fn neg_prop_marker_post(fault: Fault) -> Verdict {
     prop_marker_post(fault).0
 }
 
-fn neg_fuz_marker_post(fault: Fault) -> Verdict {
-    fuz_marker_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_marker_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_marker_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -4480,13 +4489,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/b2_post_only/negctl/fuzz/advance/tuple1-field-flip", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("advance/post", neg_fuz_advance_post)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("advance/post", neg_fuz_advance_post)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::Tuple1FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip")
     });
     reg(&mut suite, Meta { fault: "drop-state-update".into(), target: "fuzz".into(), ..Meta::new("warrant/b2_post_only/negctl/fuzz/advance/drop-state-update", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("advance/post", neg_fuz_advance_post)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("advance/post", neg_fuz_advance_post)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "record-change".into(), target: "example".into(), ..Meta::new("warrant/b2_post_only/negctl/example/marker/record-change", "negctl", "marker", "") }, || {
@@ -4505,8 +4514,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "record-change")
     });
     reg(&mut suite, Meta { fault: "record-change".into(), target: "fuzz".into(), ..Meta::new("warrant/b2_post_only/negctl/fuzz/marker/record-change", "negctl", "marker", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("marker/post", neg_fuz_marker_post)];
-        let caught: Vec<&str> = attacking("marker", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RecordChange))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("marker/post", neg_fuz_marker_post)];
+        let caught: Vec<&str> = attacking("marker", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::RecordChange))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "record-change")
     });
     reg(&mut suite, Meta { fault: "record-change".into(), target: "example".into(), ..Meta::new("warrant/b2_post_only/negctl/example/start/record-change", "negctl", "start", "") }, || {

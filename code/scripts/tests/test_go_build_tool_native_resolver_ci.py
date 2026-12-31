@@ -57,7 +57,13 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
     def test_both_native_legs_run_the_pinned_read_only_resolver_suite(self) -> None:
         self.assertIn(f"if: needs.detect.outputs.{FLAG} == 'true'", self.native_job)
         self.assertIn("needs: detect", self.native_job)
-        self.assertIn("runner: [macos-latest, windows-2025]", self.native_job)
+        # Windows runs per change; the scarce macOS runner is used only by
+        # the daily cross-OS full build.
+        self.assertIn(
+            "runner: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && "
+            "'[\"macos-latest\", \"windows-2025\"]' || '[\"windows-2025\"]') }}",
+            self.native_job,
+        )
         self.assertIn("fail-fast: false", self.native_job)
         self.assertIn("timeout-minutes: 25", self.native_job)
         self.assertIn("GOFLAGS: -mod=readonly", self.native_job)
@@ -155,7 +161,9 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             env[name] = "success"
         env.update(
             EVENT_NAME="push",
+            CONTRACTS_REQUIRED="true",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             SAFEX_PROFILE_REQUIRED="false",
@@ -225,9 +233,11 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 EVENT_NAME="pull_request",
                 FULL_BUILD="false",
                 PR_SHARDED="false",
+                WINDOWS_PR_SHARDED="false",
                 REPOSITORY="example/repo",
                 PR_NUMBER="123",
                 EVENT_HEAD_SHA="a" * 40,
+                CONTRACTS_REQUIRED="true",
                 GH_TOKEN="test-token",
                 PATH=f"{temp}{os.pathsep}{env['PATH']}",
                 VOS_CORE_WINDOWS_REQUIRED="false",

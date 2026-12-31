@@ -774,8 +774,11 @@ outlive it. (3) `hw-proof` itself and `crate::kit` are trusted code under review
 | 4 | `prove` runs for every registered parameter set and the receipt holds the brick-claim lines; **the claims and every receipt row are about the module `build(params)` returns**, **and the receipt is the engine's own text**: `kit::receipt` records what the engine returned and refuses a `prove` whose answer is not that text, byte for byte, from exactly one engine call (a brick cannot write or edit its receipt); `conform` computes `module_digest(build(params))` itself and compares it to the module digest of each claim and row; every obligation the brick **declares** for a parameter set (`miter`, `exhaustive`, ...) is a row the claim lists, the declaration is **at least a minimum derived from the kind and the role** (a combinational brick: `miter`, and `exhaustive` for a twin or whenever the inputs fit the 24-bit enumeration bound; an empty or smaller declaration is `obligation-missing`), and the claim matches its registration (`Registry::compare_receipt`) | `prove-failed`, `obligation-missing`, `registry-mismatch`, `netlist-not-built` |
 | 5 | the brick lists at least one **model sabotage** (a deliberately wrong model) and each is **rejected, for every registered parameter set, with the engine's counterexample** against the unmutated netlist: the engine runs once per claim on a netlist whose digest `conform` has compared to `build(params)` and a claim id that names a registered parameter set (otherwise `netlist-not-built`); `Ok` is `sabotage-accepted`, and any error that is not a counterexample (the brick's `prove` answering "not implemented", an unknown sabotage name, a budget or build error) is `sabotage-not-run`; every row of every claim carries its engine control (`sat`, `killed`) with a control index (**row 5a is vacuous through `conform` today**: the engine writes the control itself, so a regenerated receipt always has it; the check guards a future engine or a hand-edited receipt, and is tested on altered text directly) | `control-missing`, `sabotage-accepted`, `sabotage-not-run`, `netlist-not-built` |
 | 6 | at least one parameter set has the role `real` and at least one the role `twin`; the twin has a row, among those its claim requires, whose own fields say `method enumerated` and `domain full` (not an id ending in `/exhaustive`) | `no-real-instance`, `no-twin`, `twin-not-enumerated`, `exhaustive-not-full` |
+| 6b | **the time-dependent pattern of 2.10, never opt-in.** A brick declares `time_dependent()` in its registration; a declared brick whose `pattern()` returns no parts fails, and so does one that returns parts without the declaration. Part 1 is read from the receipt's own rows (`checked` for a real set that has a `sat-drat` row, `exhaustive` for a twin that has an `enumerated`, `domain full` row); the text says "from every state" only when every real set has a block `sat-drat` row with `inv -` and `env -` and every twin a `domain full` row, and says "under the invariant" otherwise. Parts 2 and 3 are run by the brick and are not receipt rows: only part numbers 2 and 3 are accepted, each once, **part 2 may claim at most `exhaustive` and part 3 at most `tested`** (a rung above that is a failure, whatever the brick says), and the report prints each part's rung and domain and the weakest of all. The words are `tested` < `exhaustive` < `checked`; there is no `bounded` | `pattern-failed` |
 | 7 | the committed receipt `receipts/<name>.txt` equals the regenerated one byte for byte; the committed `brick-versions.lock` holds a row for every registered parameter set with the current `module-sha` (`brick_kit::check_versions`) and the table holds **no row for a brick that is not registered** (`lock-stale`); if a merge-base table is given, `check_transition` passes | `receipt-missing`, `receipt-stale`, `lock-not-pinned`, `lock-transition`, `lock-stale` |
 | 8, 9 | the Verilog votes (K5) and the README quality-gates section, the changelog shard and the G1 coverage figure (repository gates) | reported as `pending`, never as a pass; they cannot fail K3 |
+
+Added by B14 (#21575): row 6b above, and the rule that the `spec` digest of a `kind reset` receipt row is the digest of the model files followed by `0xff` and one zero byte per flop of the netlist `build` returns for that row's parameter set (so editing the stated initial state regenerates the row); a `reset` row whose id matches no registered parameter set is a `spec-digest` failure, not a comparison against the bare digest. `conform --chip` judges each cited brick among all registered bricks.
 
 Differences from the text above, decided in K3: **the sweep and the named design
 sabotage of row 5 are slice K4's** (`conform` says `pending (K4)` for them), so row
@@ -843,7 +846,7 @@ shards still pass. A workflow job with full history would enforce it with
 | `hnl-builder` | existing, slimmed | `NetlistBuilder` (`builder.rs`) only | `gate-netlist-format` |
 | `hnl-bricks-comb` | new | `datapath/arith.rs` and `datapath/select.rs` as they are (adders, incrementer, decrementer, subtractor, equal, is-zero, constant compare, `mux_tree`, `decoder`), with `clog2` and the constants (`MAX_DECODER_BITS`, `MAX_PORTS`) from `datapath/mod.rs`. New: `bcd-adjust`, `onehot-encode`, later `alu-slice`, `flags-unit`, lookahead, barrel shifter, multiplier, divider | `hnl-builder` |
 | `hnl-bricks-mem` | new | `datapath/seq.rs` as it is (`register`, `regfile`, `up_counter`, `stack`). New: `rom-image`, `ram-flops`, the `sync1` register of the two cuts, `pc-counter`, `fifo` | `hnl-builder`, `hnl-bricks-comb` |
-| `hnl-bricks-io` | new | `port-latch`, `input-sync`, `gpio`, `shift-register`, `timer`, `clock-enable-div`, `edge-detect`, `debounce`, `pwm`, `uart-tx`, `uart-rx`, `spi-master`, `watchdog`, `reset-sync`, `vga-timing` | `hnl-builder`, `hnl-bricks-comb`, `hnl-bricks-mem` |
+| `hnl-bricks-io` | new | `port-latch`, `input-sync`, `gpio`, `shift-register`, `timer`, `clock-enable-div`, `edge-detect`, `debounce`, `pwm`, `uart-tx`, `uart-rx`, `spi-master`, `watchdog`, `reset-sync`, `vga-timing` | `hnl-builder`, `hnl-bricks-comb`, `hnl-bricks-mem` (B14 `vga-timing` needs only the first two: its counters own their registers) |
 | `hnl-bricks-bus` | new | `port-decoder`, `mmio-decoder`, `cbus4` monitor, `rom-port-chip`, `ram-reg-chip`, later `bus-mux8`, `seq-fsm`, `decode-pla`, `irq-controller`, `bus-sync` | all of the above |
 | `brick-kit` | new, pure library | `BrickKey`, params and slug canonicalisation, collision and injectivity tests, lock and `brick-claim` parsing and checking (bytes in, verdict out; no filesystem), `claim-sha`, the `brick-versions.lock` test | `hw-proof` (receipt types) |
 | `brick-models` | new, pure library | independent reference models (native and `BvDomain`) and behavioural oracles, **one file per brick** | `hw-proof` (for `BvDomain`); **no** builder crate |
@@ -959,6 +962,9 @@ address or data register of a synchronous read, a single registered bus of
 *Sabotage of `read-reg`:* captures one clock late; enable ignored.
 *Consumers:* 4, 4X, 4M, 8, 8M.
 
+**The contract is written once**, in
+`code/programs/rust/brick-proofs/contracts/rom-cut.md` (B2). ING04 and ING07 point to it.
+
 **`rom-image` (contents are a parameter).**
 *Params:* `addr_w` (1..=16), `data_w` (1..=16), `image` (blob, 2.3), `read`.
 *Interface:* `addr[addr_w]` (and `clk`, `en` for `sync1`) -> `data[data_w]`;
@@ -978,6 +984,37 @@ reading 1; two images that differ in one word must give different module names
 *Consumers:* boot ROM (4M, 8M), FPGA profile (PF46 option B), 4001-like ROM when
 on-die, `onehot-encode` tables, golden tests. A boot ROM is `rom-image` plus
 software; the software is validated by lock-step, not by this brick.
+
+**As built (B2, #21578).** Decisions the three cards above left open, and two changes to them.
+
+* **Crate and dependency.** `rom-image` and `read-reg` are in `hnl-bricks-mem`. The builder
+  computes the image digest itself with `coding_adventures_sha256` (builders may not depend on
+  `brick-kit`, 3.1); a test in `brick-proofs` requires it to equal `brick_kit::blob::image_blob`.
+* **`rom-image` params** are `addr_w`, `data_w`, `image`, `read` (`async` or `sync1`); the depth
+  is `2^addr_w`, so `addr_w` is the depth key 2.3 asks for. The module name is
+  `rom_image_a<addr_w>_d<data_w>_<read>_<12 hex>`. An image longer than `2^addr_w` words, or a word
+  wider than `data_w`, is a typed error. The table is a shared decision diagram of `MUX2` cells,
+  capped at 32,768 distinct nodes (`ROM_MAX_NODES`); a larger one is refused, not truncated: a ROM
+  that size belongs behind `rom-cut`.
+* **`sync1` registers the address** (a `read-reg`), then reads the table. `rst`, not on the card,
+  clears the address, so after reset `data = image[0]`. `rom-image`'s ports for `sync1` are
+  `clk rst en addr -> data`.
+* **Registered sets.** `rom-image` is one brick with one kind (`comb`), so only `read=async` is
+  registered: real `addr_w=8;data_w=8` and twin `addr_w=3;data_w=4`, each with a fixed image
+  written in the brick file. `read=sync1` is built and simulated but cannot be cited. The proofs
+  program can build only registered images (a digest cannot be inverted).
+* **`read-reg`.** Params `width` (1 to 16); ports `clk rst en d -> q`, with `rst` added for the
+  reset row (2.2). Real `width=8`, twin `width=3`.
+* **`read-reg` sabotage.** "Captures one clock late" needs one more flip-flop than the netlist
+  has, so it cannot be a model sabotage over the netlist's state. It is a netlist mutant in
+  `tests/test_rom.rs`, rejected by co-simulation (`tested`). The model sabotages are enable
+  ignored, reset missing and read-through.
+* **Vote.** `hnl-verilog-votes` has one `rom-image` entry, the real registered instance, whose
+  gold model is a Verilog `case` table written from the image (not from the netlist). K5, the
+  general votes hook for bricks, is still pending.
+* **Ids.** `cut.rom.function-of-address` stays **proposed**. ING04 and ING07 keep
+  `gate.memory.external-rom-combinational` (ING00 6.2) for the chip's timing; `rom-cut.md` says how
+  the two relate.
 
 **`sram-port` + `ram-model` (the RAM contract; no rung).**
 Like `rom-cut`: **a contract, a model and an assumption id** (proposed
@@ -1022,7 +1059,7 @@ mean flops at 1,024 bits or fewer; the two are reconciled here.
 **`port-latch`, `input-sync`, `gpio`.**
 *Params:* `width` (1..=16), `readback`, `dir` (per-pin direction register).
 *Interface:* `port-latch`: `clk rst we d` -> `q` (and `rd`); `input-sync`: `clk
-pin_in` -> `q`, two flops per bit; `gpio`: `clk rst sel we reg_addr wdata` ->
+rst pin_in` -> `q`, two flops per bit; `gpio`: `clk rst sel we reg_addr wdata` ->
 `rdata`, `pin_out`, `pin_oe`, with `pin_in`.
 *Contract:* output follows the last write, 0 after reset; the input is seen two
 clocks late; `oe` low means input.
@@ -1042,6 +1079,35 @@ prove metastability resolution.
 *Sabotage:* write enable inverted; reset missing; readback returns the pin; a
 pin wired straight to logic (must fail the structural check of `input-sync`).
 *Consumers:* 4001/4002-like chips, 8 (`OUT`), 4M, 8M, G1 (debug pins).
+
+**As built (B4, #21580).** Decisions the card above left open, and two changes
+to it.
+
+* **`rst` on `input-sync`.** The interface is `clk rst pin_in -> q`, not
+  `clk pin_in -> q`: a sequential claim needs a reset row (2.2). `rst` is
+  asynchronous and clears both stages. Two stages is not a parameter.
+* **`port-latch`.** Params `width`, `readback`. `rd` exists only when
+  `readback = 1` and is the same wires as `q` (it reads the latch).
+* **`gpio`.** Params `width`, `dir` (the card's `readback` does not apply: its
+  registers are always readable). `reg_addr` is 2 bits: 0 OUT, 1 DIR, 2 IN
+  (read only), 3 reserved (reads 0, writes ignored). `rdata` depends on
+  `reg_addr` only; `sel` qualifies writes. `pin_oe = DIR` (0 is input, the reset
+  value); with `dir = 0` `pin_oe` is all ones and address 1 reads 0. IN is always
+  the synchronised pin, whatever the direction.
+* **Registered sets.** Real `width=4` (`port-latch` with `readback=1`, `gpio`
+  with `dir=1`) and twin `width=3`. `readback=0` and `dir=0` are simulated but
+  not registered, so they cannot be cited. The real `gpio` has 29 free bits, past
+  the 24-bit enumeration bound: it is `checked` only, its twin also `exhaustive`.
+* **No invariant and no 2.10 pattern.** Every state is legal, so the `miter` row
+  is from every state and the bricks do not declare `time_dependent`.
+* **Structural check.** `brick-proofs` `kit::check_synchronised_input` runs
+  inside `prove` for `input-sync` and `gpio` (so `gen`, `check` and `conform`
+  fail on it): each pin bit is the `D` of exactly one flop and read by nothing
+  else, and that flop's `Q` is the `D` of exactly one other flop and read by
+  nothing else. The general chip-level lint of section 6 item 8 is not built.
+* **Sabotage.** Model sabotage only, in the receipts' sense; netlist mutants are
+  unit tests (`tests/test_ports.rs`). The K4 sweep is still pending.
+* **4004 replay** (`tests/test_ports_4004.rs`) is `tested`, not a claim.
 
 **`port-decoder` and `mmio-decoder`.**
 *Params:* `addr_w` (1..=16), `table` (blob: `(base, size, select)` records,
@@ -1187,6 +1253,54 @@ oracle a `VecDeque` model, invariant "occupancy <= depth", sabotage: full flag o
 entry late. `irq-controller`: single line, then vectored with priority and masking;
 needed from Ingot-80 on, **not** by the first MCUs.
 
+**As built (B9, #21584): `reset-sync`.** Decisions the card above left open.
+
+* **Interface.** `clk rst_in -> rst_out`, both resets active high (the kit's `DFF_R` polarity).
+  One bit; a chip wanting several reset domains uses several instances.
+* **Params.** `stages`, 2 to 8 (one flop would pass the release straight to logic after a single
+  sample, so it is refused).  Registered sets: real `stages=3`, twin `stages=2`.
+* **Netlist.** `stages` `DFF_R` in a chain, reset pin `rst_in`, first `D` the constant 1,
+  `rst_out` the inverted last `Q`.  One `NOT` cell.  `DFF_S` flops without the inverter were not
+  used: `conform` binds every kit reset row to an all-zero initial state (every kit flop is a
+  `DFF_R`), and the gate was not loosened for one inverter.
+* **What the synchronous check covers.** In VER18's cut model `q_eff = !R & Q`, so the `miter` row
+  says that `rst_out` is high in the very clock `rst_in` is high, from every state, and that the
+  release walks down the chain one rising edge at a time.  It works in whole clocks.
+* **The asynchronous assert between edges** (a pulse with no clock edge) is `tested` in the cycle
+  simulator (`hnl-bricks-io`), which is where the intended behaviour is exercised.  The external
+  vote (`hnl-verilog-votes`, design `reset_sync_s3`) shows the emitted Verilog behaves in Icarus
+  as the netlist's reference does at those events, and is equivalent to it in Yosys; its gold
+  model is derived from the netlist, so it is evidence about the writer, not about intent.
+  Neither is a receipt row.
+* **Assumption ids** (`gate.sequential.ideal-dff` is in the signed catalogue; every other id
+  here is only **proposed**, in `ingot4-ids.proposed.json`): `gate.sequential.ideal-dff`;
+  `gate.cdc.async-input-synchronised`, which carries the **metastability margin** of a release that
+  is not timed to the clock (its proposed statement names `input-sync` only; widening that text to
+  `reset-sync` is left to the owner's review of the proposed ids);
+  `gate.reset.async-controls-state-independent`; `gate.reset.single-clock` (the `reset` row).
+  Metastability is assumed, never claimed.  `gate.reset.recovery-removal-met` carries the
+  **recovery and removal times** of the reset pins.  It was added after the branch's security
+  review: B9 first said that nothing was claimed about them and named no id.
+* **One definition per module name.**  `reset_sync_module` reuses an existing `reset_sync_s<n>`
+  only if its body is equal to the one the brick builds; otherwise the builder records
+  `BuildError::ModuleExists`.  This needs the accessor `NetlistBuilder::module` in
+  `hnl-builder`.  Also added after the security review.
+* **Structural check.** `brick-proofs` `kit::check_reset_synchroniser` runs inside `prove`:
+  exactly `stages` flops, each `DFF_R` on `clk` with reset `rst_in` (assert reaches every flop);
+  `rst_in` read by the reset pins only; first `D` is 1, each later `D` is the previous `Q`, each
+  `Q` but the last read by nothing else; the only cell is the `NOT` of the last `Q`, which is
+  `rst_out` (only the release is registered).
+* **Why the structural check carries weight.** A netlist whose assert misses a *middle* flop is
+  equal to the right one in whole clocks, so the `miter` row cannot reject it (a reset pulse
+  shorter than a clock would expose it in silicon).  Only the structural check does.
+* **Composition limit (found in this slice).** `rst_out` is a flop output.  VER18 section 3.5
+  requires asynchronous controls to depend on primary inputs only, so a netlist in which `rst_out`
+  drives another flop's reset or set pin is refused (`HW01`; the cycle simulator refuses it too).
+  `reset-sync` therefore lives in a wrapper **outside** the cut: a chip's claims take its reset as
+  a primary input, and the wrapper connection is an assumption of that chip
+  (`gate.reset.single-clock`), not a discharged obligation.  Checking the connected whole needs a
+  VER18 amendment and is not done here.  This narrows section 5.2 items 4 and 8.
+
 ### 4.3 The Ingot-4X memory-chip set
 
 The MCS-4-style chips are bricks whose **slave interface is `cbus4`**, the bus
@@ -1252,14 +1366,24 @@ the lane mask stay chip-local in GPU00**; they are glue around this brick.
 arithmetic, no counter) **and** a separately written state machine (two methods,
 2.7).
 *Proof (the 2.10 pattern):* (1) the netlist equals the spec machine from every
-state (`step`; the twin with totals 8 x 4 is exhaustive over all states, the real
-instance by SAT with invariants `h < h_total`, `v < v_total`); (2) the spec
+state (`step`; the twins with totals 6 x 3 and 5 x 5 are exhaustive over all
+states, the real instance by SAT, with invariants `h < h_total`, `v < v_total`).
+*Divergence recorded in B14:* the twins are not 8 x 4. With power-of-two totals the
+invariant `h < 8 and v < 4` is true of every state, so no engine control (HW06) can
+make it fail and the row cannot be emitted; non-power-of-two twins keep a real
+invariant. A set whose two totals are *both* powers of two cannot be registered while the invariant is per brick, for the same reason. The third twin, `8 x 5` (`h` 3/1/4/0, `v` 2/1/1/1), has a power-of-two line with no back porch (the sync window ends at 2^3, the terminal count is all ones) and a front porch on both axes. A sixth model sabotage, `out-of-range-no-wrap`, is wrong only at a state the counters never reach from reset: the step claim under the invariant accepts it by design, so only the every-state claims are run for it (the brick's test shows the accepting half). Part 1 is `checked` for the real instance and `exhaustive` for the twins;
+(2) the spec
 machine alone yields the right sync run lengths and `800 x 525` totals
 (`exhaustive` over the parameter grid it is small enough for, else `tested`);
 (3) a from-reset pin simulation of two whole frames (`tested`). Weakest reported;
-no `bounded(N)`.
+no `bounded(N)`. *Implemented as:* `conform` row 6b reports each part with its rung (`Rung`:
+`tested` < `exhaustive` < `checked`) and the weakest, which for `vga-timing` is `tested`
+(part 3). Part 2 is `exhaustive` over its stated domain only (11664 small parameter sets, line and frame totals up to 9, plus the four registered sets, and every state of each registered set healing within a line); parts 2 and 3 are not receipt rows. The `spec` digest of a `kind reset` receipt row
+binds the model source and the initial state.
 *Sabotage:* sync one clock wide; porches swapped; `active` off by one at the right
-edge; `line_end` one clock early; the next-state not total in one corner state.
+edge; `line_end` one clock early (on at the second to last clock, off at the last);
+the next-state not total in one corner state; and (B14) a counter one past its total
+that counts on instead of wrapping.
 *Consumers:* G1.
 
 **`ig1_mask` (formerly `mask-unit`) is not a v1 brick.** It is chip-local to GPU00

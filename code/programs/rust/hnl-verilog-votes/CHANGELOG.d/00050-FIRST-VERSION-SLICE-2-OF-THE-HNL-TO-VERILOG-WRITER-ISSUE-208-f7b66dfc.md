@@ -1,0 +1,1 @@
+- First version: slice 2 of the HNL-to-Verilog writer (issue #20809), the independent external vote of `code/specs/hnl-verilog.md` section 11.

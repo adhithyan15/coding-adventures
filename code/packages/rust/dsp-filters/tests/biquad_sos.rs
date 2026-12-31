@@ -7,8 +7,9 @@ use coding_adventures_bounded_json::{
 use coding_adventures_test_bootstrap::fuzz::{
     crash_signature, fuzz_target, minimize_crashing_input, CoverageBitmap, FuzzOptions, FuzzOutcome,
 };
-use coding_adventures_test_bootstrap::pbt::{check_property, gen_bounded_int, PbtOptions};
+use coding_adventures_test_bootstrap::pbt::{check_property_with, gen_bounded_int, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
+use coding_adventures_test_bootstrap::Limits;
 use coding_adventures_test_bootstrap::Verdict;
 use dsp_filters::{sosfilt, Biquad, FilterError, MAX_ORDER, MAX_SAMPLES};
 
@@ -809,11 +810,12 @@ fn ver05_exact_direct_form_dyadic_property_has_nonzero_budget() {
             Err(_) => false,
         }
     };
-    let verdict = check_property(
+    let verdict = check_property_with(
         0xAF03_0001,
         &options,
+        Limits::default(),
         |rng| Ok(sample_dyadic_case(rng, 32)),
-        property,
+        |case, _| property(case),
         |case, prop| shrink_dyadic_case(case, prop),
     );
     assert_eq!(verdict, Verdict::Pass);
@@ -939,16 +941,17 @@ fn ver05_exact_two_feedback_dyadic_property_has_nonzero_budget() {
     assert!(sanity_expected.iter().any(|value| *value != 0.0));
     assert_eq!(sanity_actual, sanity_expected);
 
-    let verdict = check_property(
+    let verdict = check_property_with(
         0xAF03_0002,
         &options,
+        Limits::default(),
         |rng| {
             let case = sample_dyadic_case(rng, 12);
             let s1 = if rng.next_u64() & 1 == 0 { -1 } else { 1 };
             let s2 = if rng.next_u64() & 1 == 0 { -1 } else { 1 };
             Ok((case, s1, s2))
         },
-        property,
+        |case, _| property(case),
         |candidate, prop| shrink_feedback_case(candidate, prop),
     );
     assert_eq!(verdict, Verdict::Pass);
@@ -968,9 +971,10 @@ fn ver05_general_f32_block_error_property_preserves_entry_state() {
         max_shrink_steps: 64,
         is_ci: false,
     };
-    let verdict = check_property(
+    let verdict = check_property_with(
         0xAF03_0003,
         &options,
+        Limits::default(),
         |rng| {
             let warm_len = gen_bounded_int(rng, 1, 8) as usize;
             let bad_len = gen_bounded_int(rng, 1, 8) as usize;
@@ -993,7 +997,7 @@ fn ver05_general_f32_block_error_property_preserves_entry_state() {
             bad_prefix[0] = f32::MAX;
             Ok(RecoveryCase { warm, bad_prefix })
         },
-        |case| {
+        |case, _| {
             let section = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0];
             let mut after_failure = match Biquad::new(section) {
                 Ok(filter) => filter,

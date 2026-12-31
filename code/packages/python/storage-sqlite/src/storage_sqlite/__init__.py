@@ -22,6 +22,7 @@ from storage_sqlite.backend import SqliteFileBackend
 from storage_sqlite.btree import BTree, BTreeError, DuplicateRowidError, PageFullError
 from storage_sqlite.errors import (
     CorruptDatabaseError,
+    ForeignJournalError,
     JournalError,
     StorageError,
 )
@@ -37,19 +38,24 @@ from storage_sqlite.index_tree import (
 from storage_sqlite.pager import PAGE_SIZE, Pager
 from storage_sqlite.record import Value
 from storage_sqlite.schema import Schema, SchemaError, initialize_new_database
+from storage_sqlite.vfs import DBFile, FileSystem, OsFileSystem
 
 __all__ = [
     "PAGE_SIZE",
     "BTree",
     "BTreeError",
     "CorruptDatabaseError",
+    "DBFile",
     "DuplicateIndexKeyError",
     "DuplicateRowidError",
+    "FileSystem",
+    "ForeignJournalError",
     "Freelist",
     "Header",
     "IndexTree",
     "IndexTreeError",
     "JournalError",
+    "OsFileSystem",
     "PAGE_TYPE_INTERIOR_INDEX",
     "PAGE_TYPE_LEAF_INDEX",
     "PageFullError",
