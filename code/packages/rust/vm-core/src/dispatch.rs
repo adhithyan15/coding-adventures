@@ -209,14 +209,38 @@ fn resolve_src(frame: &VMFrame, srcs: &[Operand], idx: usize) -> Result<Value, V
 /// register arithmetic.
 #[inline]
 fn mask_result(v: i64, type_hint: &str, u8_wrap: bool) -> Value {
-    let v = match type_hint {
+    Value::Int(if u8_wrap {
+        mask_by_hint(v, type_hint) & 0xFF
+    } else {
+        mask_by_hint(v, type_hint)
+    })
+}
+
+/// Reduce an integer result modulo 2^N of the hint's width, ignoring the
+/// legacy `u8_wrap` flag: the `int_*_wrap` family (LANG83 A1) carries its
+/// width in the hint, so a module's meaning never depends on VM
+/// configuration. Same table as [`mask_result`].
+#[inline]
+fn mask_by_hint(v: i64, type_hint: &str) -> i64 {
+    match type_hint {
         "u4" => v & 0xF,
         "u8" => v & 0xFF,
         "u16" => v & 0xFFFF,
         "u32" => v & 0xFFFF_FFFF,
         _ => v,
-    };
-    Value::Int(if u8_wrap { v & 0xFF } else { v })
+    }
+}
+
+/// The hint's width in bits: the modulus exponent for the wrap family
+/// and the bound for `int_shl_wrap` amounts.
+fn hint_width(type_hint: &str) -> u32 {
+    match type_hint {
+        "u4" => 4,
+        "u8" => 8,
+        "u16" => 16,
+        "u32" => 32,
+        _ => 64,
+    }
 }
 
 fn int_srcs(
@@ -507,6 +531,73 @@ fn handle_i64_mul_ovf(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 /// `i64_neg_ovf dest <- a` (LANG83 PR4): only `-MIN` overflows.
 fn handle_i64_neg_ovf(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     checked_i64_op(ctx, instr, true, |a, _| a.checked_neg())
+}
+
+// Wrap family (LANG83 A1) -------------------------------------------------
+//
+// `int_add_wrap` and friends reduce the exact result modulo 2^N of the
+// type hint and never trap (except the `shl` amount rule below). The
+// legacy `u8_wrap` flag is deliberately unread here: a wrapping module
+// says so per operation, so the flag's removal changes nothing for
+// these ops. Integer track only: a float operand or hint is a malformed
+// program and fails closed. `wrapping_*` (not plain arithmetic) because
+// wrap-around is the common case, and plain ops panic in debug builds.
+
+macro_rules! wrap_arith_handler {
+    ($name:ident, $op:ident) => {
+        fn $name(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+            let result = {
+                let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+                let (a, b) = int_srcs(frame, &instr.srcs)?;
+                Value::Int(mask_by_hint(a.$op(b), &instr.type_hint))
+            };
+            if let Some(dest) = &instr.dest {
+                ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+            }
+            Ok(Some(result))
+        }
+    };
+}
+
+wrap_arith_handler!(handle_int_add_wrap, wrapping_add);
+wrap_arith_handler!(handle_int_sub_wrap, wrapping_sub);
+wrap_arith_handler!(handle_int_mul_wrap, wrapping_mul);
+
+/// `int_neg_wrap dest <- a` (LANG83 A1): `-a` modulo 2^N, never traps
+/// (negating `MIN` wraps to `MIN`, which is `MIN` mod 2^64).
+fn handle_int_neg_wrap(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    let result = {
+        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let a = resolve_src(frame, &instr.srcs, 0)?
+            .as_i64()
+            .ok_or_else(|| VMError::Custom("neg on non-integer".into()))?;
+        Value::Int(mask_by_hint(a.wrapping_neg(), &instr.type_hint))
+    };
+    if let Some(dest) = &instr.dest {
+        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+    }
+    Ok(Some(result))
+}
+
+/// `int_shl_wrap dest <- a, n` (LANG83 A1): `a << n` modulo 2^N. Unlike
+/// the legacy `shl` (which clamps), an amount outside `0..=N-1` traps
+/// `Trap.Overflow`: a shifting module states its range, and an amount
+/// outside it is a malformed program, not a quieter shift.
+fn handle_int_shl_wrap(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    let (a, n) = {
+        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        int_srcs(frame, &instr.srcs)?
+    };
+    let width = hint_width(&instr.type_hint) as i64;
+    if n < 0 || n >= width {
+        return Err(trap(interpreter_ir::exception_kind::TRAP_OVERFLOW));
+    }
+    // Bound above: `n < width <= 64`, so the shift cannot panic.
+    let result = Value::Int(mask_by_hint(a << (n as u32), &instr.type_hint));
+    if let Some(dest) = &instr.dest {
+        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+    }
+    Ok(Some(result))
 }
 
 fn handle_neg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
@@ -2479,6 +2570,11 @@ pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
         "i64_sub_ovf"  => Some(handle_i64_sub_ovf),
         "i64_mul_ovf"  => Some(handle_i64_mul_ovf),
         "i64_neg_ovf"  => Some(handle_i64_neg_ovf),
+        "int_add_wrap" => Some(handle_int_add_wrap),
+        "int_sub_wrap" => Some(handle_int_sub_wrap),
+        "int_mul_wrap" => Some(handle_int_mul_wrap),
+        "int_neg_wrap" => Some(handle_int_neg_wrap),
+        "int_shl_wrap" => Some(handle_int_shl_wrap),
         "trap"         => Some(handle_trap),
         "and"          => Some(handle_and),
         "or"           => Some(handle_or),

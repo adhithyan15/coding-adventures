@@ -1251,6 +1251,123 @@ mod tests {
         assert_eq!(result, Some(Value::Int(44))); // 300 & 0xFF = 44
     }
 
+    /// Run one wrap op over constant operands. `flag` selects the legacy
+    /// `u8_wrap` VM the wrap family must ignore.
+    fn run_wrap(op: &str, hint: &str, consts: &[i64], flag: bool) -> Result<Option<Value>, VMError> {
+        let mut vm = if flag { VMCore::with_u8_wrap() } else { VMCore::new() };
+        let mut instrs = Vec::new();
+        for (i, c) in consts.iter().enumerate() {
+            instrs.push(IIRInstr::new(
+                "const",
+                Some(format!("k{i}")),
+                vec![Operand::Int(*c)],
+                hint,
+            ));
+        }
+        let srcs: Vec<Operand> = (0..consts.len())
+            .map(|i| Operand::Var(format!("k{i}")))
+            .collect();
+        instrs.push(IIRInstr::new(op, Some("r".into()), srcs, hint));
+        instrs.push(IIRInstr::new("ret", None, vec![Operand::Var("r".into())], hint));
+        let fn_ = IIRFunction::new("main", vec![], hint, instrs);
+        let mut module = IIRModule::new("test", "test");
+        module.add_or_replace(fn_);
+        vm.execute(&mut module, "main", &[])
+    }
+
+    fn wrap_ok(op: &str, hint: &str, consts: &[i64]) -> i64 {
+        match run_wrap(op, hint, consts, false).unwrap() {
+            Some(Value::Int(v)) => v,
+            other => panic!("expected an int for {op} over {consts:?}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn wrap_family_reduces_modulo_hint_width() {
+        assert_eq!(wrap_ok("int_add_wrap", "u8", &[200, 100]), 44);
+        assert_eq!(wrap_ok("int_add_wrap", "u8", &[255, 1]), 0);
+        assert_eq!(wrap_ok("int_sub_wrap", "u8", &[0, 1]), 255);
+        assert_eq!(wrap_ok("int_mul_wrap", "u8", &[16, 16]), 0);
+        assert_eq!(wrap_ok("int_neg_wrap", "u8", &[1]), 255);
+        assert_eq!(wrap_ok("int_add_wrap", "u4", &[8, 8]), 0);
+        assert_eq!(wrap_ok("int_add_wrap", "u16", &[0xFFFF, 1]), 0);
+        assert_eq!(wrap_ok("int_add_wrap", "u32", &[0xFFFF_FFFF, 1]), 0);
+        // Full width is the identity: wrapping, never trapping.
+        assert_eq!(wrap_ok("int_add_wrap", "i64", &[i64::MAX, 1]), i64::MIN);
+        assert_eq!(wrap_ok("int_mul_wrap", "i64", &[i64::MAX, 2]), -2);
+        assert_eq!(wrap_ok("int_neg_wrap", "i64", &[i64::MIN]), i64::MIN);
+        assert_eq!(wrap_ok("int_shl_wrap", "u8", &[1, 7]), 128);
+        assert_eq!(wrap_ok("int_shl_wrap", "u8", &[3, 7]), 128);
+        assert_eq!(wrap_ok("int_shl_wrap", "i64", &[1, 63]), i64::MIN);
+    }
+
+    #[test]
+    fn wrap_family_ignores_the_legacy_flag() {
+        // The migration's key property: with the flag on, a wrap op with
+        // a wide hint keeps full width (a legacy `add` would mask 300
+        // to 44 here), and a u8 wrap op agrees with the flag off.
+        assert_eq!(run_wrap("int_add_wrap", "i64", &[300, 0], true).unwrap(), Some(Value::Int(300)));
+        assert_eq!(run_wrap("int_add_wrap", "u8", &[200, 100], true).unwrap(), Some(Value::Int(44)));
+        assert_eq!(run_wrap("int_sub_wrap", "u8", &[0, 1], true).unwrap(), Some(Value::Int(255)));
+    }
+
+    #[test]
+    fn wrap_family_rejects_non_integers() {
+        // Integer track only: a float operand fails closed instead of
+        // masking a bit pattern.
+        for op in ["int_add_wrap", "int_sub_wrap", "int_mul_wrap", "int_shl_wrap"] {
+            let mut vm = VMCore::new();
+            let fn_ = IIRFunction::new(
+                "main",
+                vec![],
+                "f64",
+                vec![
+                    IIRInstr::new("const", Some("a".into()), vec![Operand::Float(1.5)], "f64"),
+                    IIRInstr::new("const", Some("b".into()), vec![Operand::Float(2.5)], "f64"),
+                    IIRInstr::new(
+                        op,
+                        Some("c".into()),
+                        vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                        "f64",
+                    ),
+                    IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "f64"),
+                ],
+            );
+            let mut module = IIRModule::new("test", "test");
+            module.add_or_replace(fn_);
+            let err = vm.execute(&mut module, "main", &[]).unwrap_err();
+            assert!(matches!(err, VMError::Custom(_)), "got {err:?} for {op}");
+        }
+        let mut vm = VMCore::new();
+        let fn_ = IIRFunction::new(
+            "main",
+            vec![],
+            "f64",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Float(1.5)], "f64"),
+                IIRInstr::new("int_neg_wrap", Some("c".into()), vec![Operand::Var("a".into())], "f64"),
+                IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "f64"),
+            ],
+        );
+        let mut module = IIRModule::new("test", "test");
+        module.add_or_replace(fn_);
+        let err = vm.execute(&mut module, "main", &[]).unwrap_err();
+        assert!(matches!(err, VMError::Custom(_)), "got {err:?} for neg");
+    }
+
+    #[test]
+    fn shl_wrap_traps_amounts_outside_the_hint_range() {
+        // u8 amounts live in 0..=7: 8 and -1 trap, 7 computes.
+        let trapped = run_wrap("int_shl_wrap", "u8", &[1, 8], false);
+        assert!(matches!(trapped, Err(VMError::Trap { .. })), "got {trapped:?}");
+        let trapped = run_wrap("int_shl_wrap", "u8", &[1, -1], false);
+        assert!(matches!(trapped, Err(VMError::Trap { .. })), "got {trapped:?}");
+        // i64 amounts live in 0..=63.
+        let trapped = run_wrap("int_shl_wrap", "i64", &[1, 64], false);
+        assert!(matches!(trapped, Err(VMError::Trap { .. })), "got {trapped:?}");
+        assert_eq!(wrap_ok("int_shl_wrap", "i64", &[1, 63]), i64::MIN);
+    }
+
     #[test]
     fn jit_handler_intercepts_call() {
         let mut vm = VMCore::new();
