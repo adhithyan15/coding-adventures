@@ -179,6 +179,25 @@ impl Intel8080Simulator {
         }
     }
 
+    /// Restore a snapshot atomically, completing the save/resume loop
+    /// with [`Self::snapshot`]. D011 adapter entry point. Infallible by
+    /// construction: every field is a valid machine value at any size
+    /// (fetches and stack operations bounds-check at use), so there is
+    /// nothing to validate and no partial state on the way in — the
+    /// swap is a plain copy.
+    pub fn restore(&mut self, state: &Intel8080State) {
+        let mut mem = Memory::new(state.memory.len());
+        mem.load_bytes(0, &state.memory);
+        self.regs = state.regs;
+        self.flags = state.flags;
+        self.mem = mem;
+        self.pc = state.pc;
+        self.halted = state.halted;
+        self.interrupts_enabled = state.interrupts_enabled;
+        self.input_ports = state.input_ports;
+        self.output_ports = state.output_ports;
+    }
+
     /// Load and run a program transactionally for at most `max_steps`.
     pub fn run(
         &mut self,

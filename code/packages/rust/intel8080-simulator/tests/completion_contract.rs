@@ -204,3 +204,41 @@ fn all_244_defined_opcodes_match_the_python_oracle_full_state() {
     }
     assert_eq!(hash, 0x4D1CEBC3531637D0);
 }
+
+#[test]
+fn restore_round_trips_mid_run_and_resumes() {
+    // D011: snapshot mid-run, restore into a differently-sized fresh
+    // machine (memory comes with the snapshot), resume identically.
+    let program = [0x3E, 9, 0xD3, 17, 0x76]; // MVI A,9; OUT 17; HLT
+    let mut first = Intel8080Simulator::new(256);
+    first.load_program(&program).unwrap();
+    let stepped = first.step().unwrap();
+    assert_eq!(stepped.state_after.regs.a, 9);
+    let snapshot = first.snapshot();
+
+    let mut second = Intel8080Simulator::new(64);
+    second.restore(&snapshot);
+    assert_eq!(second.snapshot(), snapshot);
+
+    let resume = second.run_loaded_with_limit(10).unwrap();
+    let direct = first.run_loaded_with_limit(10).unwrap();
+    assert!(resume.halted);
+    assert_eq!(resume.final_state, direct.final_state);
+    assert_eq!(resume.final_state.output_ports[17], 9);
+}
+
+#[test]
+fn restore_replaces_ports_and_flags() {
+    // D011: the whole visible machine comes over, not just memory.
+    let mut first = Intel8080Simulator::new(256);
+    first.input_ports[2] = 0xCC;
+    first.interrupts_enabled = true;
+    let snapshot = first.snapshot();
+
+    let mut second = Intel8080Simulator::new(256);
+    second.restore(&snapshot);
+    let back = second.snapshot();
+    assert_eq!(back.input_ports[2], 0xCC);
+    assert!(back.interrupts_enabled);
+    assert_eq!(back, snapshot);
+}
