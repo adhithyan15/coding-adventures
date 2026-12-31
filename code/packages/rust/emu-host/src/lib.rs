@@ -93,7 +93,12 @@ pub fn run_session<Src: ByteSource, Snk: ByteSink>(
         src = next_src;
         snk = next_snk;
         pumps = pumps.saturating_add(1);
-        if report.fed() == 0 && report.drained() == 0 {
+        // A refusal is never quiet, even with no movement: the defensive
+        // refusal arm skips the drain, so output may still be pending.
+        // Unreachable today (the pump's room check precedes every feed),
+        // but the session is what interprets the flag, so it must not
+        // discard it.
+        if report.fed() == 0 && report.drained() == 0 && !report.input_refused() {
             return (
                 state,
                 src,
