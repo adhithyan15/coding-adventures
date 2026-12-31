@@ -106,6 +106,15 @@ wire format for V2.
    form.  Local and remote executors see the same bytes.
 5. **Zero external dependencies.**  Only `core`, `alloc`, `std`.
 
+## Logical value liveness
+
+For a literal-free graph, `graph.logical_liveness()` reports ingress bytes,
+the first peak in declared operation order, distinct retained output
+bytes, and one working-set estimate for each operation. Each estimate
+includes the operation's unique operands and its fresh result. See the
+[logical liveness spec](../../../specs/MX01-logical-liveness.md) for the
+value and cut semantics.
+
 ## Testing
 
 ```
