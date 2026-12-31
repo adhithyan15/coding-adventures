@@ -329,3 +329,34 @@ fn generated_forecasts_match_separate_rounding_and_resource_oracle() {
         }
     }
 }
+
+#[test]
+fn a_copy_observes_the_latest_writer_at_its_physical_source() {
+    let host = r(CPU_EXECUTOR, 0);
+    let device = r(GPU, 0);
+    let a = t(0, 1, host);
+    let alias = t(1, 1, host);
+    let graph = ComputeGraph {
+        format_version: WIRE_FORMAT_VERSION,
+        inputs: vec![a.clone()],
+        outputs: vec![t(0, 1, device)],
+        constants: Vec::new(),
+        ops: vec![
+            neg(0, 1, CPU_EXECUTOR),
+            reserve(device, 4),
+            copy(0, host, device, 4),
+            PlacedOp::Free { residency: host },
+        ],
+        tensors: vec![a, alias],
+    };
+    let score = graph
+        .contention_forecast(&ContentionInputs {
+            observed_plan: &graph,
+            compute_ns: &BTreeMap::from([(0, Some(7))]),
+            transfer_routes: &BTreeMap::from([(OUT0, A)]),
+            transfer_groups: &BTreeMap::from([(A, calibration(4_000_000_000, 1))]),
+        })
+        .unwrap();
+    assert_eq!(score.critical_path, [0, 2]);
+    assert_eq!(score.floor_estimated_ns, Some(9));
+}
