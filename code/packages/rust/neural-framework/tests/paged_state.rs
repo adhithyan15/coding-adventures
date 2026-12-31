@@ -919,7 +919,7 @@ fn v1_and_v2_require_separate_modes_and_reuse_the_same_page_format() {
     model.update_all(group_job(1), advance_group).unwrap();
     let committed = grouped.0.borrow().manifest.clone().unwrap();
     assert_eq!(&committed[88..90], &65_534u16.to_le_bytes());
-    for row in committed[122..338].chunks_exact(72) {
+    for row in committed[122..338].as_chunks::<72>().0 {
         assert_eq!(&row[..8], &1u64.to_le_bytes());
     }
     drop(model);
