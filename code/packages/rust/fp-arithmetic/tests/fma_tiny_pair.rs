@@ -119,3 +119,31 @@ fn nearby_normal_multiplicands_keep_fused_cancellation() {
     assert_paths(FP32, 0x3f800001, 0x3f800001, 0xbf800002, 0x28800000);
     assert_paths(FP32, 0x7f7fffff, 0x40000000, 0xff7fffff, 0x7f7fffff);
 }
+
+#[test]
+fn zero_addend_rounds_the_full_tiny_product_to_even() {
+    for format in [FP32, FP16, BF16] {
+        let sign = 1 << (format.total_bits - 1);
+        let least_normal = 1 << format.mantissa_bits;
+        let half = (format.bias as u32 - 1) << format.mantissa_bits;
+        let before_one = ((format.bias as u32) << format.mantissa_bits) - 1;
+        let cases = [
+            (half - 1, 1, 0),
+            (half, 1, 0),
+            (half + 1, 1, 1),
+            (half, 3, 2),
+            (half, 5, 2),
+            (half, least_normal - 1, least_normal / 2),
+            (before_one, least_normal, least_normal),
+        ];
+        for (left, right, magnitude) in cases {
+            for addend in [0, sign] {
+                assert_paths(format, left, right, addend, magnitude);
+                assert_paths(format, left | sign, right, addend, magnitude | sign);
+                assert_paths(format, left | sign, right | sign, addend, magnitude);
+            }
+        }
+        assert_paths(format, half, sign, 0, 0);
+        assert_paths(format, half, sign, sign, sign);
+    }
+}
