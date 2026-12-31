@@ -91,6 +91,7 @@ What the fixes do not yet match:
 | D18 | `help` of an unknown command path prints it back as if it existed | `help-generator.ts:216-232`, `246-248` | `UNKNOWN_COMMAND_PATH` | observed |
 | D20 | **Fixed (#22609).** Was: In a stack that starts with a boolean, the characters after a value-taking flag are dropped: with boolean `v` and string `m`, `-vmfoo bar` gives `m="bar"` and "foo" vanishes | `token-classifier.ts` `_tryStack` | the flag takes the rest | observed |
 | D19 | `loadFromObject` returns the first spec it cached, whatever it is given next | `spec-loader.ts:110-116` | `load` depends only on its argument | read |
+| D21 | Missing dependency diagnostics follow breadth-first `requires` traversal. Reversing an 18-element `requires` list changes which two diagnostics fall outside the 16-diagnostic cap, with identical flag declarations. | `flag-validator.ts:141-156`; `parser.ts:408-409` | constraint diagnostics in spec declaration order | observed |
 
 ### Security and resource bounds
 
