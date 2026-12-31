@@ -168,6 +168,22 @@ the smaller operand contributes only its sticky bit. The normalizer and
 round-to-nearest-even stage process the resulting aligned significands
 using the existing format rules.
 
+#### Gradual underflow in the Rust adders
+
+The direct and pipelined adders carry the effective exponent throughout
+normalization and rounding. A left shift may decrease that exponent only
+as far as 1, the exponent shared by the smallest normal and all subnormal
+values. The significand then expresses the result in units of the least
+subnormal. Round-to-nearest-even uses the same guard, round and sticky bits
+at that exponent.
+
+Packing writes exponent field 0 when the rounded significand is below the
+implicit-bit threshold at effective exponent 1. The fraction field retains
+that significand without another shift. A significand at the threshold
+packs the smallest normal. Exact cancellation returns positive zero. For
+example, FP32 `80000001 + 00800000` gives `007fffff`, and
+`807fffff + 00800000` gives `00000001`.
+
 ### FP Multiplication (fp_mul)
 
 ```
