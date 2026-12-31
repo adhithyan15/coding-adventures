@@ -1523,6 +1523,7 @@ members = [
   "emu-dev-console",
   "emu-host-console",
   "emu-host-stdio",
+  "emu-dev-tape",
   "openrisc1000-simulator",
   "openrisc1000-gatelevel",
   "pa-risc11-gatelevel",

@@ -6898,6 +6898,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-dev-tape"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+]
+
+[[package]]
 name = "emu-host-console"
 version = "0.1.0"
 dependencies = [
