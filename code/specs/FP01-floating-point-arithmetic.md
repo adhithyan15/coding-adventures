@@ -256,6 +256,20 @@ of the sign of that addend. An exact zero multiplicand follows the ordinary
 signed-zero special case. For example, FP32 `00000001 × 00000001 + 3f800000`
 yields `3f800000`.
 
+#### Gradual rounding with a zero FMA addend
+
+After the special-value checks, a signed zero addend contributes no
+magnitude to a finite nonzero product. When the product is below the
+least normal value, the Rust direct and pipelined FP32, FP16, and BF16
+paths round the full product in units of the least subnormal. A half-unit
+tie chooses the even result. This can carry the rounded product into the
+least normal encoding. A nonzero exact product that rounds to zero keeps
+the product's sign. Exact zero multiplicands continue to follow the
+signed-zero special case.
+
+For example, FP32 `3f000000 × 007fffff + 00000000` is halfway between
+`003fffff` and `00400000`. The even output is `00400000`.
+
 ## Dependencies
 
 - `coding-adventures-logic-gates` — AND, OR, XOR, NOT for all bit operations
