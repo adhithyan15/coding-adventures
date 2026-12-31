@@ -2,10 +2,10 @@ import type { ParsedLesson } from "./parse.js";
 import { runChapterGates, type ChapterGateReport } from "./chapters.js";
 import { CEFR_LEVELS, summarizeLevels, type LevelSummary } from "./levels.js";
 import { measureRamp, type RampReport } from "./ramp.js";
-import { measureContinuity, type ContinuityReport } from "./continuity.js";
+import { measureContinuity, measureReinforcement, type ContinuityReport } from "./continuity.js";
 import { measureScriptClosure, type ScriptClosureReport } from "./script-closure.js";
 import { summarizeGentleRamp, type GentleRampReport } from "./gentle-ramp.js";
-import { runLevelGate, type LevelGateReport } from "./level-gate.js";
+import { runLevelGateWithReinforcement, type LevelGateReport } from "./level-gate.js";
 import type { AssessmentPolicy } from "./assessment.js";
 import { measureWritingStages, type WritingStageReport } from "./writing-stages.js";
 import {
@@ -606,25 +606,27 @@ export type LevelGateSections = Pick<
   "levels" | "ramp" | "continuity" | "scriptClosure" | "writingStages" | "levelGate"
 >;
 
-/**
- * Build the level gate and the sections it stands on, and nothing else.
- *
- * The full gap report also estimates every lesson's duration, derives every
- * lesson's modality, checks book coverage and runs the chapter gates. The
- * completion plan (`plan-cli`) reads none of those: it plans from `levelGate`,
- * `scriptClosure` and `writingStages` alone. On the current corpus the sections it
- * never read cost about a third of each plan run, and the plan CLI's own tests run
- * it several times, so it spent that third repeatedly for values it threw away.
- *
- * So these sections are built here, and `buildCurriculumGapReport` builds its own
- * copies by calling this same function rather than repeating the wiring. That is the
- * point of the split. If a future change gives the level gate a new input, it is
- * added in ONE place, and the report and the plan cannot drift apart over which
- * sections feed the gate. Every function called here is a pure measurement over
- * `lessons` and the ledgers, so leaving out the sections the plan does not need
- * cannot change what these ones compute.
- */
+/** Build the level gate and its full report sections. */
 export function buildLevelGateSections(input: LevelGateSectionsInput): LevelGateSections {
+  const continuity = measureContinuity(input.lessons);
+  const { levels, ramp, scriptClosure, writingStages, levelGate } =
+    buildLevelGateSectionsWithReinforcement(input, continuity);
+  return { levels, ramp, continuity, scriptClosure, writingStages, levelGate };
+}
+
+/** The plan reads these fields of the report and the gate consumes only reinforcement. */
+export function buildCompletionPlanningSections(
+  input: LevelGateSectionsInput,
+): Pick<LevelGateSections, "levelGate" | "scriptClosure" | "writingStages"> {
+  return buildLevelGateSectionsWithReinforcement(input, {
+    reinforcement: measureReinforcement(input.lessons),
+  });
+}
+
+function buildLevelGateSectionsWithReinforcement(
+  input: LevelGateSectionsInput,
+  continuity: Pick<ContinuityReport, "reinforcement">,
+): Omit<LevelGateSections, "continuity"> {
   const { registry, lessons } = input;
   // HL-C10 level derivation needs the realization paths and the spine.
   const levels =
@@ -635,7 +637,6 @@ export function buildLevelGateSections(input: LevelGateSectionsInput): LevelGate
   // HL08 ramp budgets. Needs only the policy — every lesson carries its own atoms and
   // its own script, so unlike the chapter gates this does not wait on the ledgers.
   const ramp = input.chapterPolicy ? measureRamp(lessons, input.chapterPolicy) : undefined;
-  const continuity = measureContinuity(lessons);
   const scriptClosure = measureScriptClosure(lessons);
   const writingStages =
     input.assessmentPolicy && input.curricula && input.spine
@@ -649,7 +650,7 @@ export function buildLevelGateSections(input: LevelGateSectionsInput): LevelGate
       : undefined;
   const levelGate =
     levels && ramp && input.curricula && input.spine
-      ? runLevelGate({
+      ? runLevelGateWithReinforcement({
           lessons,
           levels,
           curricula: input.curricula,
@@ -659,7 +660,7 @@ export function buildLevelGateSections(input: LevelGateSectionsInput): LevelGate
           writingStages,
         })
       : undefined;
-  return { levels, ramp, continuity, scriptClosure, writingStages, levelGate };
+  return { levels, ramp, scriptClosure, writingStages, levelGate };
 }
 
 /** Build a deterministic, machine-readable snapshot of known migration gaps. */
@@ -706,9 +707,8 @@ export function buildCurriculumGapReport(input: CurriculumGapReportInput): Curri
       0,
     );
 
-  // The level gate and everything it is built from. Computed by the same function
-  // the plan CLI calls, at the same point in this report as before, so the two can
-  // never wire these sections differently.
+  // The gap report includes full continuity. It shares the level-gate
+  // inputs and wiring with the completion plan.
   const { levels, ramp, continuity, scriptClosure, writingStages, levelGate } =
     buildLevelGateSections(input);
   // One linear pass over the lessons. The gap list is dropped here rather
