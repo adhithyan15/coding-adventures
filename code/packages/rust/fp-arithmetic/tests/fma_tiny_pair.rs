@@ -147,3 +147,15 @@ fn zero_addend_rounds_the_full_tiny_product_to_even() {
         assert_paths(format, half, sign, sign, sign);
     }
 }
+
+#[test]
+fn custom_format_keeps_its_existing_zero_addend_path() {
+    let custom = FloatFormat {
+        name: "test-e2m1-bias0",
+        total_bits: 4,
+        exponent_bits: 2,
+        mantissa_bits: 1,
+        bias: 0,
+    };
+    assert_paths(custom, 1, 1, 0, 0);
+}

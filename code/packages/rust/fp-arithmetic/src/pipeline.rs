@@ -57,6 +57,7 @@
 //! clock edge.
 
 use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero};
+use crate::fma::has_canonical_zero_addend;
 use crate::fp_adder::align_significand;
 use crate::fp_multiplier::pack_subnormal_product;
 use crate::ieee754::{bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length};
@@ -99,7 +100,7 @@ struct StageData {
     mant_c: u64,
     product_exp: i32,
     c_aligned: u64,
-    same_format_zero_addend: bool,
+    canonical_zero_addend: bool,
 }
 
 
@@ -711,7 +712,7 @@ impl PipelinedFMA {
             product_sign, c_sign: c.sign,
             exp_a, exp_b, mant_a, mant_b,
             exp_c, mant_c,
-            same_format_zero_addend: is_zero(c) && [a, b, c].iter().all(|operand| operand.fmt == f),
+            canonical_zero_addend: has_canonical_zero_addend(a, b, c, f),
             ..Default::default()
         }
     }
@@ -734,7 +735,7 @@ impl PipelinedFMA {
         }
 
         // The zero addend cannot change the exact product's rounding.
-        if product_exp <= 0 && data.same_format_zero_addend {
+        if product_exp <= 0 && data.canonical_zero_addend {
             return StageData {
                 special: Some(pack_subnormal_product(
                     product,

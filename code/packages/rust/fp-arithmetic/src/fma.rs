@@ -40,11 +40,25 @@
 //! ```
 
 use crate::fp_multiplier::pack_subnormal_product;
-use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero};
+use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero, BF16, FP16, FP32};
 use crate::ieee754::{
     bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length,
     float_to_bits, bits_to_float,
 };
+
+/// Whether the canonical formats can use the shared tiny-product packer for this addend.
+pub(crate) fn has_canonical_zero_addend(
+    a: &FloatBits,
+    b: &FloatBits,
+    c: &FloatBits,
+    format: FloatFormat,
+) -> bool {
+    matches!(format, FP32 | FP16 | BF16)
+        && a.fmt == format
+        && b.fmt == format
+        && c.fmt == format
+        && is_zero(c)
+}
 
 /// Computes `a * b + c` with a single rounding step (fused multiply-add).
 ///
@@ -168,7 +182,7 @@ pub fn fp_fma(a: &FloatBits, b: &FloatBits, c: &FloatBits) -> FloatBits {
 
     // A signed zero addend has no magnitude. Round the full tiny product
     // directly on the subnormal grid before alignment can discard its bits.
-    if product_exp <= 0 && b.fmt == fmt && c.fmt == fmt && is_zero(c) {
+    if product_exp <= 0 && has_canonical_zero_addend(a, b, c, fmt) {
         return pack_subnormal_product(product, product_leading, product_exp, product_sign, fmt);
     }
 
