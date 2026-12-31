@@ -457,6 +457,31 @@ module Make (Node : Map.OrderedType) = struct
       (nodes graph);
     !found
 
+  let is_bipartite graph =
+    let colors = ref Node_map.empty in
+    let conflict = ref false in
+    let queue = Queue.create () in
+    List.iter
+      (fun start ->
+        if (not !conflict) && not (Node_map.mem start !colors) then (
+          colors := Node_map.add start 0 !colors;
+          Queue.add start queue;
+          while (not !conflict) && not (Queue.is_empty queue) do
+            let node = Queue.take queue in
+            let color = Node_map.find node !colors in
+            List.iter
+              (fun (neighbor, _) ->
+                if not !conflict then
+                  match Node_map.find_opt neighbor !colors with
+                  | None ->
+                      colors := Node_map.add neighbor (1 - color) !colors;
+                      Queue.add neighbor queue
+                  | Some other -> if other = color then conflict := true)
+              (neighbor_bindings graph node)
+          done))
+      (nodes graph);
+    not !conflict
+
   let shortest_path graph start target =
     (* This teaching implementation uses the O(V^2) form of Dijkstra: select
         the smallest unvisited distance, break ties with [Node.compare], then

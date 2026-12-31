@@ -1,3 +1,7 @@
 (test
  (name test_graph)
  (libraries alcotest coding_adventures_graph))
+
+(test
+ (name test_bipartite)
+ (libraries alcotest coding_adventures_graph))

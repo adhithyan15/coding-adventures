@@ -50,3 +50,58 @@ comparison costs, and matrix neighbor enumeration can be O(V²).
    exact-head preflight before warehouse handoff. The designated parent is
    the sole `queue-request v1` poster; verify the returned comment bytes
    and one active request for the branch/head.
+
+## Local verification receipt
+
+At the reviewed feature tree (temporary commit `149baf59dbff31cb238739cbb4d175d62cffa528`
+on migration `c1dc445a117b78cfa8d25dd81739d6d4a75f115f`), the source and model
+tests passed under a task-owned OCaml 5.2.1 switch with dune 3.17.2,
+Alcotest 1.9.0, bisect_ppx 2.8.3, and ocamlformat 0.27.0. The official
+`dune build @fmt` and instrumented `dune runtest --force` passed all seven
+existing and six new test cases. The new tests enumerate every undirected
+edge subset, including loops, through four vertices against a separate
+two-color assignment oracle, run 64 seeded histories of 32 mutations,
+reject a fabricated wrong result through the same predicate, and check a
+10,000-edge path and read-only snapshots. Bisect reported 388/399 source
+points (97.24%) for the whole graph module. This is finite evidence, not a
+proof for arbitrary graphs. No SAT solver was run.
+
+The official opam 2.5.2 binary signature was verified with the task-owned
+keyring (signer fingerprint `92C5 26AE 50DF 3947 0EB2 911B ED4C F1CA 67CB AA92`).
+A copied provider was installed from a separate directory into the task
+switch; an external Dune executable imported the public functor and passed
+zero-weight path and odd-cycle assertions for both representations (consumer
+log SHA-256 `98d91ec26deb95b9849da16e8b5283eb7e9fe4af1cfdfe31f1828afaf5d8a8b1`).
+The Windows BUILD was not executed on this Linux host.
+
+The separate migration reproduced the original changelog byte for byte
+(SHA-256 `e87b1427f1840c1b7508e3b7d6d33fff0dfc62b17b316bd5751041d0f090d736`).
+The full feature checkout passed compiled doc-shard `--check`, CI-S20 with
+no new violations, 44 policy unit tests, source-input boundary sync, and
+corpus validation of 210 cases/328 files. The sibling TypeScript package's
+full npm build remains blocked by an inherited local paint-vm dependency
+error; its same-source compiled CLI completed the document gates. Generated
+`_meta.md` has one reviewed blank-EOF diff warning required by byte identity.
+
+Validated normal plans on that tree selected four affected packages for the
+feature-only diff (JSON SHA-256 `efc86a05854c87f9afb75bbd579f778174699da75af1449dbae0dddc45176f4c`)
+and 12 for migration plus feature (JSON SHA-256
+`8a1032a0a5d8ef2f18797a8a2fc895c69951757f06373a84100cd8696d676fa7`).
+Both select the direct OCaml capability gate and the shared Python
+`contracts-build-tool-conformance` step; only the combined plan also selects
+human-language corpus. The contract step's graph-only selection is tracked
+separately in #24435 as a CI-efficiency issue. It is not an OCaml build-tool
+port compilation. Optional Java, Kotlin, Dart, and other build-tool port
+jobs are false in both plans.
+
+The feature and queued corpus fix `62a4ae10` merge conflict-free in both
+orders to the same tree `6a433ecf82c2d97603cb2d66037064ec11f17906`;
+reviewed OCaml source/test/shard blobs survive unchanged. Local focused
+corpus-fix regression passed all six tests on the merged tree (82.249 s,
+log SHA-256 `83402e84a3633a559acb3c869cd78ce5bbaaa86eeea4230edacaffb8deab0f72`),
+and the separate corpus validator again passed 210 cases/328 files.
+Fresh main `71ba903ce685527d7b3f8a399dbe7e423e440eea` has no scoped OCaml,
+doc-shard, gate, registry, or receipt path overlap, and merges cleanly with
+the feature tree to `35b5a0a062ec241cfd68ae7788d91f9fa37c1687`.
+Current-main release checks, hosted CI, exact remote preflight, and queue
+admission remain pending.

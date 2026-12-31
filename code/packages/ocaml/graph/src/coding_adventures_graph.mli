@@ -148,6 +148,10 @@ module Make (Node : Map.OrderedType) : sig
   val has_cycle : t -> bool
   (** Tests undirected cycles; a self-loop is a cycle. *)
 
+  val is_bipartite : t -> bool
+  (** Tests whether every component admits a two-coloring. Self-loops and odd
+      cycles make the graph non-bipartite; zero-weight edges count. *)
+
   val shortest_path : t -> node -> node -> (node list, error) result
   (** Runs deterministic Dijkstra search. A path includes both endpoints;
       unreachable destinations yield [Ok []]. *)

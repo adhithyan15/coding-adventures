@@ -6,7 +6,7 @@ deterministic behavior over genuine adjacency-list and dense adjacency-matrix
 storage.
 
 The package includes node, edge, graph, and typed property operations; BFS and
-DFS; connectivity, component, and cycle analysis; Dijkstra shortest paths;
+DFS; connectivity, component, cycle, and bipartite analysis; Dijkstra shortest paths;
 and Kruskal minimum spanning trees. Non-finite and negative weights are
 rejected without mutation, while zero-weight edges remain representable.
 
