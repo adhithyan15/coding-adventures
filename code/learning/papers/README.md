@@ -20,6 +20,8 @@ then tiny reusable implementations in later pieces.
 | 10 | 1995 | Engler et al., Exokernel | queued |
 | 11 | 1995 | Pike et al., Plan 9 from Bell Labs | queued |
 
+Fidge and Mattern's [1988–89 vector-time note and synthetic comparison](./1988-01-fidge-mattern-vector-clocks.md) documents the #8 study without changing the adjacent Sun work item.
+
 Rule: finish the current piece before starting the next. Complexity grows
 one piece at a time.
 

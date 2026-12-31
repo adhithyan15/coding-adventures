@@ -70,6 +70,12 @@ within the active thread.
 | 2014 | Ongaro and Ousterhout — see Distributed | (Raft listed once) |
 | 2018 | Jung et al., RustBelt: securing the foundations of Rust | Unsafe, verified |
 
+## Distributed systems
+
+| Year | Paper | Why it matters here |
+|------|-------|---------------------|
+| 1988–1989 | Fidge and Mattern, vector time [read and synthetic experiment](./1988-01-fidge-mattern-vector-clocks.md) | Causal order, independent graph oracle, and a bounded comparator-probe study |
+
 ## Operating systems and IPC
 
 | Year | Paper | Why it matters here |
