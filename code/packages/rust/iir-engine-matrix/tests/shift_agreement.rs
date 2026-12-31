@@ -19,9 +19,12 @@ const RATCHET: &[(&str, &str, u32)] = &[
     // (`as u32` then `min`) while vm-core clamps them to 0.
     ("jit", "_-1", 24434),
     // riscv reads raw RV32 amounts (low 5 bits, no clamp, no fold):
-    // 64 behaves as 0, -1 as 31. Same boundary as #24335, third reading.
+    // 64 behaves as 0, -1 as 31, 32 as 0 (identity). Same boundary as
+    // #24335, third reading. (shl at 32 is filtered out of the family:
+    // 2^32-plus results do not fit the riscv `i32` channel.)
     ("riscv", "_64", 24335),
     ("riscv", "_-1", 24335),
+    ("riscv", "_32", 24335),
 ];
 
 #[test]
@@ -29,7 +32,7 @@ fn every_driver_agrees_with_the_oracle_on_shifts() {
     let drivers = driver::all();
     assert!(!drivers.is_empty(), "matrix has no drivers");
     let mut failures = Vec::new();
-    for case in cases::shifts() {
+    for case in cases::shifts().into_iter().chain(cases::shifts_wide()) {
         let want = oracle::run(&case.module);
         for d in &drivers {
             let got = d.run(&case.module);

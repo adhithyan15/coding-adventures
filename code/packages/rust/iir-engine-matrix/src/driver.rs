@@ -26,7 +26,12 @@ pub fn all() -> Vec<Box<dyn Driver>> {
 }
 
 /// `aarch64`: `twig-aot` compiles the module to a Mach-O executable which
-/// runs as a subprocess; the exit code is the value, a signal is a crash.
+/// runs as a subprocess. The value travels on stdout: the driver appends
+/// an `io_out` print of the returned variable to its own copy of the
+/// module (other drivers never see it — `io_out` means port I/O in
+/// `vm-core`, printing here), and parses the first stdout line. The exit
+/// code still carries the value mod 256, and the driver checks the two
+/// channels agree, so a print-lowering bug reads as a crash, not a value.
 ///
 /// Unix-only: other hosts report every case as refused (never silently
 /// green — a refused column is explicit, like the conformance ledger's
@@ -40,19 +45,44 @@ impl Driver for Aarch64 {
 
     #[cfg(unix)]
     fn run(&self, module: &IIRModule) -> Outcome {
+        use interpreter_ir::instr::{IIRInstr, Operand};
         use std::io::Read as _;
 
+        let mut module = module.clone();
+        let printed = match module.get_function_mut("main") {
+            Some(func) => {
+                let ret_at = func.instructions.iter().position(|i| i.op == "ret");
+                match ret_at {
+                    Some(at) => match func.instructions[at].srcs.first() {
+                        Some(Operand::Var(name)) => {
+                            let name = name.clone();
+                            func.instructions.insert(
+                                at,
+                                IIRInstr::new("io_out", None, vec![Operand::Var(name)], "void"),
+                            );
+                            true
+                        }
+                        _ => false,
+                    },
+                    None => false,
+                }
+            }
+            None => false,
+        };
+        if !printed {
+            return Outcome::Crashed("aarch64 driver: no result var to print".to_string());
+        }
         let dir = match tempfile::tempdir() {
             Ok(dir) => dir,
             Err(e) => return Outcome::Crashed(format!("tempdir: {e}")),
         };
         let exe = dir.path().join("matrix-case");
-        if let Err(e) = twig_aot::compile_module_to_macos_executable(module, &exe) {
+        if let Err(e) = twig_aot::compile_module_to_macos_executable(&module, &exe) {
             return Outcome::Crashed(format!("aot refused: {e:?}"));
         }
         let mut child = match std::process::Command::new(&exe)
             .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
         {
@@ -66,13 +96,28 @@ impl Driver for Aarch64 {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
+                    let mut stdout = String::new();
+                    if let Some(mut out) = child.stdout.take() {
+                        let _ = out.read_to_string(&mut stdout);
+                    }
                     let mut stderr = String::new();
                     if let Some(mut err) = child.stderr.take() {
                         let _ = err.read_to_string(&mut stderr);
                     }
                     let _ = child.wait();
                     return match status.code() {
-                        Some(code) => Outcome::Value(i64::from(code)),
+                        Some(code) => match stdout.lines().next() {
+                            Some(line) => match line.trim().parse::<i64>() {
+                                Ok(value) if value.rem_euclid(256) == i64::from(code) => {
+                                    Outcome::Value(value)
+                                }
+                                Ok(value) => Outcome::Crashed(format!(
+                                    "print/ret disagree: stdout {value}, exit {code}"
+                                )),
+                                Err(_) => Outcome::Crashed(format!("unparsable stdout: {line:?}")),
+                            },
+                            None => Outcome::Crashed("no stdout line".to_string()),
+                        },
                         // `__twig_trap` names the kind on stderr (`trap:
                         // Trap.Kind`) before aborting: a signal with that
                         // line is an observed trap, not a crash. A signal
