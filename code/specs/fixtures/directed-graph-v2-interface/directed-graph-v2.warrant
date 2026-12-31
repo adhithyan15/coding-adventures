@@ -515,3 +515,35 @@ example edge_node_limit_before_edge_limit:
 
 example edge_at_the_limits:
   admit_edge(true, true, true, false, 2, 1, 16, tiny()) == Ok(true)
+
+-- Additional ground operation examples from PR #24408.
+
+example edges_preserve_direction_and_weight:
+  edges(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"62", b"61", b"4000000000000000", [])])) == Ok([Edge(b"62", b"61", b"4000000000000000", [])])
+
+example graph_properties_preserve_values:
+  graph_properties(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [Property(b"6b", Flag(true)), Property(b"6c", Str(b"76"))], [], [])) == Ok([Property(b"6b", Flag(true)), Property(b"6c", Str(b"76"))])
+
+example remove_graph_property_keeps_other_properties:
+  remove_graph_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [Property(b"6b", Flag(true)), Property(b"6c", Null)], [], []), b"6b") == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [Property(b"6c", Null)], [], []))
+
+example node_properties_keep_node_values:
+  node_properties(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [Property(b"6b", Str(b"76"))])], []), b"61") == Ok([Property(b"6b", Str(b"76"))])
+
+example remove_node_property_keeps_the_node:
+  remove_node_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [Property(b"6b", Flag(true))])], []), b"61", b"6b") == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []))
+
+example new_labeled_graph_is_empty:
+  new_labeled_graph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216)) == Ok(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], []))
+
+example add_isolated_labeled_node:
+  add_labeled_node(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61"], []), b"62") == Ok(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], []))
+
+example remove_labeled_node_drops_incident_labels:
+  remove_labeled_node(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62", b"63"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"63", b"79"), LEdge(b"62", b"63", b"78")]), b"62") == Ok(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"63"], [LEdge(b"61", b"63", b"79")]))
+
+example labeled_edges_keep_each_label:
+  labeled_edges(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")])) == Ok([LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")])
+
+example labeled_predecessors_filtered:
+  labeled_predecessors(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62", b"63"], [LEdge(b"61", b"63", b"78"), LEdge(b"62", b"63", b"79")]), b"63", b"79") == Ok([b"62"])
