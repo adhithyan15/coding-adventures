@@ -499,6 +499,7 @@ members = [
     "riscv-rv64i-gatelevel",
     "riscv-rv64i-simulator",
     "riscv-simulator",
+    "rv-symex",
     "x86-64-gatelevel",
     "x86-simulator",
     "rom-bios",

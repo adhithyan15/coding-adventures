@@ -1,0 +1,12 @@
+[package]
+name = "rv-symex"
+version = "0.1.0"
+edition = "2021"
+description = "Concrete-PC RV32I path enumeration for the verified-OS program (VOS-029a, VOS30 section 10 item 1): structural paths over decoded bytes with a fork budget that fails closed"
+
+[lib]
+name = "rv_symex"
+path = "src/lib.rs"
+
+[dependencies]
+riscv-simulator = { path = "../riscv-simulator" }
