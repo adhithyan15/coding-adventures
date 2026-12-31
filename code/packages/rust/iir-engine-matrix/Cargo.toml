@@ -1,0 +1,17 @@
+[package]
+name = "iir-engine-matrix"
+version = "0.1.0"
+edition = "2021"
+description = "Cross-engine IIR execution agreement matrix: vm-core oracle vs native drivers"
+license = "MIT"
+
+[dependencies]
+interpreter-ir = { path = "../interpreter-ir" }
+vm-core = { path = "../vm-core" }
+
+[target.'cfg(unix)'.dependencies]
+twig-aot = { path = "../twig-aot" }
+tempfile = "3"
+
+[dev-dependencies]
+tempfile = "3"

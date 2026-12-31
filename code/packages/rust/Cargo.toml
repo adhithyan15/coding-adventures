@@ -304,6 +304,7 @@ members = [
     "iir-coverage",
     "iir-coverage-json",
     "iir-coverage-lcov",
+    "iir-engine-matrix",
     "jit-core",
     "jit-profiling-insights",
     "ldp-format",
