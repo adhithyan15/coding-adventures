@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   defaultCurriculumRoot,
@@ -167,7 +168,7 @@ describe("corpus regression", () => {
     // The read-back half: what a consumer loads from those files equals what the
     // lessons derive. `--check` only reads, so the shared read is the same bytes a
     // fresh read after it would see.
-    expect(committedManifest).toEqual(realManifest);
+    assert.deepStrictEqual(committedManifest, realManifest);
   });
 
   it("carries no unexplained overrides", () => {

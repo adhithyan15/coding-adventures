@@ -686,29 +686,35 @@ export async function readModalityManifestOwnersWithSourcesAsync(
   for (let offset = 0; offset < options.expectedLanguages.length; offset += 4) {
     if (step.done) break;
     const languages = options.expectedLanguages.slice(offset, offset + 4);
-    const results = await Promise.allSettled(languages.map((language) => {
+    const reads = languages.map(async (language) => {
       const ids = options.expectedLessonIds.get(language) ?? [];
       return readAnchoredModalityTrack(root, language, [
         MODALITY_META_OWNER,
         ...ids.map((id) => `${id}.json`),
       ]);
-    }));
-    for (const [index, result] of results.entries()) {
-      const language = languages[index]!;
-      if (result.status === "rejected") throw result.reason;
-      const track = result.value;
-      for (const [name, text] of track) {
-        sourceTexts.set(`${MODALITY_MANIFEST_DIR}/${language}.d/${name}`, text);
+    });
+    // Setup and read errors share the same drain. The plan still validates
+    // in language order while later reads finish.
+    const drained = Promise.allSettled(reads);
+    try {
+      for (const [index, read] of reads.entries()) {
+        const language = languages[index]!;
+        const track = await read;
+        for (const [name, text] of track) {
+          sourceTexts.set(`${MODALITY_MANIFEST_DIR}/${language}.d/${name}`, text);
+        }
+        while (!step.done && basename(dirname(step.value[0]!)).slice(0, -2) === language) {
+          const sources = step.value.map((path) => {
+            const name = basename(path);
+            const text = track.get(name);
+            if (text === undefined) throw new Error(`modality anchored owner '${language}.d/${name}' is missing`);
+            return { value: parseLedgerText(text, path), text };
+          });
+          step = plan.next(sources);
+        }
       }
-      while (!step.done && basename(dirname(step.value[0]!)).slice(0, -2) === language) {
-        const sources = step.value.map((path) => {
-          const name = basename(path);
-          const text = track.get(name);
-          if (text === undefined) throw new Error(`modality anchored owner '${language}.d/${name}' is missing`);
-          return { value: parseLedgerText(text, path), text };
-        });
-        step = plan.next(sources);
-      }
+    } finally {
+      await drained;
     }
   }
   if (!step.done) throw new Error("modality anchored reader did not finish the strict owner plan");

@@ -8,7 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as anchored from "../src/modality-owner-read.js";
+import * as ledger from "../src/shard.js";
 import {
   assertModalityManifestLanguages,
   modalityOwnerContents,
@@ -119,6 +121,7 @@ function owner(root: string, language: string, name: string): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
   }
@@ -155,6 +158,97 @@ describe("modality direct owners", () => {
     const original = readFileSync(path, "utf8");
     writeFileSync(path, original.replace("{\n", '{\n  "__proto__": {},\n'), "utf8");
     await expect(readOwnersAsync(root, value)).rejects.toThrow(/__proto__|dangerous/i);
+  });
+
+  it("validates an available track while the next guarded read is pending", async () => {
+    const root = temporaryRoot();
+    const value = manifest();
+    writeOwners(root, value);
+    let release: () => void = () => {};
+    const later = new Promise<void>((resolve) => { release = resolve; });
+    const read = vi.spyOn(anchored, "readAnchoredModalityTrack").mockImplementation(
+      (directory, language, names) => {
+        const load = () => new Map(names.map((name) =>
+          [name, readFileSync(owner(directory, language, name), "utf8")]));
+        return language === "spanish" ? Promise.resolve(load()) : later.then(load);
+      },
+    );
+    const parse = vi.spyOn(ledger, "parseLedgerText");
+    const pending = readOwnersAsync(root, value);
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(parse).toHaveBeenCalledWith(expect.any(String), owner(root, "spanish", "_meta.json"));
+      expect(parse).not.toHaveBeenCalledWith(expect.any(String), owner(root, "tamil", "_meta.json"));
+    } finally {
+      release();
+      await expect(pending).resolves.toEqual(value);
+    }
+  });
+
+  it("drains a later guarded read before reporting an earlier failure", async () => {
+    const root = temporaryRoot();
+    const value = manifest();
+    writeOwners(root, value);
+    let release: () => void = () => {};
+    const later = new Promise<Map<string, string>>((resolve) => {
+      release = () => resolve(new Map());
+    });
+    vi.spyOn(anchored, "readAnchoredModalityTrack").mockImplementation(
+      (_directory, language) => language === "spanish"
+        ? Promise.reject(new Error("first guarded read failed"))
+        : later,
+    );
+    const pending = readOwnersAsync(root, value);
+    let settled = false;
+    const completion = pending.then(() => { settled = true; }, () => { settled = true; });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(settled).toBe(false);
+    } finally {
+      release();
+      await expect(pending).rejects.toThrow("first guarded read failed");
+      await completion;
+    }
+  });
+
+  it("drains a started track when a later request cannot be prepared", async () => {
+    const root = temporaryRoot();
+    const value = manifest();
+    writeOwners(root, value);
+    const sourceIds = expectedIds(value);
+    const get = sourceIds.get.bind(sourceIds);
+    let started = false;
+    vi.spyOn(sourceIds, "get").mockImplementation((language) => {
+      if (language === "tamil" && started) throw new Error("later track lookup failed");
+      return get(language);
+    });
+    let release: () => void = () => {};
+    const read = vi.spyOn(anchored, "readAnchoredModalityTrack").mockImplementation(
+      (directory, language, names) => {
+        started = true;
+        return new Promise((resolve) => {
+          release = () => resolve(new Map(names.map((name) =>
+            [name, readFileSync(owner(directory, language, name), "utf8")])));
+        });
+      },
+    );
+    const pending = readModalityManifestOwnersAsync(root, {
+      expectedLanguages: ["spanish", "tamil"],
+      expectedLessonIds: sourceIds,
+      expectedNarrationLessonIds: expectedIds(value),
+    });
+    let settled = false;
+    const completion = pending.then(() => { settled = true; }, () => { settled = true; });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+    } finally {
+      release();
+      await expect(pending).rejects.toThrow("later track lookup failed");
+      await completion;
+    }
   });
 
   it("checks source and narration identity sets before async owner reads", async () => {
