@@ -67,7 +67,6 @@ code/packages/c/ge225-encoder
 code/packages/c/ge225-simulator
 code/packages/c/gf256
 code/packages/c/gradient-descent
-code/packages/c/graph
 code/packages/c/hamurabi
 code/packages/c/hash-functions
 code/packages/c/hash-map
