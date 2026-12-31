@@ -3,6 +3,11 @@
 use matrix_ir::{DType, Graph, GraphBuilder, IrError, Shape, Tensor, TensorId};
 use std::fmt;
 
+mod gated;
+pub use gated::{
+    build_gated_causal_conv1d_graph, GatedCausalConv1dGraph, GatedCausalConv1dParameters,
+};
+
 const MAX_BATCH: u32 = 256;
 const MAX_STEPS: u32 = 32;
 const MAX_CHANNELS: u32 = 8;
@@ -138,6 +143,29 @@ pub fn build_causal_conv1d_graph(
     steps: u32,
     parameters: &CausalConv1dParameters<'_>,
 ) -> Result<CausalConv1dGraph, CausalConv1dError> {
+    validate_affine_parameters(batch, steps, parameters)?;
+    let mut builder = GraphBuilder::new();
+    let samples = time_inputs(&mut builder, batch, steps, parameters.input_channels);
+    let affine = lower_causal_affine(&mut builder, &samples, batch, parameters);
+    let outputs = affine
+        .iter()
+        .map(|output| {
+            builder.output(output);
+            output.id
+        })
+        .collect();
+    Ok(CausalConv1dGraph {
+        graph: builder.build().map_err(CausalConv1dError::InvalidGraph)?,
+        inputs: samples.into_iter().map(|sample| sample.id).collect(),
+        outputs,
+    })
+}
+
+fn validate_affine_parameters(
+    batch: u32,
+    steps: u32,
+    parameters: &CausalConv1dParameters<'_>,
+) -> Result<(), CausalConv1dError> {
     let CausalConv1dParameters {
         input_channels,
         output_channels,
@@ -162,37 +190,7 @@ pub fn build_causal_conv1d_graph(
         return Err(CausalConv1dError::ParameterValue);
     }
 
-    let mut builder = GraphBuilder::new();
-    let sample_shape = Shape::from(&[batch, input_channels]);
-    let samples: Vec<_> = (0..steps)
-        .map(|_| builder.input(DType::F32, sample_shape.clone()))
-        .collect();
-    let first_tap = (kernel_size - 1).saturating_sub((steps - 1) / dilation);
-    let kernels: Vec<_> = weights[first_tap as usize * tap_words..]
-        .chunks_exact(tap_words)
-        .map(|tap| constant(&mut builder, &[input_channels, output_channels], tap))
-        .collect();
-    let batched_biases = biases.repeat(batch as usize);
-    let bias = constant(&mut builder, &[batch, output_channels], &batched_biases);
-
-    let mut outputs = Vec::with_capacity(samples.len());
-    for time in 0..steps as usize {
-        let mut output = bias.clone();
-        for (offset, kernel) in kernels.iter().enumerate() {
-            let lag = (kernels.len() - 1 - offset) * dilation as usize;
-            if let Some(source) = time.checked_sub(lag) {
-                let projected = builder.matmul(&samples[source], kernel);
-                output = builder.add(&output, &projected);
-            }
-        }
-        builder.output(&output);
-        outputs.push(output.id);
-    }
-    Ok(CausalConv1dGraph {
-        graph: builder.build().map_err(CausalConv1dError::InvalidGraph)?,
-        inputs: samples.into_iter().map(|sample| sample.id).collect(),
-        outputs,
-    })
+    Ok(())
 }
 
 fn validate_input_shape(
@@ -220,4 +218,50 @@ fn constant(builder: &mut GraphBuilder, dimensions: &[u32], values: &[f32]) -> T
         .flat_map(|value| value.to_le_bytes())
         .collect();
     builder.constant(DType::F32, Shape::from(dimensions), bytes)
+}
+
+fn time_inputs(builder: &mut GraphBuilder, batch: u32, steps: u32, channels: u32) -> Vec<Tensor> {
+    let shape = Shape::from(&[batch, channels]);
+    (0..steps)
+        .map(|_| builder.input(DType::F32, shape.clone()))
+        .collect()
+}
+
+fn lower_causal_affine(
+    builder: &mut GraphBuilder,
+    samples: &[Tensor],
+    batch: u32,
+    parameters: &CausalConv1dParameters<'_>,
+) -> Vec<Tensor> {
+    let CausalConv1dParameters {
+        input_channels,
+        output_channels,
+        kernel_size,
+        dilation,
+        weights,
+        biases,
+    } = *parameters;
+    let tap_words = (input_channels * output_channels) as usize;
+    let steps = samples.len() as u32;
+    let first_tap = (kernel_size - 1).saturating_sub((steps - 1) / dilation);
+    let kernels: Vec<_> = weights[first_tap as usize * tap_words..]
+        .chunks_exact(tap_words)
+        .map(|tap| constant(builder, &[input_channels, output_channels], tap))
+        .collect();
+    let batched_biases = biases.repeat(batch as usize);
+    let bias = constant(builder, &[batch, output_channels], &batched_biases);
+
+    let mut outputs = Vec::with_capacity(samples.len());
+    for time in 0..steps as usize {
+        let mut output = bias.clone();
+        for (offset, kernel) in kernels.iter().enumerate() {
+            let lag = (kernels.len() - 1 - offset) * dilation as usize;
+            if let Some(source) = time.checked_sub(lag) {
+                let projected = builder.matmul(&samples[source], kernel);
+                output = builder.add(&output, &projected);
+            }
+        }
+        outputs.push(output);
+    }
+    outputs
 }
