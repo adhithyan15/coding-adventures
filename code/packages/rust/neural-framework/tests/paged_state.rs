@@ -578,3 +578,49 @@ fn typed_errors_expose_reference_and_io_failure_diagnostics() {
         assert_eq!(error.source().is_some(), caused_by_io);
     }
 }
+
+#[test]
+fn grouped_updates_lend_previous_pages_until_the_complete_roster_commits() {
+    use neural_framework::paged_state::{GroupRequest, GroupedPagedState};
+
+    let backing = Memory::default();
+    let mut model = GroupedPagedState::initialize(backing.clone(), profile(), |page, w, state| {
+        w[0] = f64::from(page) + 1.0;
+        state[0] = 0.5;
+        Ok(())
+    })
+    .unwrap();
+    let job = GroupRequest {
+        sequence: 1,
+        fingerprint: [9; 32],
+    };
+    assert_eq!(
+        model
+            .update_all(job, |group| {
+                for expected in 0..3 {
+                    group.transform_next(|page, weights, optimizer| {
+                        assert_eq!(page, expected);
+                        weights[0] -= optimizer[0];
+                        optimizer[0] += 0.5;
+                        Ok(())
+                    })?;
+                    assert_eq!(group.with_previous_weights(0, |weights| weights[0])?, 1.0);
+                    assert_eq!(group.with_previous_weights(2, |weights| weights[0])?, 3.0);
+                }
+                Ok(())
+            })
+            .unwrap(),
+        Update::Committed
+    );
+    assert_eq!(model.cursor().unwrap(), 1);
+    assert_eq!(model.with_weights(0, |w| w[0]).unwrap(), 0.5);
+    assert_eq!(model.with_weights(2, |w| w[0]).unwrap(), 2.5);
+    drop(model);
+    let mut resumed = GroupedPagedState::open(backing.clone(), profile()).unwrap();
+    backing.0.borrow_mut().page_reads.clear();
+    assert_eq!(
+        resumed.update_all(job, |_| unreachable!()).unwrap(),
+        Update::AlreadyCommitted
+    );
+    assert!(backing.0.borrow().page_reads.is_empty());
+}
