@@ -2,6 +2,11 @@
 
 Rust scalar compiler and reference runner for NN02 neural graph bytecode.
 
+The [embedding adjoint lowerer](../../../specs/NN-native-embedding-adjoints.md)
+returns summed token gradients and direct positional rows for a bounded batch.
+The caller uses the input encoder, runs the graph on CPU or Metal, and validates
+both readbacks together before passing them to an optimizer.
+
 The compiler consumes neural-network models backed by the generic
 directed graph interface.
 
