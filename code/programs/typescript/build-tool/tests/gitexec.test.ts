@@ -840,7 +840,7 @@ function escapingRelativePath(text: string, file: string): boolean {
 // outside src/ cannot hide behind a misread `/`.
 function requirerText(source: string): RegExp | null {
   const names = [...source.matchAll(/\b([A-Za-z_$][\w$]*)\s*(?::[^=\n]*)?=\s*createRequire\b/g)]
-    .map((match) => match[1].replace(/\$/g, "\\$"));
+    .map((match) => match[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return names.length === 0 ? null : new RegExp(`(?<![\\w$])(?:${names.join("|")})(?![\\w$])`);
 }
 
