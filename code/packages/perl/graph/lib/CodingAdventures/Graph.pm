@@ -425,10 +425,21 @@ sub minimum_spanning_tree {
 sub _visit_cycle {
     my ($self, $node, $parent, $visited) = @_;
     $visited->{$node} = 1;
-    for my $neighbor (@{ $self->neighbors($node) }) {
-        if (!$visited->{$neighbor}) {
-            return 1 if _visit_cycle($self, $neighbor, $node, $visited);
-        } elsif (!defined $parent || $neighbor ne $parent) {
+
+    # A frame resumes at its next sorted neighbor after a child completes.
+    # This keeps the recursive DFS order without using the Perl call stack.
+    my @frames = ([$node, $parent, $self->neighbors($node), 0]);
+    while (@frames) {
+        my $frame = $frames[-1];
+        if ($frame->[3] >= @{ $frame->[2] }) {
+            pop @frames;
+            next;
+        }
+        my $neighbor = $frame->[2]->[$frame->[3]++];
+        if (!exists $visited->{$neighbor}) {
+            $visited->{$neighbor} = 1;
+            push @frames, [$neighbor, $frame->[0], $self->neighbors($neighbor), 0];
+        } elsif (!defined $frame->[1] || $neighbor ne $frame->[1]) {
             return 1;
         }
     }

@@ -23,3 +23,8 @@ $graph->add_edge('A', 'B', 0);
 $graph->add_edge('B', 'C');
 my $two_colorable = $graph->is_bipartite;  # true for this path
 ```
+
+`has_cycle` uses an iterative depth-first traversal, so it does not recurse
+through a deep path. It reports self-loops and cycles in any component in
+either representation, including edges with zero weight, without changing the
+graph.
