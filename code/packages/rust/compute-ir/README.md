@@ -145,6 +145,17 @@ looking at the dump can see exactly where the compute time goes.
 Invalid graphs are a planner bug.  The runtime calls `validate()`
 before executing.
 
+## Observation spans
+
+Use `graph.validate_observation_spans(observed_plan, coverage, records)` to
+bind packet members and declared host-only or skipped indices to an exact
+placed graph. Submit records in ascending order of their first placed index.
+Complete coverage accounts for every Compute step, while diagnostic coverage
+also admits partial reports and failed or discarded packets. Each packet
+owns only its listed indices. See the
+[observation span contract](../../../specs/MX04-compute-observation-spans.md)
+for the placement order and coverage rules.
+
 ## Wire format
 
 `ComputeGraph::to_bytes()` / `ComputeGraph::from_bytes()` round-trip

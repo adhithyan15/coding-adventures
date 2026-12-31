@@ -59,3 +59,8 @@ pub use placement_score::{ExecutorFootprint, PlacementScore, PlacementScoreError
 /// Wire format version for `ComputeGraph`.  Distinct from `matrix-ir`'s
 /// version because the layouts are different.
 pub const WIRE_FORMAT_VERSION: u32 = 1;
+
+mod observation_spans;
+pub use observation_spans::{
+    ObservationCoverage, ObservationSpanError, PacketDisposition, PlacedObservation,
+};
