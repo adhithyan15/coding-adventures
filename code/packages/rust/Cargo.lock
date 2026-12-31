@@ -6891,6 +6891,10 @@ name = "emu-core"
 version = "0.1.0"
 
 [[package]]
+name = "emu-cpu-rv32"
+version = "0.1.0"
+
+[[package]]
 name = "engineering-core"
 version = "0.1.0"
 dependencies = [

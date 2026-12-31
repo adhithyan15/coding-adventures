@@ -1,0 +1,9 @@
+[package]
+name = "emu-cpu-rv32"
+version = "0.1.0"
+edition = "2021"
+description = "RV32 privilege and trap-CSR state for the verified-OS program (VOS-020, EMU00 4.0-4.1): closed trap causes, M/U modes, the machine trap-CSR file with trap-entry/return transitions"
+
+[lib]
+name = "emu_cpu_rv32"
+path = "src/lib.rs"
