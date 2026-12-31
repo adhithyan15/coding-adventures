@@ -156,12 +156,11 @@ export function generatedModalityOutputsFromManifest(
   manifest: ModalityManifest,
   outputDir: string = MODALITY_MANIFEST_DIR,
 ): Map<string, string> {
-  return new Map(
-    [...modalityOwnerContents(manifest)].map(([relative, contents]) => [
-      `${outputDir}/${relative}`,
-      contents,
-    ]),
-  );
+  const outputs = new Map<string, string>();
+  for (const [relative, contents] of modalityOwnerContents(manifest)) {
+    outputs.set(`${outputDir}/${relative}`, contents);
+  }
+  return outputs;
 }
 
 export function generatedModalityOutputs(
@@ -535,13 +534,20 @@ export async function runModalityManifestAsync(
     // Validate the independent narration owners with the same bounded batch
     // used by async manifest consumers.
     const narrationIds = narrationLessonIdentityIndexBatch(root, languages);
-    const outputs = generatedModalityOutputsFromManifest(manifest);
-    const { manifest: loaded, sourceTexts } = await readModalityManifestOwnersWithSourcesAsync(root, {
-      expectedLanguages: languages,
-      expectedLessonIds: sourceIds,
-      expectedNarrationLessonIds: narrationIds,
-    });
-    const diagnostics = compareOutputMaps(outputs, sourceTexts);
+    // Rendering takes only the derived manifest. Let the pinned readers start
+    // while those bytes are assembled, and drain both paths before returning.
+    const [outputs, owners] = await Promise.allSettled([
+      Promise.resolve().then(() => generatedModalityOutputsFromManifest(manifest)),
+      readModalityManifestOwnersWithSourcesAsync(root, {
+        expectedLanguages: languages,
+        expectedLessonIds: sourceIds,
+        expectedNarrationLessonIds: narrationIds,
+      }),
+    ]);
+    if (outputs.status === "rejected") throw outputs.reason;
+    if (owners.status === "rejected") throw owners.reason;
+    const { manifest: loaded, sourceTexts } = owners.value;
+    const diagnostics = compareOutputMaps(outputs.value, sourceTexts);
     if (
       diagnostics.length === 0 &&
       serializeModalityManifest(loaded) !== serializeModalityManifest(manifest)

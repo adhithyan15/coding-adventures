@@ -436,14 +436,15 @@ function expectedLanguagesFromMap(
 export function modalityOwnerContents(manifest: ModalityManifest): Map<string, string> {
   const languages = manifest.tracks.map((track) => track.language);
   assertModalityManifestLanguages(manifest, languages);
-  assertIdentitySet(
-    [...new Set(manifest.lessons.map((lesson) => lesson.language))],
-    languages,
-    "modality lesson languages",
-  );
-  const lessonLanguages = new Map(
-    manifest.lessons.map((lesson) => [lesson.id, lesson.language] as const),
-  );
+  const lessonsByLanguage = new Map<string, ModalityManifestLesson[]>();
+  const lessonLanguages = new Map<string, string>();
+  for (const lesson of manifest.lessons) {
+    lessonLanguages.set(lesson.id, lesson.language);
+    const rows = lessonsByLanguage.get(lesson.language);
+    if (rows === undefined) lessonsByLanguage.set(lesson.language, [lesson]);
+    else rows.push(lesson);
+  }
+  assertIdentitySet([...lessonsByLanguage.keys()], languages, "modality lesson languages");
   const findingsByLesson = new Map<string, ModalityFinding[]>();
   for (const finding of manifest.findings) {
     const ownerLanguage = lessonLanguages.get(finding.lessonId);
@@ -470,7 +471,7 @@ export function modalityOwnerContents(manifest: ModalityManifest): Map<string, s
         policy: manifest.policy,
       }),
     );
-    for (const lesson of manifest.lessons.filter((row) => row.language === language)) {
+    for (const lesson of lessonsByLanguage.get(language) ?? []) {
       if (!safeLessonId(lesson.id)) {
         throw new Error(`modality lesson id '${lesson.id}' is unsafe or reserved`);
       }
