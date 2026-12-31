@@ -8699,6 +8699,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "iir-engine-matrix"
+version = "0.1.0"
+dependencies = [
+ "interpreter-ir",
+ "tempfile",
+ "twig-aot",
+ "vm-core",
+]
+
+[[package]]
 name = "iir-linker"
 version = "0.1.0"
 dependencies = [
