@@ -44,15 +44,20 @@ fn graph_exposes_typed_ordered_bindings_and_existing_operations() {
             assert_eq!(graph.tensor(id).unwrap().shape, Shape::from(&shape));
             assert_eq!(graph.tensor(id).unwrap().dtype, DType::F32);
         }
-        assert_eq!(graph.ops.len(), 3 * steps + 2);
-        for operations in graph.ops[..3 * steps].chunks_exact(3) {
+        assert_eq!(graph.constants.len(), 4);
+        assert!(graph.ops[..4]
+            .iter()
+            .all(|op| matches!(op, Op::Const { .. })));
+        let math = &graph.ops[4..];
+        assert_eq!(math.len(), 3 * steps + 2);
+        for operations in math[..3 * steps].chunks_exact(3) {
             assert!(matches!(
                 operations,
                 [Op::Mul { .. }, Op::Mul { .. }, Op::Add { .. }]
             ));
         }
         assert!(matches!(
-            &graph.ops[3 * steps..],
+            &math[3 * steps..],
             [Op::MatMul { .. }, Op::Add { .. }]
         ));
         graph.validate().unwrap();
@@ -199,5 +204,18 @@ fn randomized_partitions_keep_rounding_order_and_match_scalar_f64() {
                 .zip(y)
                 .all(|(a, b)| (f64::from(*a) - b).abs() < 1e-5));
         }
+    }
+}
+
+#[test]
+fn errors_identify_the_failed_profile_constraint() {
+    for (error, detail) in [
+        (Error::CoefficientWidth, "widths must agree"),
+        (Error::DecayOutsideProfile, "[-0.875, 0.875]"),
+        (Error::ReadoutOutsideProfile, "[-16, 16]"),
+        (Error::BindingLength, "eight rows"),
+        (Error::BindingOutsideProfile, "[-1, 1]"),
+    ] {
+        assert!(error.to_string().contains(detail));
     }
 }
