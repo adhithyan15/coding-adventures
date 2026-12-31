@@ -448,6 +448,37 @@ tape), as the board's slot declares.
 | `tape_mark` | A tape mark is distinct from every record and from end of tape |
 | `tape_full` | A write past the configured capacity returns `Full` (a value) and changes nothing |
 
+### 4.7.1 IBM 704 card orders (VOS-008)
+
+The 704 is class **N** (section 2.3 C1): I/O does not exist in
+`ibm704-simulator` yet, so this section is the spec-first extension the
+class demands. At the contract level every I/O is a bus request; the
+adapter maps the two orders below onto `emu-dev-card` windows, and the
+old no-I/O API stays with a differential claim tying old to new (E4).
+
+A card column is 12 bits; a 704 word is 36 bits, so one word is three
+columns, low column first: word `w = c0 | (c1 << 12) | (c2 << 24)`.
+The bus moves one byte per unit access and the card devices stream
+bytes low-first, so the adapter — never the device — reassembles the
+pairs into columns and validates the 12-bit range on the host side
+(`emu-dev-card` documents why the punch cannot see a whole column).
+
+| Claim | Statement |
+|---|---|
+| `card_read_words` | `READ_COLS k` pulls `3k` columns oldest-first and stores `k` words; a column triple never splits across two orders |
+| `card_read_sequential` | Columns come in order, each once; a second order continues where the first stopped (EMU00 `tape_sequential`) |
+| `card_read_short` | Fewer than `3k` columns available: the order moves what a whole triple allows and reports `(moved, Refill)` without consuming a partial triple; sealed and drained reports `(moved, EndOfData)` (EMU00 `tape_eof`) |
+| `card_write_words` | `WRITE_COLS k` splits `k` words low-first into `3k` column bytes for the punch window in order |
+| `card_write_full` | A write past the punch capacity moves nothing and reports `(0, Full)` (EMU00 `tape_full`) |
+| `card_bad_column` | A host feed above `0xFFF` is refused before anything moves; a punch byte stream the host cannot pair is a host-driver error, never a silent column |
+
+The 72-versus-80 question (how many columns of a physical card one deck
+position contributes) is a host-framing concern, not an order concern:
+the orders count columns, and the driver decides the deck geometry. The
+default is 72 (the historical binary-card width); changing it touches
+only the driver. Card framing, the punch driver, and the 704 adapter
+itself are the implementation slices after this one.
+
 ### 4.8 Board definition
 
 Data, validated, with its digest pinned in every OS report. Section 5 gives
