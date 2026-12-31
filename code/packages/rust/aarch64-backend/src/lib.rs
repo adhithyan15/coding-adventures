@@ -4251,6 +4251,44 @@ mod tests {
         assert!(compile(&ctx("f", &params0, "void"), &float_byte).is_err(), "load_byte float");
     }
 
+    /// P0 #24339 slice 4: jumps, returns, and float loads fail closed on
+    /// missing targets, unknown labels, and wrong-kind operands.
+    #[test]
+    fn jumps_returns_and_float_loads_reject() {
+        let params0: [(String, String); 0] = [];
+        let jmp = |op: &str, srcs: Vec<CIROperand>| {
+            vec![CIRInstr { op: op.into(), dest: None, srcs, ty: "void".into(), deopt_to: None }]
+        };
+        // A bare `jmp` names no target; an unknown label resolves nowhere.
+        assert!(compile(&ctx("f", &params0, "void"), &jmp("jmp", vec![])).is_err());
+        assert!(compile(&ctx("f", &params0, "void"),
+            &jmp("jmp", vec![CIROperand::Var("nope".into())])).is_err());
+        // `jmp_if_true` needs a condition AND a label.
+        assert!(compile(&ctx("f", &params0, "void"),
+            &jmp("jmp_if_true", vec![CIROperand::Var("c".into())])).is_err());
+        // A return with no source, and a float where address bits belong.
+        // (`ret_void` takes no source by design; `ret_i64` must have one.)
+        let bare_ret = vec![CIRInstr { op: "ret_i64".into(), dest: None,
+            srcs: vec![], ty: "void".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &bare_ret).is_err(), "ret_i64: no src");
+        let float_ret = vec![CIRInstr { op: "ret_i64".into(), dest: None,
+            srcs: vec![CIROperand::Float(1.0)], ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &float_ret).is_err(), "ret_i64: float");
+        // `f64_neg` loads float bits directly: an integer is not bits.
+        let int_neg = vec![CIRInstr { op: "f64_neg".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Int(1)], ty: "f64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &int_neg).is_err(), "f64_neg: Int");
+        // `field_store` without even a pointer fails on the first arm.
+        let no_ptr = vec![CIRInstr { op: "field_store".into(), dest: None,
+            srcs: vec![], ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &no_ptr).is_err(), "field_store: no ptr");
+        // A non-literal index fails in field_index before the value arm.
+        let var_idx = vec![CIRInstr { op: "field_store".into(), dest: None,
+            srcs: vec![CIROperand::Var("p".into()), CIROperand::Var("i".into())],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &var_idx).is_err(), "field_store: Var index");
+    }
+
     #[test]
     fn checked_ops_need_their_operands() {
         let params: [(String, String); 0] = [];
