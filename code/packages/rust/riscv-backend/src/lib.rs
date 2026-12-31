@@ -2650,6 +2650,28 @@ impl Lowerer {
         Ok(())
     }
 
+    /// The high 32 bits of a 64-bit `mul_ovf` operand: the pair's `hi`,
+    /// or a word's sign extension recomputed into `scratch` (returned).
+    /// A returned scratch high must be consumed before the next call
+    /// reuses the scratch; `scratch` is never an operand register
+    /// (`wide_var_location` restores index-0 spills into x26/x27 and
+    /// index-1 spills into x18/x19, none of which this helper writes),
+    /// so a spill-materialized operand survives the whole sequence.
+    /// The one product needing two highs at once (`p3`) passes a
+    /// second scratch for the other operand.
+    fn operand_high(&mut self, location: ValueLocation, scratch: u32) -> u32 {
+        match location {
+            ValueLocation::Pair { hi, .. } => hi,
+            ValueLocation::Word(register) => {
+                self.words.push(encode_srai(scratch, register, 31));
+                scratch
+            }
+            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
+                unreachable!("wide lowering must materialize a spill slot")
+            }
+        }
+    }
+
     /// Add the product in `DIVISION_DIVISOR_HIGH_REGISTER` into the
     /// running 64-bit total in (`DIVISION_LHS_SIGN_REGISTER`,
     /// `DIVISION_QUOTIENT_SIGN_REGISTER`), carrying through
@@ -2678,59 +2700,50 @@ impl Lowerer {
     ///
     /// Each limb product is exact (`mul`/`mulhu`); the partials
     /// accumulate with carry chains into the true unsigned high, and
-    /// subtracting the full operand (as a 64-bit pattern) once per
+    /// subtracting the *other* operand (as a 64-bit pattern) once per
     /// negative operand converts it to the signed high: with
     /// `A_s = A_u - a*2^64` the signed and unsigned products differ by
     /// exactly `(a*B + b*A)*2^64`. No division, no edge cases, no
-    /// allocation: limbs come from the operand registers (words are
-    /// sign-extended inline) and every temporary is a fixed register
-    /// the allocator never hands out.
+    /// allocation: limbs come from the operand registers, and every
+    /// temporary is a fixed register the allocator never hands out and
+    /// no spill restore writes (x18/x19/x26/x27 stay untouched, so a
+    /// spill-materialized operand survives the whole sequence).
     fn lower_checked_mul(&mut self, instr: &CIRInstr, op: &str) -> Result<(), BackendError> {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
         let lhs = self.wide_var_location(instr, 0, op)?;
         let rhs = self.wide_var_location(instr, 1, op)?;
-        let (a_lo, a_hi) = match lhs {
-            ValueLocation::Pair { lo, hi } => (lo, hi),
-            ValueLocation::Word(register) => {
-                self.words.push(encode_srai(
-                    DIVISION_TEMP_REGISTER,
-                    register,
-                    31,
-                ));
-                (register, DIVISION_TEMP_REGISTER)
-            }
-            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
-                unreachable!("wide lowering must materialize a spill slot")
-            }
-        };
-        let (b_lo, b_hi) = match rhs {
-            ValueLocation::Pair { lo, hi } => (lo, hi),
-            ValueLocation::Word(register) => {
-                self.words.push(encode_srai(
-                    DIVISION_DIVISOR_LOW_REGISTER,
-                    register,
-                    31,
-                ));
-                (register, DIVISION_DIVISOR_LOW_REGISTER)
-            }
-            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
-                unreachable!("wide lowering must materialize a spill slot")
-            }
-        };
-        // The wrapped low 64: the `lower_wide_mul` body with the true
-        // highs used directly (they are already materialized above).
+        let a_lo = lhs.low();
+        let b_lo = rhs.low();
+        // The wrapped low 64: the `lower_wide_mul` body with each high
+        // limb supplied by `operand_high` and consumed at once.
         self.words.push(encode_addi(DIVISION_COUNTER_REGISTER, b_lo, 0));
         let rhs_lo = DIVISION_COUNTER_REGISTER;
         self.words.push(encode_mul(lo, a_lo, rhs_lo));
         self.words.push(encode_mulhu(hi, a_lo, rhs_lo));
-        self.words
-            .push(encode_mul(SCRATCH_REGISTER, a_lo, b_hi));
-        self.words.push(encode_add(hi, hi, SCRATCH_REGISTER));
-        self.words
-            .push(encode_mul(SCRATCH_REGISTER, a_hi, rhs_lo));
-        self.words.push(encode_add(hi, hi, SCRATCH_REGISTER));
+        let b_hi = self.operand_high(rhs, SCRATCH_REGISTER);
+        self.words.push(encode_mul(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_lo,
+            b_hi,
+        ));
+        self.words.push(encode_add(
+            hi,
+            hi,
+            DIVISION_DIVISOR_HIGH_REGISTER,
+        ));
+        let a_hi = self.operand_high(lhs, SCRATCH_REGISTER);
+        self.words.push(encode_mul(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_hi,
+            rhs_lo,
+        ));
+        self.words.push(encode_add(
+            hi,
+            hi,
+            DIVISION_DIVISOR_HIGH_REGISTER,
+        ));
         // True-high accumulation in (R23, R24) = (acc_lo, acc_hi).
         self.words.push(encode_addi(DIVISION_LHS_SIGN_REGISTER, X0_ZERO, 0));
         self.words.push(encode_addi(
@@ -2745,12 +2758,14 @@ impl Lowerer {
             b_lo,
         ));
         self.acc_add_product();
+        let b_hi = self.operand_high(rhs, SCRATCH_REGISTER);
         self.words.push(encode_mul(
             DIVISION_DIVISOR_HIGH_REGISTER,
             a_lo,
             b_hi,
         ));
         self.acc_add_product();
+        let a_hi = self.operand_high(lhs, SCRATCH_REGISTER);
         self.words.push(encode_mul(
             DIVISION_DIVISOR_HIGH_REGISTER,
             a_hi,
@@ -2771,22 +2786,27 @@ impl Lowerer {
         ));
         self.acc_add_product();
         // H += p1h + p2h + p3l, then H_hi += p3h. The final addition
-        // cannot carry out of 32 bits: the exact identity
-        // `H_u = M + p3h*2^32 < 2^64` (the unsigned product fits 128
-        // bits) forces `acc_hi + p3h <= 0xFFFFFFFF`, so no trap path
-        // is needed here.
+        // cannot carry out of 32 bits: `H_u = M + p3h*2^32 < 2^64`
+        // (the unsigned product fits 128 bits, with `M` the running
+        // total) forces `acc_hi + p3h <= 0xFFFFFFFF`, so no trap path
+        // is needed here. `p3` needs both highs at once: the second
+        // comes from the dead low-body copy register.
+        let b_hi = self.operand_high(rhs, SCRATCH_REGISTER);
         self.words.push(encode_mulhu(
             DIVISION_DIVISOR_HIGH_REGISTER,
             a_lo,
             b_hi,
         ));
         self.acc_add_product();
+        let a_hi = self.operand_high(lhs, SCRATCH_REGISTER);
         self.words.push(encode_mulhu(
             DIVISION_DIVISOR_HIGH_REGISTER,
             a_hi,
             b_lo,
         ));
         self.acc_add_product();
+        let a_hi = self.operand_high(lhs, SCRATCH_REGISTER);
+        let b_hi = self.operand_high(rhs, DIVISION_COUNTER_REGISTER);
         self.words.push(encode_mul(
             DIVISION_DIVISOR_HIGH_REGISTER,
             a_hi,
@@ -2807,18 +2827,22 @@ impl Lowerer {
         // Signed correction: with `A_s = A_u - a*2^64` the signed and
         // unsigned products differ by `(a*B + b*A)*2^64`, so H -= B
         // for a < 0 and H -= A for b < 0 (the subtracted operand is
-        // the *other* one).
+        // the *other* one). Signs and borrows run through scratch and
+        // the dead product register, never through a spill-restored
+        // operand.
         let skip_a = self.internal_label("mul_skip_a");
+        let a_hi = self.operand_high(lhs, SCRATCH_REGISTER);
         self.words
-            .push(encode_srli(SECOND_SCRATCH_REGISTER, a_hi, 31));
+            .push(encode_srli(SCRATCH_REGISTER, a_hi, 31));
         self.record_named_branch(
             skip_a.clone(),
             BranchKind::EqZero {
-                rs1: SECOND_SCRATCH_REGISTER,
+                rs1: SCRATCH_REGISTER,
             },
         );
+        let b_hi = self.operand_high(rhs, SCRATCH_REGISTER);
         self.words.push(encode_sltu(
-            SECOND_SCRATCH_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
             DIVISION_LHS_SIGN_REGISTER,
             b_lo,
         ));
@@ -2835,20 +2859,22 @@ impl Lowerer {
         self.words.push(encode_sub(
             DIVISION_QUOTIENT_SIGN_REGISTER,
             DIVISION_QUOTIENT_SIGN_REGISTER,
-            SECOND_SCRATCH_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
         ));
         self.mark_label(skip_a);
         let skip_b = self.internal_label("mul_skip_b");
+        let b_hi = self.operand_high(rhs, SCRATCH_REGISTER);
         self.words
-            .push(encode_srli(SECOND_SCRATCH_REGISTER, b_hi, 31));
+            .push(encode_srli(SCRATCH_REGISTER, b_hi, 31));
         self.record_named_branch(
             skip_b.clone(),
             BranchKind::EqZero {
-                rs1: SECOND_SCRATCH_REGISTER,
+                rs1: SCRATCH_REGISTER,
             },
         );
+        let a_hi = self.operand_high(lhs, SCRATCH_REGISTER);
         self.words.push(encode_sltu(
-            SECOND_SCRATCH_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
             DIVISION_LHS_SIGN_REGISTER,
             a_lo,
         ));
@@ -2865,7 +2891,7 @@ impl Lowerer {
         self.words.push(encode_sub(
             DIVISION_QUOTIENT_SIGN_REGISTER,
             DIVISION_QUOTIENT_SIGN_REGISTER,
-            SECOND_SCRATCH_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
         ));
         self.mark_label(skip_b);
         // The high must equal the sign extension of the wrapped low 64.
@@ -2874,12 +2900,11 @@ impl Lowerer {
         // safe while falling into the trap from `ok` would not be.
         let check_ones = self.internal_label("mul_check_ones");
         let ok = self.internal_label("mul_no_overflow");
-        self.words
-            .push(encode_srli(SECOND_SCRATCH_REGISTER, hi, 31));
+        self.words.push(encode_srli(SCRATCH_REGISTER, hi, 31));
         self.record_named_branch(
             check_ones.clone(),
             BranchKind::NeZero {
-                rs1: SECOND_SCRATCH_REGISTER,
+                rs1: SCRATCH_REGISTER,
             },
         );
         self.words.push(encode_or(

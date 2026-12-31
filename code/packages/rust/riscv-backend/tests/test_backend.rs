@@ -2956,6 +2956,171 @@ fn checked_mul_traps_on_overflow() {
     }
 }
 
+/// Spill-pressure differential: `a` and `b` are defined first so the
+/// six live extras spill them (three pair slots, oldest victim first),
+/// and the checked op must still agree with the host oracle. A spilled
+/// index-0 pair restores into x26/x27 and an index-1 pair into
+/// x18/x19: `x27` is also a scratch register, so a lowering that
+/// writes scratch over a still-live restored operand miscompiles here
+/// while every low-pressure test passes.
+const SPILL_EXTRAS: [i64; 6] = [
+    0x1234_5678_9ABC_DEF0u64 as i64,
+    -0x1111_2222_3333_4444,
+    0x0000_0001_0000_0002,
+    -0x7FFF_FFFF_FFFF_FFFF,
+    0x7FFF_FFFF_FFFF_FFFF,
+    -0x8000_0000_0000_0000,
+];
+
+fn spill_case(op: &str, a: i64, b: Option<i64>) -> Vec<CIRInstr> {
+    let mut cir = vec![
+        ci("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+        ci(
+            "const_i64",
+            Some("b"),
+            vec![CIROperand::Int(b.unwrap_or(0))],
+            "i64",
+        ),
+    ];
+    for (i, e) in SPILL_EXTRAS.iter().enumerate() {
+        cir.push(ci(
+            "const_i64",
+            Some(Box::leak(format!("e{i}").into_boxed_str())),
+            vec![CIROperand::Int(*e)],
+            "i64",
+        ));
+    }
+    let inputs = match b {
+        Some(_) => vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+        None => vec![CIROperand::Var("a".into())],
+    };
+    cir.push(ci(op, Some("r"), inputs, "i64"));
+    for (i, pair) in [(0, 1), (2, 3), (4, 5)].iter().enumerate() {
+        cir.push(ci(
+            "add_i64",
+            Some(Box::leak(format!("s{i}").into_boxed_str())),
+            vec![
+                CIROperand::Var(format!("e{}", pair.0)),
+                CIROperand::Var(format!("e{}", pair.1)),
+            ],
+            "i64",
+        ));
+    }
+    cir.push(ci(
+        "add_i64",
+        Some("f1"),
+        vec![CIROperand::Var("s0".into()), CIROperand::Var("s1".into())],
+        "i64",
+    ));
+    cir.push(ci(
+        "add_i64",
+        Some("f2"),
+        vec![CIROperand::Var("s2".into()), CIROperand::Var("r".into())],
+        "i64",
+    ));
+    cir.push(ci(
+        "add_i64",
+        Some("f3"),
+        vec![CIROperand::Var("f1".into()), CIROperand::Var("f2".into())],
+        "i64",
+    ));
+    cir.push(ci("ret_i64", None, vec![CIROperand::Var("f3".into())], "i64"));
+    cir
+}
+
+fn spill_expected(op: &str, a: i64, b: i64) -> Option<i64> {
+    let r = match op {
+        "i64_add_ovf" => a.checked_add(b)?,
+        "i64_sub_ovf" => a.checked_sub(b)?,
+        "i64_neg_ovf" => a.checked_neg()?,
+        "i64_mul_ovf" => {
+            let p = (a as i128) * (b as i128);
+            if p < i64::MIN as i128 || p > i64::MAX as i128 {
+                return None;
+            }
+            p as i64
+        }
+        _ => unreachable!("spill harness covers the checked family"),
+    };
+    let s = [
+        SPILL_EXTRAS[0].wrapping_add(SPILL_EXTRAS[1]),
+        SPILL_EXTRAS[2].wrapping_add(SPILL_EXTRAS[3]),
+        SPILL_EXTRAS[4].wrapping_add(SPILL_EXTRAS[5]),
+    ];
+    Some(s[0].wrapping_add(s[1]).wrapping_add(s[2]).wrapping_add(r))
+}
+
+fn check_spill(op: &str, cases: &[(i64, i64)]) {
+    for (a, b) in cases {
+        let expected = spill_expected(op, *a, *b);
+        let binary = compile(&ctx("main", &[], "i32"), &spill_case(op, *a, Some(*b)))
+            .expect("lowering");
+        match run_binary(&binary, &[]) {
+            Ok(run) => {
+                let got = ((run.return_value_high as i64) << 32) | (run.return_value as u32 as i64);
+                assert_eq!(Some(got), expected, "wrong value for {op}({a}, {b}) under spills");
+            }
+            Err(BackendError::Trap { kind }) => {
+                assert_eq!(kind, "Trap.Overflow", "wrong trap for {op}({a}, {b}) under spills");
+                assert_eq!(expected, None, "missed overflow for {op}({a}, {b}) under spills");
+            }
+            Err(other) => panic!("unexpected backend error for {op}({a}, {b}): {other:?}"),
+        }
+    }
+}
+
+fn spill_values() -> Vec<(i64, i64)> {
+    let mut cases = vec![
+        (6, 7),
+        (-5, 3),
+        (0, 5),
+        (-1, -1),
+        (i64::MIN, -1),
+        (i64::MIN, 1),
+        (i64::MAX, 1),
+        (i64::MAX, -1),
+        (i64::MIN, i64::MIN),
+        (i64::MAX, i64::MAX),
+        (0x1_FFFF_FFFF, 0x1_FFFF_FFFF),
+        (-0x1_FFFF_FFFF, 0x1_FFFF_FFFF),
+        (i64::from(i32::MIN), -1),
+        (i64::from(i32::MAX), 2),
+    ];
+    let mut state: u64 = 0x0BAD_F00D_C0DE_CAFE;
+    for _ in 0..40 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
+        cases.push((state as i64, state.wrapping_add(0x9E37_79B9_7F4A_7C15) as i64));
+    }
+    cases
+}
+
+#[test]
+fn checked_ops_agree_under_spills() {
+    let cases = spill_values();
+    check_spill("i64_add_ovf", &cases);
+    check_spill("i64_sub_ovf", &cases);
+    check_spill("i64_mul_ovf", &cases);
+    for a in cases.iter().map(|(a, _)| *a) {
+        let expected = spill_expected("i64_neg_ovf", a, 0);
+        let binary = compile(&ctx("main", &[], "i32"), &spill_case("i64_neg_ovf", a, None))
+            .expect("lowering");
+        match run_binary(&binary, &[]) {
+            Ok(run) => {
+                let got = ((run.return_value_high as i64) << 32) | (run.return_value as u32 as i64);
+                assert_eq!(Some(got), expected, "wrong value for neg({a}) under spills");
+            }
+            Err(BackendError::Trap { kind }) => {
+                assert_eq!(kind, "Trap.Overflow", "wrong trap for neg({a}) under spills");
+                assert_eq!(expected, None, "missed overflow for neg({a}) under spills");
+            }
+            Err(other) => panic!("unexpected backend error for neg({a}): {other:?}"),
+        }
+    }
+}
+
 /// Every `i64_mul_ovf` case must agree with the host `i128` oracle on
 /// both the value and whether it traps: powers-of-two grids catch
 /// boundary limbs, xorshift64* fills the middle deterministically.
