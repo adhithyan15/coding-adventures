@@ -7,8 +7,8 @@ use std::sync::{
 };
 
 use compute_ir::{
-    BufferId, ComputeGraph, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
-    WIRE_FORMAT_VERSION,
+    BufferId, ComputeGraph, ExecutorId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor,
+    Residency, WIRE_FORMAT_VERSION,
 };
 use executor_protocol::{block_on, ErrorCode, ExecutorRequest, ExecutorResponse, Transport};
 use matrix_ir::{DType, Op, Shape, TensorId};
@@ -18,6 +18,8 @@ use matrix_runtime::Runtime;
 #[derive(Default)]
 struct Counters {
     allocations: AtomicUsize,
+    uploads: AtomicUsize,
+    downloads: AtomicUsize,
     fail_allocate: AtomicBool,
     fail_upload: AtomicBool,
     fail_download: AtomicBool,
@@ -26,6 +28,20 @@ struct Counters {
     mul_calls: AtomicUsize,
     calls: AtomicUsize,
     releases: AtomicUsize,
+}
+
+impl Counters {
+    fn driver_calls(&self) -> [usize; 6] {
+        [
+            &self.allocations,
+            &self.uploads,
+            &self.downloads,
+            &self.calls,
+            &self.mul_calls,
+            &self.releases,
+        ]
+        .map(|counter| counter.load(Ordering::Relaxed))
+    }
 }
 
 struct MockBuffer {
@@ -64,6 +80,7 @@ impl AddDevice for MockDevice {
         offset: usize,
         data: &[u8],
     ) -> Result<(), DeviceError> {
+        self.0.uploads.fetch_add(1, Ordering::Relaxed);
         if self.0.fail_upload.load(Ordering::Relaxed) {
             return Err(DeviceError::Call {
                 operation: "injected upload",
@@ -80,6 +97,7 @@ impl AddDevice for MockDevice {
         offset: usize,
         data: &mut [u8],
     ) -> Result<(), DeviceError> {
+        self.0.downloads.fetch_add(1, Ordering::Relaxed);
         data.copy_from_slice(&buffer.bytes.borrow()[offset..offset + data.len()]);
         if self.0.fail_download.load(Ordering::Relaxed) {
             return Err(DeviceError::Call {
@@ -915,4 +933,174 @@ fn mul_requires_exact_equal_shapes_even_when_its_byte_extent_matches() {
     assert_eq!(counters.allocations.load(Ordering::Relaxed), allocations);
     assert_eq!(counters.calls.load(Ordering::Relaxed), 0);
     assert_eq!(counters.mul_calls.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn mixed_packet_can_keep_unused_foreign_and_non_f32_table_entries() {
+    let counters = Arc::new(Counters::default());
+    let mut runtime = Runtime::new(matrix_cpu::profile());
+    let device = with_mul(&counters, &mut runtime);
+    let (input, mut graph) = mixed_fixture(&device, 3);
+    let output = graph.outputs[2].residency.buffer;
+    // Use the same numeric buffer IDs as local bindings to ensure only the
+    // actual binding references enter this packet's placement and budget.
+    let mut foreign = graph.tensors[0].clone();
+    foreign.id = TensorId(4);
+    foreign.residency.executor = ExecutorId(0);
+    foreign.dtype = DType::F64;
+    foreign.shape = Shape::from(&[u32::MAX, 1, 1, 1, 1]);
+    graph.tensors.push(foreign);
+
+    let mut local_i32 = graph.tensors[1].clone();
+    local_i32.dtype = DType::I32;
+    for id in 5..256 {
+        local_i32.id = TensorId(id);
+        graph.tensors.push(local_i32.clone());
+    }
+
+    assert_eq!(
+        device.handle(ExecutorRequest::UploadBuffer {
+            buffer: input,
+            offset: 0,
+            data: bytes(&[-4.0, 1.0, 3.0]),
+        }),
+        ExecutorResponse::BufferUploaded { buffer: input }
+    );
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 61, graph }),
+        ExecutorResponse::DispatchDone { job_id: 61, .. }
+    ));
+    assert_eq!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: output,
+            offset: 0,
+            len: 12
+        }),
+        ExecutorResponse::BufferData {
+            buffer: output,
+            data: bytes(&[-4.0, 6.0, 10.0])
+        }
+    );
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(counters.mul_calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn local_admission_checks_every_referenced_descriptor_before_driver_work() {
+    let counters = Arc::new(Counters::default());
+    let mut runtime = Runtime::new(matrix_cpu::profile());
+    let device = with_mul(&counters, &mut runtime);
+    let (_, graph) = mixed_fixture(&device, 3);
+    let before = counters.driver_calls();
+    let reject = |graph, expected| {
+        let response = device.handle(ExecutorRequest::Dispatch { job_id: 62, graph });
+        let ExecutorResponse::Error {
+            code,
+            job_id: Some(62),
+            ..
+        } = response
+        else {
+            panic!("unexpected response {response:?}");
+        };
+        assert_eq!(code, expected);
+        assert_eq!(counters.driver_calls(), before);
+    };
+
+    let mut input = graph.clone();
+    input.tensors[0].residency.executor = ExecutorId(0);
+    input.inputs[0] = input.tensors[0].clone();
+    reject(input, ErrorCode::NOT_IMPLEMENTED);
+
+    let mut output = graph.clone();
+    output.tensors[3].residency.executor = ExecutorId(0);
+    output.outputs[2] = output.tensors[3].clone();
+    reject(output, ErrorCode::NOT_IMPLEMENTED);
+
+    let mut literal = graph.clone();
+    literal.tensors[1].residency.executor = ExecutorId(0);
+    literal.constants[0].residency = literal.tensors[1].residency;
+    reject(literal, ErrorCode::NOT_IMPLEMENTED);
+
+    let mut result = graph.clone();
+    result.outputs.pop();
+    result.tensors[3].dtype = DType::F64;
+    reject(result, ErrorCode::NOT_IMPLEMENTED);
+
+    for replace_left in [true, false] {
+        let mut operand = graph.clone();
+        operand.tensors.push(PlacedTensor {
+            id: TensorId(4),
+            residency: Residency {
+                executor: ExecutorId(0),
+                buffer: BufferId(100),
+            },
+            ..operand.tensors[1].clone()
+        });
+        let Some(PlacedOp::Compute {
+            op: Op::Mul { lhs, rhs, .. },
+            ..
+        }) = operand.ops.last_mut()
+        else {
+            panic!("fixture must end with Mul");
+        };
+        if replace_left {
+            *lhs = TensorId(4);
+        } else {
+            *rhs = TensorId(4);
+        }
+        reject(operand, ErrorCode::NOT_IMPLEMENTED);
+    }
+
+    for shape in [
+        Shape::from(&[3, 1, 1, 1, 1]),
+        Shape::from(&[65_536, 0]),
+        Shape::from(&[4096, 2048]),
+    ] {
+        let mut oversized = graph.clone();
+        oversized.tensors[1].shape = shape;
+        reject(oversized, ErrorCode::OUT_OF_MEMORY);
+    }
+}
+
+#[test]
+fn unused_packet_entries_do_not_relax_structural_bounds_or_binding_checks() {
+    let counters = Arc::new(Counters::default());
+    let mut runtime = Runtime::new(matrix_cpu::profile());
+    let device = with_mul(&counters, &mut runtime);
+    let (_, graph) = mixed_fixture(&device, 3);
+    let before = counters.driver_calls();
+    let reject = |graph, expected| {
+        let response = device.handle(ExecutorRequest::Dispatch { job_id: 63, graph });
+        let ExecutorResponse::Error {
+            code,
+            job_id: Some(63),
+            ..
+        } = response
+        else {
+            panic!("unexpected response {response:?}");
+        };
+        assert_eq!(code, expected);
+        assert_eq!(counters.driver_calls(), before);
+    };
+
+    let mut extra = graph.tensors[0].clone();
+    extra.residency.executor = ExecutorId(0);
+    let mut beyond_limit = graph.clone();
+    for id in 4..257 {
+        extra.id = TensorId(id);
+        beyond_limit.tensors.push(extra.clone());
+    }
+    reject(beyond_limit, ErrorCode::OUT_OF_MEMORY);
+
+    let mut invalid_slot = graph.clone();
+    invalid_slot.tensors.push(extra);
+    reject(invalid_slot, ErrorCode::RUNTIME_ERROR);
+
+    let mut mismatched = graph.clone();
+    mismatched.outputs[0].shape = Shape::from(&[3]);
+    reject(mismatched, ErrorCode::RUNTIME_ERROR);
+
+    let mut bad_constant = graph;
+    bad_constant.constants[0].bytes.pop();
+    reject(bad_constant, ErrorCode::RUNTIME_ERROR);
 }
