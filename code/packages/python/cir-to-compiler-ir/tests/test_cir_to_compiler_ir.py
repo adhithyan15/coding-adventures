@@ -158,6 +158,61 @@ class TestIntArithmetic:
     def test_div_i32(self):
         self._two_var_program("div", IrOp.DIV)
 
+    def test_mod_i32_expands_to_floored_div_mul_sub(self):
+        # P0 #24470: mod has no backend op, so it synthesises
+        # t = DIV(x, y), p = MUL(t, y), z = SUB(x, p). Pin the exact
+        # wiring: x=0, y=1, z=2, scratch t=3, p=4.
+        instrs = [
+            CIRInstr("const_i32", "x", [10], "i32"),
+            CIRInstr("const_i32", "y", [3],  "i32"),
+            CIRInstr("mod_i32", "z", ["x", "y"], "i32"),
+            CIRInstr("ret_void", None, [], "void"),
+        ]
+        prog = lower_cir_to_ir_program(instrs)
+        assert _instrs(prog) == _ops(
+            IrOp.LOAD_IMM, IrOp.LOAD_IMM, IrOp.DIV, IrOp.MUL, IrOp.SUB, IrOp.HALT
+        )
+        div, mul, sub = prog.instructions[3], prog.instructions[4], prog.instructions[5]
+        assert (div.operands[0], div.operands[1], div.operands[2]) == (
+            IrRegister(3), IrRegister(0), IrRegister(1),
+        )
+        assert (mul.operands[0], mul.operands[1], mul.operands[2]) == (
+            IrRegister(4), IrRegister(3), IrRegister(1),
+        )
+        assert (sub.operands[0], sub.operands[1], sub.operands[2]) == (
+            IrRegister(2), IrRegister(0), IrRegister(4),
+        )
+
+    def test_mod_u32_still_declines_to_the_interpreter(self):
+        # The synthesis is signed-only: u32 with the high bit set (and
+        # u64/i64) would silently miscompile through signed DIV, so
+        # they keep the safe deopt via the unknown-op safety net.
+        instrs = [
+            CIRInstr("const_u32", "x", [0xFFFFFFFF], "u32"),
+            CIRInstr("const_u32", "y", [3], "u32"),
+            CIRInstr("mod_u32", "z", ["x", "y"], "u32"),
+            CIRInstr("ret_void", None, [], "void"),
+        ]
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "unknown CIR op"
+        )
+
+    def test_mod_u8_with_immediate_operand_loads_scratch(self):
+        # Immediates are materialised before the expansion runs.
+        instrs = [
+            CIRInstr("const_u8", "x", [10], "u8"),
+            CIRInstr("mod_u8", "z", ["x", 3], "u8"),
+            CIRInstr("ret_void", None, [], "void"),
+        ]
+        prog = lower_cir_to_ir_program(instrs)
+        assert _instrs(prog) == _ops(
+            IrOp.LOAD_IMM, IrOp.LOAD_IMM, IrOp.DIV, IrOp.MUL, IrOp.SUB, IrOp.HALT
+        )
+        div = prog.instructions[3]
+        assert div.operands[0] == IrRegister(3)  # t
+        assert div.operands[1] == IrRegister(0)  # x
+        assert div.operands[2] == IrRegister(2)  # scratch holding 3
+
     def test_and_u32(self):
         self._two_var_program("and", IrOp.AND, "u32")
 

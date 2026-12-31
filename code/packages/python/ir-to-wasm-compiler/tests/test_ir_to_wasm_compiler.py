@@ -91,6 +91,59 @@ def test_div_lowerse_as_floored_division() -> None:
     assert run_div(0, 5) == 0
 
 
+def test_mod_expansion_matches_python_modulo() -> None:
+    # P0 #24470: pins the semantics of the mod synthesis in
+    # cir-to-compiler-ir (t = floored DIV, p = MUL, r = SUB — see
+    # test_mod_i32_expands_to_floored_div_mul_sub, which pins the
+    # wiring). If either side changes, both must.
+    from wasm_execution import TrapError
+
+    def run_mod(a: int, b: int) -> int:
+        gen = IDGenerator()
+        program = IrProgram(entry_label="_fn_mod")
+        program.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("_fn_mod")], id=-1))
+        program.add_instruction(
+            IrInstruction(
+                IrOp.DIV, [IrRegister(4), IrRegister(2), IrRegister(3)], id=gen.next()
+            )
+        )
+        program.add_instruction(
+            IrInstruction(
+                IrOp.MUL, [IrRegister(5), IrRegister(4), IrRegister(3)], id=gen.next()
+            )
+        )
+        program.add_instruction(
+            IrInstruction(
+                IrOp.SUB, [IrRegister(1), IrRegister(2), IrRegister(5)], id=gen.next()
+            )
+        )
+        program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
+        module = IrToWasmCompiler().compile(
+            program,
+            function_signatures=[
+                FunctionSignature(
+                    label="_fn_mod",
+                    param_count=2,
+                    export_name="mod",
+                    param_types=(ValueType.I32, ValueType.I32),
+                    result_types=(ValueType.I32,),
+                )
+            ],
+        )
+        (result,) = _runtime_result(module, "mod", [a, b])
+        return result
+
+    assert run_mod(-7, 3) == 2
+    assert run_mod(7, -3) == -2
+    assert run_mod(-7, -3) == -1
+    assert run_mod(7, 3) == 1
+    assert run_mod(0, 5) == 0
+    # A zero divisor traps as TrapError (fail-closed, no silent value);
+    # the JIT boundary does not convert this to ZeroDivisionError.
+    with raises(TrapError):
+        run_mod(7, 0)
+
+
 def test_compile_if_pattern_to_wasm() -> None:
     gen = IDGenerator()
     program = IrProgram(entry_label="_fn_choose")

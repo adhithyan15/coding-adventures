@@ -111,6 +111,12 @@ _INT_TYPES: frozenset[str] = frozenset(
     {"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool"}
 )
 
+# Suffixes the mod synthesis may claim. Signed DIV is exact for these:
+# signed values fit, and u8/u16/bool are non-negative by range. u32
+# with the high bit set, u64 and i64 do not fit the signed i32 DIV the
+# expansion builds on, so they keep the safe deopt (see #24470).
+_MOD_SAFE_TYPES: frozenset[str] = frozenset({"u8", "u16", "i8", "i16", "i32", "bool"})
+
 _FLOAT_TYPES: frozenset[str] = frozenset({"f32", "f64"})
 
 # ---------------------------------------------------------------------------
@@ -436,6 +442,37 @@ class _CIRLowerer:
         #   "add_i32"  → ("add", "i32")
         #   "or_u8"    → ("or",  "u8")
         parts = op.split("_", 1)
+        if len(parts) == 2 and parts[0] == "mod" and parts[1] in _MOD_SAFE_TYPES:
+            # P0 #24470: synthesised floored remainder. The backend has
+            # no MOD, and must not gain a truncating one: the contract
+            # is Python %. Lower mod(a, b) as t = DIV(a, b) (floored
+            # since #24471), p = MUL(t, b), r = SUB(a, p). Exact for
+            # every input of the gated types: the MUL/SUB wrapping
+            # cancels because |r| < |b| keeps the true remainder in
+            # range. Unsigned 32/64-bit and signed 64-bit suffixes keep
+            # the old deopt (CIRLoweringError below): routing them
+            # through signed DIV would silently miscompile high bits.
+            # A zero divisor and INT32_MIN / -1 trap in DIV; the trap
+            # propagates as TrapError (no interpreter fallback), the
+            # same fail-closed behavior as a bare DIV.
+            assert dest is not None
+            dest_reg = self._var(dest)
+            src0 = self._operand(instr.srcs[0])
+            src1 = self._operand(instr.srcs[1])
+            if isinstance(src0, IrImmediate):
+                s0 = self._fresh()
+                self._emit(IrOp.LOAD_IMM, s0, src0)
+                src0 = s0
+            if isinstance(src1, IrImmediate):
+                s1 = self._fresh()
+                self._emit(IrOp.LOAD_IMM, s1, src1)
+                src1 = s1
+            t = self._fresh()
+            p = self._fresh()
+            self._emit(IrOp.DIV, t, src0, src1)
+            self._emit(IrOp.MUL, p, t, src1)
+            self._emit(IrOp.SUB, dest_reg, src0, p)
+            return
         if len(parts) == 2 and parts[0] in _BINARY_INT_MAP and parts[1] in _INT_TYPES:
             assert dest is not None
             family = parts[0]
