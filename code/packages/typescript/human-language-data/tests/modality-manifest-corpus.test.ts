@@ -11,31 +11,34 @@ import {
   type ModalityManifest,
 } from "../src/modality-manifest.js";
 
-// Derive the read-only corpus fixture once at import, like the book corpus
-// tests. Retain compact facts and manifest rows, releasing each track's
-// parsed lessons before loading the next. The separate --check case still
-// runs the CLI with its existing end-to-end budget.
-const realLessonFacts: Array<{ lessonId: string; language: string; type: string }> = [];
-const trackManifests: ModalityManifest[] = [];
-await forEachTrackLessonsAsync(defaultCurriculumRoot(), (_language, lessons) => {
-  if (lessons.length === 0) return;
-  trackManifests.push(buildModalityManifest(lessons));
-  for (const lesson of lessons) {
-    realLessonFacts.push({
-      lessonId: lesson.realization.lessonId,
-      language: lesson.language,
-      type: lesson.realization.type,
-    });
-  }
-});
-const realManifest = mergeModalityManifests(trackManifests);
-
-// Read the committed owners independently once for the two read-back assertions.
-let committedManifestOnce: Promise<ModalityManifest> | undefined;
-function committedManifest(): Promise<ModalityManifest> {
-  committedManifestOnce ??= loadModalityManifestAsync();
-  return committedManifestOnce;
+// Derive and read the two immutable corpus manifests once. These use
+// independent paths: lesson ASTs for the first and committed owners for
+// the second. The end-to-end CLI check still does all its own reading.
+async function buildCorpusFixture() {
+  const realLessonFacts: Array<{ lessonId: string; language: string; type: string }> = [];
+  const trackManifests: ModalityManifest[] = [];
+  await forEachTrackLessonsAsync(defaultCurriculumRoot(), (_language, lessons) => {
+    if (lessons.length === 0) return;
+    trackManifests.push(buildModalityManifest(lessons));
+    for (const lesson of lessons) {
+      realLessonFacts.push({
+        lessonId: lesson.realization.lessonId,
+        language: lesson.language,
+        type: lesson.realization.type,
+      });
+    }
+  });
+  return { realLessonFacts, realManifest: mergeModalityManifests(trackManifests) };
 }
+
+const [derived, committed] = await Promise.allSettled([
+  buildCorpusFixture(),
+  loadModalityManifestAsync(),
+]);
+if (derived.status === "rejected") throw derived.reason;
+if (committed.status === "rejected") throw committed.reason;
+const { realLessonFacts, realManifest } = derived.value;
+const committedManifest = committed.value;
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -96,16 +99,15 @@ describe("the script strand is declared, not inferred", () => {
     }
   });
 
-  it("carries the marker into the committed manifest, not just a freshly built one", async () => {
+  it("carries the marker into the committed manifest, not just a freshly built one", () => {
     const fresh = built().lessons.filter((entry) => entry.delivery === "script").map((e) => e.id);
-    const committedValue = await committedManifest();
-    const committed = committedValue
+    const committedRows = committedManifest
       .lessons.filter((entry) => entry.delivery === "script")
       .map((entry) => entry.id);
     expect(fresh.length).toBeGreaterThan(0);
-    expect(committed.sort()).toEqual([...fresh].sort());
+    expect(committedRows.sort()).toEqual([...fresh].sort());
     // Absent, not empty, on everything else — the manifest's house rule for optionals.
-    expect(committedValue.lessons.filter((entry) => "delivery" in entry).length).toBe(
+    expect(committedManifest.lessons.filter((entry) => "delivery" in entry).length).toBe(
       fresh.length,
     );
   });
@@ -165,7 +167,7 @@ describe("corpus regression", () => {
     // The read-back half: what a consumer loads from those files equals what the
     // lessons derive. `--check` only reads, so the shared read is the same bytes a
     // fresh read after it would see.
-    expect(await committedManifest()).toEqual(realManifest);
+    expect(committedManifest).toEqual(realManifest);
   });
 
   it("carries no unexplained overrides", () => {
