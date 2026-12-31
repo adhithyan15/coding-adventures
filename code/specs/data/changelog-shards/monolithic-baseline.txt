@@ -4285,7 +4285,6 @@ code/packages/rust/music-machine-ffi
 code/packages/rust/musical-instruments
 code/packages/rust/native-debug-info
 code/packages/rust/network-stack
-code/packages/rust/neural-framework
 code/packages/rust/neural-learning-capi
 code/packages/rust/nib-clr-compiler
 code/packages/rust/nib-compiler
