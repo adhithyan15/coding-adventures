@@ -7,6 +7,11 @@
 /.github/release-signers.sig @adhithyan15
 /.github/workflows/publish.yml @adhithyan15
 /code/scripts/release_gate.py @adhithyan15
+# VER31a and VER31f: the approved npm source and publisher identities,
+# and the verifier for the protected judge.
+/code/assumptions/first-party-names.json @adhithyan15
+/code/scripts/check_first_party_names.py @adhithyan15
+/code/scripts/ver31f_names.py @adhithyan15
 # Local composite actions run inside release and publish jobs.
 /.github/actions/ @adhithyan15
 # CI-S16 R7: the one file allowed to define test-realm globals, and its gate.
