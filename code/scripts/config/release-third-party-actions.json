@@ -23,14 +23,6 @@
         "deploy-ml-learning.yml",
         "publish.yml"
       ]
-    },
-    {
-      "action": "subosito/flutter-action",
-      "justification": "Installs the pinned Flutter SDK for release payloads. Follow-up: a checksum-verified SDK download script.",
-      "workflows": [
-        "release-engram.yml",
-        "release-task-app.yml"
-      ]
     }
   ]
 }
