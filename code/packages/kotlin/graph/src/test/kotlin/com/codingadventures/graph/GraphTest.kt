@@ -12,12 +12,17 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     val suite = Suite()
     val t = GraphTest()
+    val bipartite = BipartiteTest()
 
     add(suite, "graph/undirectedEdgesAreSymmetric", t::undirectedEdgesAreSymmetric)
     add(suite, "graph/traversalsUseSharedHelpers", t::traversalsUseSharedHelpers)
     add(suite, "graph/connectedComponentsSplitDisconnectedSubgraphs", t::connectedComponentsSplitDisconnectedSubgraphs)
     add(suite, "graph/removingMissingNodeThrows", t::removingMissingNodeThrows)
     add(suite, "graph/propertyBagsTrackGraphNodeAndEdgeMetadata", t::propertyBagsTrackGraphNodeAndEdgeMetadata)
+    add(suite, "graph/bipartiteBasicCasesAndReadOnly", bipartite::basicCasesAndReadOnly)
+    add(suite, "graph/bipartiteFiniteColorAssignments", bipartite::finiteColorAssignments)
+    add(suite, "graph/bipartiteSeededMutationReplayAndWrongResult", bipartite::seededMutationReplayAndWrongResult)
+    add(suite, "graph/bipartiteDeepPath", bipartite::deepPath)
 
     exitProcess(L0Runner.runMain(suite, args))
 }
