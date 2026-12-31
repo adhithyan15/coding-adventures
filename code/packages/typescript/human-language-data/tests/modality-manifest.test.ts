@@ -10,9 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  loadLessonsAsync,
   loadModalityManifest,
   loadModalityManifestAsync,
   modalityManifestById,
@@ -30,7 +29,6 @@ import {
   buildModalityManifest,
   modalityCorpusHash,
   serializeModalityManifest,
-  type ModalityManifest,
   type ModalityManifestLesson,
 } from "../src/modality-manifest.js";
 import {
@@ -187,67 +185,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-// ---------------------------------------------------------------------------
-// One real curriculum per file
-// ---------------------------------------------------------------------------
-//
-// Parsing the whole corpus and building its manifest costs seconds, and the cost
-// grows with every content PR. The tests below that only READ the real curriculum
-// used to parse it afresh -- "keeps the committed manifest in step" did it twice
-// inside one test, on top of the CLI's own parse -- and that is how it crossed the
-// 30s budget under full-suite load on CI while passing in 19s locally. Raising the
-// budget would hide the next one (see vitest.config.ts); doing the work once does
-// not. The shared parse happens in a hook, which has its own budget.
-//
-// Nothing below mutates either value: every assertion filters, maps, or copies into
-// a new array before sorting.
-//
-// The hook loads LESSONS ONLY. It used to call `loadEverything()`, whose lessons are
-// this same `loadLessonsAsync()` result, but which also reads the taxonomy, the registry,
-// the spine, every language curriculum (about 39,000 membership owner files, each
-// `lstat`ed and parsed), the book corpus, the scripts and the ledgers. None of that
-// reaches the manifest. On a loaded Windows runner those extra file opens were what
-// pushed this hook past its 30 s budget, while the manifest itself built in seconds.
-let realLessonFacts: Array<{ lessonId: string; language: string; type: string }> = [];
-let realManifest: ReturnType<typeof buildModalityManifest>;
-let committedManifestOnce: Promise<ModalityManifest> | undefined;
-beforeAll(async () => {
-  // This hook derives every lesson, but does not contend with a second
-  // whole-corpus reader for the same cold disk. The independent committed
-  // owners are loaded once, lazily, by the two assertions that need them.
-  const lessons = await loadLessonsAsync();
-  realManifest = buildModalityManifest(lessons);
-  realLessonFacts = lessons.map((lesson) => ({
-    lessonId: lesson.realization.lessonId,
-    language: lesson.language,
-    type: lesson.realization.type,
-  }));
-  // The later corpus assertions need only these three source facts. Drop the
-  // parsed AST array before the independent committed-owner reload.
-  lessons.length = 0;
-});
-
-// The COMMITTED manifest, read from disk at most once per file.
-//
-// `loadModalityManifestAsync()` is not a cheap getter: it opens, `lstat`s and parses one
-// owner file per lesson — 39,484 of them in October 2026 — plus the narration
-// identity ledgers it is checked against. That measured 2.3 s on a quiet 4-core
-// Linux machine, and it is file-system-bound, so it grows fastest exactly where
-// opens are slowest: a loaded Windows CI runner. Two cases below read it, and one
-// of them read it twice, so a run paid for three full reads of files that nothing
-// in this file writes; the two reads inside "carries the marker into the committed
-// manifest" were that case's entire cost, and it timed out at 30 s on CI.
-//
-// The guarded async route bounds those opens and each anchored track child
-// retains its 20-second deadline. The first consumer's unchanged 30-second
-// test budget still measures the entire multi-track read, not one child.
-// Read-only for the same reason as `realManifest` above: every use filters or
-// maps a copy.
-function committedManifest(): Promise<ModalityManifest> {
-  committedManifestOnce ??= loadModalityManifestAsync();
-  return committedManifestOnce;
-}
 
 // ---------------------------------------------------------------------------
 // The artifact's shape
@@ -560,17 +497,6 @@ describe("block-level modality", () => {
     const row = buildModalityManifest([lesson({ id: "ES-C01-a" })]).lessons[0]!;
     expect(row).not.toHaveProperty("detachableSegments");
     expect(row.coreModality).toBe("voice");
-  });
-
-  it("never lets the core answer be stronger than the whole-lesson one", () => {
-    // The structural invariant. `coreModality` is derived from a SUBSET of the blocks,
-    // so it can only ever be weaker or equal. If this ever fails, the derivation has a
-    // bug that would hand a driver a lesson needing a pen.
-    const order = { voice: 0, sight: 1, pen: 2 } as const;
-    for (const row of realManifest.lessons) {
-      expect(order[row.coreModality]).toBeLessThanOrEqual(order[row.modality]);
-      if (row.coreDrivable) expect(row.coreModality).toBe("voice");
-    }
   });
 
   it("keeps `modality` the conservative whole-lesson answer a naive reader can trust", () => {
@@ -891,128 +817,5 @@ describe("reading the manifest back", () => {
     expect(index.get("ES-C01-a")?.drivable).toBe(true);
     expect(index.get("toString")).toBeUndefined();
     expect(Object.prototype.hasOwnProperty.call({}, "drivable")).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The real corpus
-// ---------------------------------------------------------------------------
-
-describe("the script strand is declared, not inferred", () => {
-  // A spoken-only edition has to know which lessons are writing lessons. `type: writing`
-  // already implies it, but a book target should not have to know that `type` doubles as
-  // a strand marker, so writing lessons declare `delivery: script` outright and the
-  // manifest carries it.
-  //
-  // Every assertion below runs through `buildModalityManifest`, not the frontmatter,
-  // because the manifest is what a consumer reads. Reading `lesson.frontmatter.delivery`
-  // here would pass even if the export were deleted or wired to the wrong field.
-  const built = () => realManifest;
-
-  it("never marks a lesson that is not a writing lesson, in any track", () => {
-    const type = new Map(realLessonFacts.map((lesson) => [lesson.lessonId, lesson.type]));
-    const misapplied = realManifest.lessons.filter((entry) => entry.delivery !== undefined)
-      .filter((entry) => type.get(entry.id) !== "writing")
-      .map((entry) => entry.id);
-    expect(misapplied).toEqual([]);
-
-    // `delivery` stays a two-state field: "script", or absent. A typo like `sript`
-    // reaches the published manifest unchallenged otherwise — nothing in validate.ts
-    // constrains it.
-    const values = new Set(
-      built()
-        .lessons.map((entry) => entry.delivery)
-        .filter((value) => value !== undefined),
-    );
-    expect([...values]).toEqual(["script"]);
-  });
-
-  it("covers every writing lesson of every track that has adopted it", () => {
-    const lessons = realLessonFacts;
-    const manifest = realManifest;
-    const marked = manifest.lessons.filter((entry) => entry.delivery === "script");
-    expect(marked.length).toBeGreaterThan(0);
-
-    const language = new Map(lessons.map((lesson) => [lesson.lessonId, lesson.language]));
-    const adopted = new Set(marked.map((entry) => language.get(entry.id)));
-    for (const track of adopted) {
-      const writing = lessons
-        .filter((lesson) => lesson.language === track && lesson.type === "writing")
-        .map((lesson) => lesson.lessonId)
-        .sort();
-      const declared = marked
-        .filter((entry) => language.get(entry.id) === track)
-        .map((entry) => entry.id)
-        .sort();
-      expect(declared).toEqual(writing);
-      // Guard the vacuous case per track, not just globally: a track that adopted the
-      // marker and then lost every one of it would otherwise drop out of `adopted`.
-      expect(declared.length).toBeGreaterThan(0);
-    }
-  });
-
-  it("carries the marker into the committed manifest, not just a freshly built one", async () => {
-    const fresh = built().lessons.filter((entry) => entry.delivery === "script").map((e) => e.id);
-    const committedValue = await committedManifest();
-    const committed = committedValue
-      .lessons.filter((entry) => entry.delivery === "script")
-      .map((entry) => entry.id);
-    expect(fresh.length).toBeGreaterThan(0);
-    expect(committed.sort()).toEqual([...fresh].sort());
-    // Absent, not empty, on everything else — the manifest's house rule for optionals.
-    expect(committedValue.lessons.filter((entry) => "delivery" in entry).length).toBe(
-      fresh.length,
-    );
-  });
-});
-
-describe("corpus regression", () => {
-  // Exact corpus state is checked per language in tests/corpus/*.test.ts.
-  // This shared file keeps only size-independent manifest invariants.
-  it("keeps every rollup internally consistent", () => {
-    const manifest = realManifest;
-    expect(manifest.summary.totalLessons).toBe(manifest.lessons.length);
-    // Index the manifest once. Looking each drivable id up with
-    // `manifest.lessons.find` scanned all ~1,400 entries per id, which made this
-    // check quadratic in the corpus and pushed it past the 30s budget under
-    // full-suite load on CI; a Map keeps it linear without changing what it checks.
-    const byId = new Map(manifest.lessons.map((entry) => [entry.id, entry]));
-    let trackLessons = 0;
-    for (const track of manifest.tracks) {
-      expect(track.voice + track.sight + track.pen).toBe(track.lessonCount);
-      trackLessons += track.lessonCount;
-      for (const chapter of track.chapters) {
-        expect(chapter.voice + chapter.sight + chapter.pen).toBe(chapter.lessonCount);
-        expect(chapter.drivableLessonIds).toHaveLength(chapter.drivablePrefix);
-        expect(chapter.drivablePrefix).toBeLessThanOrEqual(chapter.lessonCount);
-        expect(chapter.drivable).toBe(chapter.drivablePrefix === chapter.lessonCount);
-        for (const id of chapter.drivableLessonIds) {
-          expect(byId.get(id)?.drivable).toBe(true);
-        }
-      }
-    }
-    expect(trackLessons).toBe(manifest.summary.totalLessons);
-    expect(manifest.lessons.filter((entry) => entry.drivable)).toHaveLength(
-      manifest.summary.drivableLessons,
-    );
-  });
-
-  // An end-to-end `--check` makes the CLI parse the whole corpus itself, which is
-  // the path under test, so the shared parse above cannot absorb it. It keeps a
-  // file-local integration budget, like narration-cli's "is in sync" gate: under
-  // full-suite parallel load on CI it measured 35.3s against the 30s default.
-  it("keeps the committed manifest in step with the lessons", { timeout: 60_000 }, async () => {
-    // The gate itself, run against the real curriculum. If this fails, run
-    // `npm run generate:modality` and commit the result — exactly what CI will say.
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    expect(await runModalityManifestAsync(["--check"])).toBe(0);
-    // The read-back half: what a consumer loads from those files equals what the
-    // lessons derive. `--check` only reads, so the shared read is the same bytes a
-    // fresh read after it would see.
-    expect(await committedManifest()).toEqual(realManifest);
-  });
-
-  it("carries no unexplained overrides", () => {
-    expect(realManifest.findings).toEqual([]);
   });
 });

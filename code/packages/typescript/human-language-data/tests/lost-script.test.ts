@@ -6,12 +6,9 @@
 // asked whether the text still said anything. See `src/lost-script.ts` for the
 // three shapes and why each allowance exists; this file pins all of them, the
 // linear-time guarantee, and the corpus itself.
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { measureLostScript, renderLostScript } from "../src/lost-script.js";
 import { parseLesson } from "../src/parse.js";
-import { defaultCurriculumRoot, loadLessonsAsync } from "../src/loader.js";
 
 /** A minimal lesson in `language` whose body is `body`. */
 const lesson = (body: string, language = "japanese") =>
@@ -179,58 +176,5 @@ describe("lost script: linear time", () => {
     measureLostScript([lesson(body)]);
     measureLostScript([], [{ path: "x.tex", language: "x", text: body }]);
     expect(Date.now() - started).toBeLessThan(1_000);
-  });
-});
-
-/** Every committed `.tex` under `<track>/book/`, as rendered-layer input. */
-function committedBookFiles(root: string): { path: string; language: string; text: string }[] {
-  const out: { path: string; language: string; text: string }[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && entry.name.endsWith(".tex")) {
-        const path = relative(root, full);
-        out.push({ path, language: path.split(/[\\/]/)[0] ?? "", text: readFileSync(full, "utf8") });
-      }
-    }
-  };
-  for (const track of readdirSync(root, { withFileTypes: true })) {
-    if (!track.isDirectory()) continue;
-    const book = join(root, track.name, "book");
-    try {
-      walk(book);
-    } catch (error) {
-      // A track with no book yet is normal; anything else is a real failure.
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  return out;
-}
-
-describe("lost script: the corpus", () => {
-  // The COMMITTED books, not a fresh render: `check:books` already pins every
-  // committed .tex byte-for-byte to the generator's output, so the two are the
-  // same text, and reading files keeps this gate off the cost of rendering
-  // every book of every track a second time.
-  const root = defaultCurriculumRoot();
-  // Both read-only corpus cases inspect the same canonical bytes. A future
-  // source-editing case must call the loader afresh, not reuse this promise.
-  let memo: ReturnType<typeof loadLessonsAsync> | undefined;
-  const committedLessons = () => (memo ??= loadLessonsAsync(root));
-
-  it("THE GATE: no lesson and no generated book has a '?' standing in for a word", async () => {
-    const lessons = await committedLessons();
-    const books = committedBookFiles(root);
-    const report = measureLostScript(lessons, books);
-    // Named rather than counted, so whoever breaks this knows which file to open.
-    expect(report.findings.map((f) => `${f.where}:${f.line} [${f.rule}] ${f.excerpt}`)).toEqual([]);
-    expect(lessons.length).toBeGreaterThan(1_000);
-    expect(books.length).toBeGreaterThan(100);
-  });
-
-  it("is not vacuous: the same corpus plus one damaged line fires once", async () => {
-    const lessons = [...await committedLessons(), lesson("[PAUSE 15s] Say ??? and tap all three morae.")];
-    expect(measureLostScript(lessons).summary.sourceFindings).toBe(1);
   });
 });

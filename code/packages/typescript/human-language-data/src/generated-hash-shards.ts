@@ -750,6 +750,8 @@ function readShardedNarration(
   };
 }
 
+export const MAX_GENERATED_HASH_BATCH_LANGUAGES = 32;
+
 /**
  * Read every generated hash owner under pinned parents in one bounded batch.
  * The same validators as the individual readers still parse every owner; the
@@ -765,7 +767,7 @@ export function readGeneratedHashManifestsBatch(
   book: Map<string, LoadedGeneratedHashManifest<GeneratedBookHashManifest>>;
   narration: Map<string, LoadedGeneratedHashManifest<GeneratedNarrationHashManifest>>;
 } {
-  if (languages.length === 0 || languages.length > 32 ||
+  if (languages.length === 0 || languages.length > MAX_GENERATED_HASH_BATCH_LANGUAGES ||
       languages.some((language) => !LANGUAGE.test(language)) ||
       new Set(languages).size !== languages.length) {
     throw new Error("generated hash batch requires distinct safe languages");

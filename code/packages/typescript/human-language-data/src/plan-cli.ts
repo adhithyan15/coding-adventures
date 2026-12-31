@@ -27,7 +27,7 @@ import {
   listTaskShapeInventories,
   defaultCurriculumRoot,
 } from "./loader.js";
-import { buildLevelGateSections } from "./report.js";
+import { buildCompletionPlanningSections } from "./report.js";
 import {
   buildCompletionPlan,
   renderCompletionPlan,
@@ -123,16 +123,10 @@ function finishCompletionPlan(
   curricula: ReturnType<typeof loadLanguageCurricula>,
 ): number {
   const spine = loadCurriculumSpine(options.root);
-  // Only the sections the plan reads. This used to build the WHOLE gap report and
-  // then use three of its fields; the duration estimates, modality derivation, book
-  // coverage and chapter gates it also built were never looked at, and they were
-  // about a third of every run. `buildLevelGateSections` is the same function the
-  // full report builds these sections with, so the values here are the values the
-  // report would have carried, byte for byte. (That is also why this no longer reads
-  // the chapter ledgers or the narration table-width policy: only the discarded
-  // sections did.)
+  // Share the report's level gate and retrieval-window measurement. The plan
+  // has no use for order defects or vocabulary forward references.
   const assessmentPolicy = loadAssessmentPolicy(options.root);
-  const report = buildLevelGateSections({
+  const report = buildCompletionPlanningSections({
     registry,
     lessons,
     chapterPolicy: loadChapterPolicy(options.root),

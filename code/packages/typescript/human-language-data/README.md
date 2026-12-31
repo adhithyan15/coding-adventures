@@ -126,12 +126,14 @@ The complete check validates every plan. It batches generated book and
 narration hash owners and the large book-generation owner tree beneath pinned
 directories, then applies the same TypeScript JSON, record-identity, and
 cross-ledger validators as the individual readers. The book-generation batch
-keeps at most sixteen owner files open per section; a standalone plan check
-retains its synchronous reader. Already-checked
-curriculum and chapter owners supply their independent identities to later
-cross-ledger comparisons; a standalone plan check reads its independent
-sources directly. On Windows the batch needs `python` on PATH; on Unix it
-needs `python3`. Missing readers fail closed.
+keeps at most sixteen owner files open per section. A targeted book-generation
+check on the repository corpus reads the book owners and authored chapter
+ledgers directly and can batch the generated hashes. It uses the synchronous
+hash readers if the Python executable is absent. Checks with an explicit
+standalone corpus use the synchronous readers. The full check reuses validated
+curriculum and chapter identities for later cross-ledger comparisons and
+requires Python for the batch readers. Use `python` on Windows and `python3`
+on Unix. A running batch that refuses the owner tree fails the check.
 
 CI rebuilds every shard set in memory and rejects a resurrected aggregate. For
 the 47 generic core-spine, chapter, and curriculum plans, it also compares the

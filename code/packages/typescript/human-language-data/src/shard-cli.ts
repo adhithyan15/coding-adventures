@@ -117,6 +117,7 @@ import {
   GENERATED_BOOK_HASH_DIR,
   GENERATED_NARRATION_HASH_DIR,
   readGeneratedBookHashManifest,
+  MAX_GENERATED_HASH_BATCH_LANGUAGES,
   readGeneratedHashManifestsBatch,
   readGeneratedNarrationHashManifest,
 } from "./generated-hash-shards.js";
@@ -1620,16 +1621,31 @@ function assertBookGenerationCrossLedgerIdentities(
       }
     }
   }
+  const languages = [...registered].sort();
+  let hashes = generatedHashes;
+  // The checkout's single book plan needs the same hash owners as the full
+  // check. Use its pinned reader without changing explicit standalone roots.
+  if (hashes === undefined && root === defaultCurriculumRoot() && languages.length > 0 &&
+      languages.length <= MAX_GENERATED_HASH_BATCH_LANGUAGES) {
+    try {
+      hashes = readGeneratedHashManifestsBatch(root, languages);
+    } catch (error) {
+      // Preserve the Node-only targeted check if Python is absent. A started
+      // reader that refuses the owner tree or transport is a failed check.
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (!(cause instanceof Error) || (cause as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
   const generatedBook = new Set<string>();
   const generatedNarration = new Set<string>();
   const generatedReferenceAppendices = new Set<string>();
-  for (const language of [...registered].sort()) {
-    const bookHashes = generatedHashes?.book.get(language) ??
+  for (const language of languages) {
+    const bookHashes = hashes?.book.get(language) ??
       readGeneratedBookHashManifest(join(root, GENERATED_BOOK_HASH_DIR, `${language}.json`));
     for (const chapter of bookHashes.manifest.chapters) {
       generatedBook.add(stableChapterIdentity(language, chapter.chapter));
     }
-    const narrationHashes = generatedHashes?.narration.get(language) ??
+    const narrationHashes = hashes?.narration.get(language) ??
       readGeneratedNarrationHashManifest(join(root, GENERATED_NARRATION_HASH_DIR, `${language}.json`));
     for (const chapter of narrationHashes.manifest.chapters) {
       generatedNarration.add(stableChapterIdentity(language, chapter.chapter));
@@ -2077,7 +2093,7 @@ export function runShardCli(
     });
   // A full check needs every generated hash owner, often more than 24,000
   // files. Read them once through pinned parents with bounded concurrent I/O;
-  // per-plan checks retain the ordinary individual readers.
+  // the targeted book check selects its reader after loading its book owners.
   const generatedHashes = mode === "--check" && requested === undefined
     ? readGeneratedHashManifestsBatch(
         root,
