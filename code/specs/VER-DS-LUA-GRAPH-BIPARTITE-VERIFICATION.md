@@ -13,7 +13,7 @@ The original base was `main@fbbdceb276c9dcff99cdbaf4def23f58ad13914c`.
 It preceded the sanitized, independently reviewed spec `85090c5b97`, byte-exact changelog
 migration `1cb117ef88` (tree `9f60a2e2f3`), and feature `cfb421101c`
 (tree `6d53170342ac9343084aaeb9528c24065b4f58bc`). Current-main merge
-`04ef222932` merged `main@55be222c5aac4c3d18286be45d292f74ed72a3221`
+`04ef222932` merged `main@55be222c5aac4c3d18286be45d292f74ed72a322`
 after the feature and has tree `2668e5d5d71880295c1f5d8909985dd0ca05ec00`;
 its only change from the feature commit is the unrelated
 `code/specs/LANG110-target-manifests.md`. Lua graph source, tests, changelog,
