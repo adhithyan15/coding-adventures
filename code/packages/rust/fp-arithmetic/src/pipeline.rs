@@ -679,6 +679,24 @@ impl PipelinedFMA {
 
         let mut exp_a = bits_msb_to_int(&a.exponent) as i32;
         let mut exp_b = bits_msb_to_int(&b.exponent) as i32;
+
+        // The product of two nonzero subnormals cannot perturb any nonzero c.
+        if exp_a == 0
+            && exp_b == 0
+            && [a, b, c].iter().all(|operand| operand.fmt == f)
+            && f.bias >= f.mantissa_bits as i32 + 2
+        {
+            let result = if is_zero(c) {
+                make_zero(product_sign, f)
+            } else {
+                c.clone()
+            };
+            return StageData {
+                special: Some(result),
+                ..Default::default()
+            };
+        }
+
         let mut mant_a = bits_msb_to_int(&a.mantissa);
         let mut mant_b = bits_msb_to_int(&b.mantissa);
         let mut exp_c = bits_msb_to_int(&c.exponent) as i32;

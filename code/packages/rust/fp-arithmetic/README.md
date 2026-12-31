@@ -47,6 +47,13 @@ normal directly from its exact significand product. One ties-to-even
 round preserves the least-subnormal units and can carry into the smallest
 normal, while rounding below half a unit produces signed zero.
 
+## Fused multiply-add with two subnormal inputs
+
+When both multiplicands are nonzero subnormals, the exact product falls
+below half a least-subnormal unit in each supported format. The direct and
+pipelined FMA preserve a nonzero finite addend's bits. A zero addend yields
+signed zero with the product's sign.
+
 ## Supported formats
 
 | Format | Bits | Exponent | Mantissa | Bias | Used by |

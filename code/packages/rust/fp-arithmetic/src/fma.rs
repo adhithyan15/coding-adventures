@@ -120,6 +120,23 @@ pub fn fp_fma(a: &FloatBits, b: &FloatBits, c: &FloatBits) -> FloatBits {
     // ===================================================================
     let mut exp_a = bits_msb_to_int(&a.exponent) as i32;
     let mut exp_b = bits_msb_to_int(&b.exponent) as i32;
+
+    // For two nonzero subnormals the product is below half a least-subnormal
+    // quantum when bias >= fraction_bits + 2. A representable nonzero addend
+    // survives unchanged. If the addend is zero, the exact product's sign wins.
+    if exp_a == 0
+        && exp_b == 0
+        && b.fmt == fmt
+        && c.fmt == fmt
+        && fmt.bias >= fmt.mantissa_bits as i32 + 2
+    {
+        return if is_zero(c) {
+            make_zero(product_sign, fmt)
+        } else {
+            c.clone()
+        };
+    }
+
     let mut mant_a = bits_msb_to_int(&a.mantissa);
     let mut mant_b = bits_msb_to_int(&b.mantissa);
 
