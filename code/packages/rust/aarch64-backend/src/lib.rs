@@ -4155,6 +4155,102 @@ mod tests {
         assert!(ws.contains(&msub), "mod_floor: msub remainder");
     }
 
+    /// P0 #24339 slice 3: `call_builtin` validates name, arity, and the
+    /// dest/returns contract before emitting anything.
+    #[test]
+    fn call_builtin_rejects_bad_signatures() {
+        let params0: [(String, String); 0] = [];
+        let builtin = |name: &str, dest: Option<&str>, args: Vec<CIROperand>| {
+            let mut srcs = vec![CIROperand::Var(name.into())];
+            srcs.extend(args);
+            vec![CIRInstr { op: "call_builtin".into(), dest: dest.map(Into::into),
+                srcs, ty: "void".into(), deopt_to: None }]
+        };
+        let v = |n: &str| CIROperand::Var(n.into());
+        // Unknown builtin.
+        assert!(compile(&ctx("f", &params0, "void"), &builtin("nope", None, vec![v("a")])).is_err());
+        // putchar takes exactly 1 arg.
+        assert!(compile(&ctx("f", &params0, "void"), &builtin("putchar", None, vec![])).is_err());
+        assert!(compile(&ctx("f", &params0, "void"), &builtin("putchar", None, vec![v("a"), v("b")])).is_err());
+        // gc_alloc returns a value: a dest is mandatory.
+        assert!(compile(&ctx("f", &params0, "void"), &builtin("gc_alloc", None, vec![v("a")])).is_err());
+        // putchar returns void: a dest is forbidden.
+        assert!(compile(&ctx("f", &params0, "void"), &builtin("putchar", Some("r"), vec![v("a")])).is_err());
+    }
+
+    /// P0 #24339 slice 3: `alloc_ref_array` takes the tracing-allocator
+    /// branch (no inline element-size move), and a bad element type for
+    /// `array_get` fails in `native_array_elem_size` before any load.
+    #[test]
+    fn ref_array_and_bad_elem_ty() {
+        let params0: [(String, String); 0] = [];
+        let body = vec![
+            CIRInstr { op: "const_i64".into(), dest: Some("n".into()),
+                srcs: vec![CIROperand::Int(3)], ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "alloc_ref_array".into(), dest: Some("a".into()),
+                srcs: vec![CIROperand::Var("n".into())], ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
+                ty: "void".into(), deopt_to: None },
+        ];
+        let (bytes, relocs) = compile_with_relocs(&ctx("f", &params0, "void"), &body)
+            .expect("alloc_ref_array");
+        assert!(relocs.iter().any(|r| r.symbol == "__twig_alloc_ref_array"));
+        assert!(!bytes.is_empty());
+        // f32 is not a native element width.
+        let bad_elem = vec![CIRInstr { op: "array_get".into(), dest: Some("r".into()),
+            srcs: vec![CIROperand::Var("a".into()), CIROperand::Var("i".into())],
+            ty: "f32".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &bad_elem).is_err());
+        // A float handle is not address bits: the first load refuses.
+        let float_handle = vec![CIRInstr { op: "array_get".into(), dest: Some("r".into()),
+            srcs: vec![CIROperand::Float(1.0), CIROperand::Var("i".into())],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &float_handle).is_err());
+    }
+
+    /// P0 #24339 slice 3b: force the callee failures behind each `?` —
+    /// a bad element width, a float where address bits belong — so the
+    /// error-propagation regions fail closed instead of staying dark.
+    #[test]
+    fn callee_failures_propagate_fail_closed() {
+        let params0: [(String, String); 0] = [];
+        // array_set with a dest fails before any operand arm.
+        let with_dest = vec![CIRInstr { op: "array_set".into(), dest: Some("r".into()),
+            srcs: vec![CIROperand::Var("a".into()), CIROperand::Var("i".into()), CIROperand::Var("v".into())],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &with_dest).is_err(), "array_set: no dest allowed");
+        // f32 is not a native element width: elem_size fails first.
+        let set_bad_elem = vec![CIRInstr { op: "array_set".into(), dest: None,
+            srcs: vec![CIROperand::Var("a".into()), CIROperand::Var("i".into()), CIROperand::Var("v".into())],
+            ty: "f32".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &set_bad_elem).is_err(), "array_set f32");
+        // Floats are not address bits or indices.
+        for (slot, frame) in [(0, "handle"), (1, "index")] {
+            let mut srcs = vec![CIROperand::Var("a".into()), CIROperand::Var("i".into()), CIROperand::Var("v".into())];
+            srcs[slot] = CIROperand::Float(1.0);
+            let body = vec![CIRInstr { op: "array_set".into(), dest: None,
+                srcs, ty: "i64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params0, "void"), &body).is_err(), "array_set float {frame}");
+        }
+        // field_store through a float pointer refuses in the first load.
+        let float_ptr = vec![CIRInstr { op: "field_store".into(), dest: None,
+            srcs: vec![CIROperand::Float(1.0), CIROperand::Int(0), CIROperand::Var("v".into())],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &float_ptr).is_err(), "field_store float ptr");
+        // Byte buffers: arity/dest contract plus float-operand refusal.
+        let byte_op = |op: &str, dest: Option<&str>, n: usize| {
+            let srcs = (0..n).map(|i| CIROperand::Var(format!("v{i}"))).collect();
+            vec![CIRInstr { op: op.into(), dest: dest.map(Into::into),
+                srcs, ty: "i64".into(), deopt_to: None }]
+        };
+        assert!(compile(&ctx("f", &params0, "void"), &byte_op("load_byte", Some("r"), 1)).is_err());
+        assert!(compile(&ctx("f", &params0, "void"), &byte_op("store_byte", Some("r"), 3)).is_err());
+        let float_byte = vec![CIRInstr { op: "load_byte".into(), dest: Some("r".into()),
+            srcs: vec![CIROperand::Float(1.0), CIROperand::Var("i".into())],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &float_byte).is_err(), "load_byte float");
+    }
+
     #[test]
     fn checked_ops_need_their_operands() {
         let params: [(String, String); 0] = [];
