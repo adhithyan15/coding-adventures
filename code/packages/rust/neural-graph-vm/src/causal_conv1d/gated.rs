@@ -51,6 +51,7 @@ pub struct GatedCausalConv1dGraph {
 ///
 /// The output at each coordinate is
 /// `tanh(value_affine) * sigmoid(gate_affine) * gain + bias`.
+/// The value preactivation is bounded to [−10, 10] for native tanh.
 /// All tensors are F32. Use [super::encode_causal_conv1d_inputs] for
 /// the finite [−32, 32] sample domain and chronological input layout.
 ///
@@ -100,6 +101,8 @@ pub fn build_gated_causal_conv1d_graph(
     let words = (batch * channels) as usize;
     let zero = constant(&mut builder, &output_shape, &vec![0.0; words]);
     let one = constant(&mut builder, &output_shape, &vec![1.0; words]);
+    let value_min = constant(&mut builder, &output_shape, &vec![-10.0; words]);
+    let value_max = constant(&mut builder, &output_shape, &vec![10.0; words]);
     let gain = constant(
         &mut builder,
         &output_shape,
@@ -114,7 +117,11 @@ pub fn build_gated_causal_conv1d_graph(
     let mut predictions = Vec::with_capacity(inputs.len());
     let mut gates = Vec::with_capacity(inputs.len());
     for (value, logit) in values.iter().zip(&logits) {
-        let activated = builder.tanh(value);
+        // tanh(10) is already within half the F32 gap below one.
+        // Clamping keeps approximate native kernels in the finite range.
+        let lower_bounded = builder.max(value, &value_min);
+        let bounded_value = builder.min(&lower_bounded, &value_max);
+        let activated = builder.tanh(&bounded_value);
         // Exp arguments are nonpositive even for very large finite logits.
         // This form avoids overflowing exp(-z) for a negative z.
         let magnitude = builder.abs(logit);
