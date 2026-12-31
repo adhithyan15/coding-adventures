@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/emu-host-stdio",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "StdinSource reads guest input bytes from stdin, one byte per next_byte call. No filesystem, network, process, or environment access."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "StdoutSink writes guest output bytes to stdout with a flush per push so prompts are visible. No filesystem, network, process, or environment access."
+    }
+  ],
+  "justification": "Composer-side stdin/stdout adapters for the VOS console: byte-granular standard-stream access only. Requires hardware-key-signed approval per schema policy for non-empty capabilities."
+}

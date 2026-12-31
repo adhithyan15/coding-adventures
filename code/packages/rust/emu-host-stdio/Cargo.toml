@@ -1,0 +1,16 @@
+[package]
+name = "emu-host-stdio"
+version = "0.1.0"
+edition = "2021"
+description = "Host side of the verified-OS console (VOS-006a): real stdin/stdout adapters over the host-console byte interfaces"
+
+[lib]
+name = "emu_host_stdio"
+path = "src/lib.rs"
+
+[dependencies]
+emu-host-console = { path = "../emu-host-console" }
+
+[dev-dependencies]
+emu-core = { path = "../emu-core" }
+emu-dev-console = { path = "../emu-dev-console" }
