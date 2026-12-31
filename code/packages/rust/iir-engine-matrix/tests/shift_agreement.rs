@@ -15,9 +15,6 @@ use iir_engine_matrix::{cases, driver, oracle};
 const RATCHET: &[(&str, &str, u32)] = &[
     ("aarch64", "_64", 24335),
     ("aarch64", "_-1", 24335),
-    // Executed proof of #24434: the folder maps negative amounts to 63
-    // (`as u32` then `min`) while vm-core clamps them to 0.
-    ("jit", "_-1", 24434),
     // riscv reads raw RV32 amounts (low 5 bits, no clamp, no fold):
     // 64 behaves as 0, -1 as 31. Same boundary as #24335, third reading.
     ("riscv", "_64", 24335),

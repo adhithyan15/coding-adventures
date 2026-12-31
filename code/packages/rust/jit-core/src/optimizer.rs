@@ -277,19 +277,23 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
     let base = base_op(&instr.op);
     let ty = &instr.ty;
 
-    // Integer × integer folds.
+    // Integer × integer folds. The fold must produce exactly what the
+    // *compiled* instruction would have produced: full-width overflow
+    // (and `MIN / -1`) is not folded, so the runtime exact-or-trap path
+    // observes it (#24328); shift amounts clamp to `0..=63` and `shr` is
+    // arithmetic, matching vm-core (#24434).
     if let (CIROperand::Int(ai), CIROperand::Int(bi)) = (a, b) {
         let result: Option<i64> = match base {
-            "add" => Some(ai.wrapping_add(*bi)),
-            "sub" => Some(ai.wrapping_sub(*bi)),
-            "mul" => Some(ai.wrapping_mul(*bi)),
-            "div" => if *bi != 0 { Some(ai.wrapping_div(*bi)) } else { None },
+            "add" => ai.checked_add(*bi),
+            "sub" => ai.checked_sub(*bi),
+            "mul" => ai.checked_mul(*bi),
+            "div" => if *bi != 0 { ai.checked_div(*bi) } else { None },
             "mod" => if *bi != 0 { Some(ai.wrapping_rem(*bi)) } else { None },
             "and" => Some(ai & bi),
             "or"  => Some(ai | bi),
             "xor" => Some(ai ^ bi),
-            "shl" => Some(ai.wrapping_shl((*bi as u32).min(63))),
-            "shr" => Some((((*ai) as u64).wrapping_shr((*bi as u32).min(63))) as i64),
+            "shl" => Some(ai.wrapping_shl((*bi).clamp(0, 63) as u32)),
+            "shr" => Some(ai.wrapping_shr((*bi).clamp(0, 63) as u32)),
             _ => None,
         };
         if let Some(v) = result {
@@ -616,6 +620,60 @@ mod tests {
         let opt1 = CIROptimizer::new().run(cir.clone());
         let opt2 = CIROptimizer::new().run(opt1.clone());
         assert_eq!(opt1.len(), opt2.len(), "second run should be a no-op");
+    }
+
+    #[test]
+    fn overflowing_full_width_folds_are_refused_so_the_runtime_traps() {
+        // #24328: the folder must not turn an overflowing full-width op
+        // into a wrapped constant — the compiled op traps, so the fold is
+        // refused and the runtime observes the overflow.
+        for (op, a, b) in [
+            ("add_i64", i64::MAX, 1),
+            ("sub_i64", i64::MIN, 1),
+            ("mul_i64", i64::MAX, 2),
+            ("div_i64", i64::MIN, -1),
+        ] {
+            let cir = vec![
+                CIRInstr::new("const_i64", Some("a"), ints(&[a]), "i64"),
+                CIRInstr::new("const_i64", Some("b"), ints(&[b]), "i64"),
+                CIRInstr::new(op, Some("z"), vars(&["a", "b"]), "i64"),
+                CIRInstr::new("ret_i64", None::<&str>, vars(&["z"]), "i64"),
+            ];
+            let opt = CIROptimizer::new().run(cir);
+            assert!(
+                opt.iter().any(|i| i.op == op),
+                "{op}({a}, {b}) must survive the folder so the runtime traps",
+            );
+        }
+    }
+
+    #[test]
+    fn shift_folds_clamp_amounts_and_shift_arithmetically() {
+        // #24434: amounts clamp to `0..=63` and `shr` is arithmetic, exactly
+        // like vm-core's `handle_shl`/`handle_shr`.
+        let cases: &[(&str, &str, i64, i64, i64)] = &[
+            ("shl_i64", "i64", 1, -1, 1),
+            ("shl_i64", "i64", 1, 64, i64::MIN),
+            ("shl_i64", "i64", 1, 8, 256),
+            ("shr_i64", "i64", -8, 1, -4),
+            ("shr_i64", "i64", 1, -1, 1),
+            ("shr_i64", "i64", -1, 63, -1),
+        ];
+        for (op, ty, a, b, want) in cases {
+            let cir = vec![
+                CIRInstr::new("const_i64", Some("x"), ints(&[*a]), "i64"),
+                CIRInstr::new("const_i64", Some("y"), ints(&[*b]), "i64"),
+                CIRInstr::new(*op, Some("z"), vars(&["x", "y"]), *ty),
+                CIRInstr::new("ret_i64", None::<&str>, vars(&["z"]), "i64"),
+            ];
+            let opt = CIROptimizer::new().run(cir);
+            let ret = opt.iter().find(|i| i.op == "ret_i64").unwrap();
+            assert_eq!(
+                ret.srcs[0],
+                CIROperand::Int(*want),
+                "{op}({a}, {b}) must fold to {want}",
+            );
+        }
     }
 
     #[test]
