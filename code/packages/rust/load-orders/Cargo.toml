@@ -1,0 +1,12 @@
+[package]
+name = "load-orders"
+version = "0.1.0"
+edition = "2021"
+description = "VOS pool implementation (VOS-C18/VOS-007): rung-local EDSAC orders — 5-bit tape rows decoding to a byte image"
+
+[lib]
+name = "load_orders"
+path = "src/lib.rs"
+
+[dependencies]
+load = { path = "../load" }
