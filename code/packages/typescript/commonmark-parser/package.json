@@ -14,8 +14,8 @@
   },
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
-    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --conditions=development --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --conditions=development --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",

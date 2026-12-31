@@ -4,6 +4,16 @@
   "description": "Formal automata (DFA, NFA, PDA, Modal) for parsing, protocols, and hardware — with full execution tracing",
   "type": "module",
   "main": "src/index.ts",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": ["./dist/index.d.ts", "./src/index.ts"],
+      "import": "./dist/index.js"
+    },
+    "./*": "./*"
+  },
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc"
   },

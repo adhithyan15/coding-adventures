@@ -23,6 +23,11 @@ This is the TypeScript port of the Python `state-machine` package. State machine
 
 ## Usage
 
+The default Node ESM import loads `dist/index.js`. Run `BUILD` to build the
+graph dependency, build this package, and exercise the compiled entry with
+plain Node. Test runners that load the TypeScript sources select the
+`development` condition and use their TypeScript loader.
+
 ```typescript
 import { DFA, NFA, PushdownAutomaton, ModalStateMachine, minimize, transitionKey } from "@coding-adventures/state-machine";
 
@@ -129,6 +134,6 @@ record, with a tombstone for each removed file.
 
 The tests live in
 [`code/programs/typescript/state-machine-test-cli`](../../../programs/typescript/state-machine-test-cli);
-this package's `BUILD` only builds and type-checks. See that program's `README.md`.
+this package's `BUILD` compiles and checks the native import. See that program's `README.md`.
 
 Warrant contract: pending (`code/specs/contracts/state-machine/`).
