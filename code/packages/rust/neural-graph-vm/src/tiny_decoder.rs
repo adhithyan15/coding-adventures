@@ -3,6 +3,13 @@
 use matrix_ir::{DType, Graph, GraphBuilder, IrError, Shape, Tensor, TensorId};
 use std::fmt;
 
+mod batch;
+
+pub use batch::{
+    build_tiny_decoder_batch_graph, encode_tiny_decoder_batch_input, TinyDecoderBatchInputError,
+    TinyDecoderBatchSize,
+};
+
 const STEPS: u32 = 3;
 const WIDTH: u32 = 4;
 const ATTENTION_WIDTH: u32 = 2;
@@ -97,9 +104,9 @@ impl TinyDecoderParameters {
 pub struct TinyDecoderGraph {
     /// MatrixIR graph with owned F32 coefficients.
     pub graph: Graph,
-    /// Contiguous `[3, 4]` input in chronological token order.
+    /// Chronological features. Batched graphs add a leading example axis to `[3, 4]`.
     pub input: TensorId,
-    /// Contiguous `[3, 3]` logits, in the same row order.
+    /// Corresponding logits, with `[3, 3]` per example.
     pub logits: TensorId,
 }
 
@@ -171,49 +178,58 @@ pub fn build_tiny_decoder_graph(
     let mut builder = GraphBuilder::new();
     let input = builder.input(DType::F32, Shape::from(&[STEPS, WIDTH]));
     let context = causal_attention(&mut builder, &input, parameters);
-    let first = postnorm(
-        &mut builder,
-        &input,
-        &context,
-        &parameters.attention_scale,
-        &parameters.attention_offset,
-    );
-    let hidden = affine(
-        &mut builder,
-        &first,
-        &parameters.feed_forward_input_weights,
-        FFN_WIDTH,
-        Some(&parameters.feed_forward_input_bias),
-    );
-    let zero = scalar(&mut builder, 0.0, &hidden.shape);
-    let activated = builder.max(&hidden, &zero);
-    let projected = affine(
-        &mut builder,
-        &activated,
-        &parameters.feed_forward_output_weights,
-        WIDTH,
-        Some(&parameters.feed_forward_output_bias),
-    );
-    let second = postnorm(
-        &mut builder,
-        &first,
-        &projected,
-        &parameters.feed_forward_scale,
-        &parameters.feed_forward_offset,
-    );
-    let logits = affine(
-        &mut builder,
-        &second,
-        &parameters.readout_weights,
-        LOGIT_WIDTH,
-        Some(&parameters.readout_bias),
-    );
+    let logits = decoder_logits(&mut builder, &input, &context, parameters);
     builder.output(&logits);
     Ok(TinyDecoderGraph {
         graph: builder.build().map_err(TinyDecoderError::InvalidGraph)?,
         input: input.id,
         logits: logits.id,
     })
+}
+
+fn decoder_logits(
+    builder: &mut GraphBuilder,
+    input: &Tensor,
+    context: &Tensor,
+    parameters: &TinyDecoderParameters,
+) -> Tensor {
+    let first = postnorm(
+        builder,
+        input,
+        context,
+        &parameters.attention_scale,
+        &parameters.attention_offset,
+    );
+    let hidden = affine(
+        builder,
+        &first,
+        &parameters.feed_forward_input_weights,
+        FFN_WIDTH,
+        Some(&parameters.feed_forward_input_bias),
+    );
+    let zero = scalar(builder, 0.0, &hidden.shape);
+    let activated = builder.max(&hidden, &zero);
+    let projected = affine(
+        builder,
+        &activated,
+        &parameters.feed_forward_output_weights,
+        WIDTH,
+        Some(&parameters.feed_forward_output_bias),
+    );
+    let second = postnorm(
+        builder,
+        &first,
+        &projected,
+        &parameters.feed_forward_scale,
+        &parameters.feed_forward_offset,
+    );
+    affine(
+        builder,
+        &second,
+        &parameters.readout_weights,
+        LOGIT_WIDTH,
+        Some(&parameters.readout_bias),
+    )
 }
 
 fn constant(builder: &mut GraphBuilder, shape: &[u32], values: &[f32]) -> Tensor {
@@ -228,7 +244,7 @@ fn constant(builder: &mut GraphBuilder, shape: &[u32], values: &[f32]) -> Tensor
 }
 
 fn scalar(builder: &mut GraphBuilder, value: f32, shape: &Shape) -> Tensor {
-    let literal = constant(builder, &[1, 1], &[value]);
+    let literal = constant(builder, &vec![1; shape.rank()], &[value]);
     builder.broadcast(&literal, shape.clone())
 }
 
@@ -279,6 +295,18 @@ fn postnorm(
     builder.add(&scaled, &offset)
 }
 
+fn causal_mask() -> [f32; 9] {
+    std::array::from_fn(|cell| {
+        let query_index = cell / STEPS as usize;
+        let key_index = cell % STEPS as usize;
+        if key_index <= query_index {
+            1.0
+        } else {
+            0.0
+        }
+    })
+}
+
 fn causal_attention(
     builder: &mut GraphBuilder,
     input: &Tensor,
@@ -304,35 +332,39 @@ fn causal_attention(
     let scale = scalar(builder, (ATTENTION_WIDTH as f32).sqrt(), &raw.shape);
     let scores = builder.div(&raw, &scale);
 
-    let eligible: [f32; 9] = std::array::from_fn(|cell| {
-        let query_index = cell / STEPS as usize;
-        let key_index = cell % STEPS as usize;
-        if key_index <= query_index {
-            1.0
-        } else {
-            0.0
-        }
-    });
-    let padding = eligible.map(|mask| (1.0 - mask) * EXCLUDED_SCORE);
-    let mask = constant(builder, &[STEPS, STEPS], &eligible);
-    let padding = constant(builder, &[STEPS, STEPS], &padding);
+    let eligible = causal_mask();
+    let weights = causal_weights(builder, &scores, &eligible, 1);
+
+    isolate_and_mix(builder, &weights, &value, eligible)
+}
+
+fn causal_weights(
+    builder: &mut GraphBuilder,
+    scores: &Tensor,
+    eligible: &[f32],
+    key_axis: u32,
+) -> Tensor {
+    let padding: Vec<_> = eligible
+        .iter()
+        .map(|&mask| (1.0 - mask) * EXCLUDED_SCORE)
+        .collect();
+    let mask = constant(builder, &scores.shape.dims, eligible);
+    let padding = constant(builder, &scores.shape.dims, &padding);
     // |score| <= 2048. Adding -4096 after multiplying an excluded score
     // by zero makes the maximum independent of that score and its sign.
-    let truncated = builder.mul(&scores, &mask);
+    let truncated = builder.mul(scores, &mask);
     let truncated = builder.add(&truncated, &padding);
-    let maximum = builder.reduce_max(&truncated, vec![1], true);
-    let maximum = builder.broadcast(&maximum, raw.shape.clone());
+    let maximum = builder.reduce_max(&truncated, vec![key_axis], true);
+    let maximum = builder.broadcast(&maximum, scores.shape.clone());
     let shifted = builder.sub(&truncated, &maximum);
     let exponentials = builder.exp(&shifted);
     // Explicit zeroes enforce eligibility even without exponent underflow.
     let terms = builder.mul(&exponentials, &mask);
-    let sum = builder.reduce_sum(&terms, vec![1], true);
+    let sum = builder.reduce_sum(&terms, vec![key_axis], true);
     let one = scalar(builder, 1.0, &sum.shape);
     let denominator = builder.max(&sum, &one);
-    let denominator = builder.broadcast(&denominator, raw.shape);
-    let weights = builder.div(&terms, &denominator);
-
-    isolate_and_mix(builder, &weights, &value, eligible)
+    let denominator = builder.broadcast(&denominator, scores.shape.clone());
+    builder.div(&terms, &denominator)
 }
 
 fn isolate_and_mix(

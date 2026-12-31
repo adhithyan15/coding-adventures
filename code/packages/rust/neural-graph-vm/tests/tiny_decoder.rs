@@ -258,7 +258,7 @@ fn batch_examples(size: TinyDecoderBatchSize, seed: usize) -> Vec<[f32; 12]> {
         .map(|example| {
             std::array::from_fn(|index| {
                 let value = (seed * 19 + index * 13 + example * 7) % 65;
-                if value % 11 == 0 {
+                if value.is_multiple_of(11) {
                     -0.0
                 } else {
                     (value as f32 - 32.0) / 16.0
@@ -348,8 +348,6 @@ fn invalid_batch_shape_and_late_nonfinite_word_fail_before_execution_signal() {
             Err(TinyDecoderBatchInputError::WrongExampleCount { expected, actual })
                 if expected == size.examples() && actual + 1 == expected
         ));
-        let last = features.last_mut().unwrap();
-        last[11] = -0.0;
         for invalid in [
             f32::NAN,
             f32::INFINITY,
