@@ -1609,6 +1609,10 @@ const WXA_FAULTS: &[(&str, &str)] = &[
     ("field-flip", "FieldFlip"),
     // WX-FAULT2: mutate one directly observable status flag in a record.
     ("bool-field-flip", "BoolFieldFlip"),
+    // VOS-D101: flip a byte of the first `Bytes`/`Bytes<N>` field of a
+    // record, so an operation whose result is a byte array alone (a
+    // state-producing step) can be bound at all.
+    ("bytes-field-flip", "BytesFieldFlip"),
     // VOS-039c: `field-flip` aimed at the LAST numeric field, so the oracle
     // register of an `-any` (the last field of `Impl`) can be corrupted.
     ("field-flip-last", "FieldFlipLast"),
@@ -1673,6 +1677,15 @@ const WXF_FAULTS: &[(&str, &str)] = &[
     ("reset-per-step", "ResetPerStep"),
     ("drop-last-output", "DropLastOutput"),
 ];
+
+/// VOS-D101 applies to a single-constructor record whose first byte-string
+/// field can be flipped: any `Bytes` or `Bytes<N>` field. The fault itself is
+/// never inert (see `fault_bytes_field_flip`): an empty array gains a byte.
+/// Takes the `Opt`-stripped core, like the `field-flip` arm below.
+fn bytes_field_flip_applies(core: &Ty) -> bool {
+    matches!(&core, Ty::Data { ctors, .. }
+        if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bytes | Ty::BytesN(_))))
+}
 
 /// WX-FAULT2 applies only to a declared record (never a variant) with a
 /// directly observable Bool field, optionally behind exactly one Result or
@@ -3372,6 +3385,7 @@ fn composite_metadata<'file, 'context>(
             "field-zero" | "field-flip" => matches!(&core, Ty::Data { ctors, .. }
                 if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric)),
             "bool-field-flip" => bool_field_flip_applies(&full),
+            "bytes-field-flip" => bytes_field_flip_applies(&core),
             // VOS-039c: the last numeric field is a different field from the
             // first only when there are two, so a record with one numeric
             // field is refused (it would duplicate `field-flip`).
@@ -3594,6 +3608,7 @@ fn composite_adapter<'file, 'context>(
             "field-zero" => "fault_field_zero(v)".to_string(),
             "field-flip" => "fault_field_flip(v)".to_string(),
             "bool-field-flip" => "fault_bool_field_flip(v)".to_string(),
+            "bytes-field-flip" => "fault_bytes_field_flip(v)".to_string(),
             "field-flip-last" => "fault_field_flip_last(v)".to_string(),
             "off-by-one-consumed" => "fault_off_by_one_consumed(v)".to_string(),
             "wrong-ctor" => format!("fault_wrong_ctor(v, {})", core.rust()),
@@ -7733,8 +7748,15 @@ fn generate_evidence_harness_with_tables_checked(
             features.insert("lastflip");
         }
     }
+    // VOS-D101: `fault_bytes_field_flip` is emitted only for a binding that
+    // names `bytes-field-flip`, so no harness written before the fault
+    // existed changes by a byte.
+    if used_faults.contains("bytes-field-flip") {
+        features.insert("bytesfieldflip");
+    }
     if used_faults.contains("field-flip")
         || used_faults.contains("bool-field-flip")
+        || used_faults.contains("bytes-field-flip")
         || D021_FAULTS.iter().any(|fault| used_faults.contains(*fault))
     {
         // `fieldflip` is the shared, existing targeted-sabotage infrastructure.
@@ -7833,7 +7855,7 @@ fn generate_evidence_harness_with_tables_checked(
 
 #[cfg(test)]
 mod scope_tests {
-    use super::{bool_field_flip_applies, scope_export_calls, Ty};
+    use super::{bool_field_flip_applies, bytes_field_flip_applies, scope_export_calls, Ty};
 
     fn record(fields: Vec<Ty>) -> Ty {
         Ty::Data {
@@ -7897,6 +7919,37 @@ mod scope_tests {
             super::ErrName("E".into()),
         )))));
         assert!(!bool_field_flip_applies(&Ty::Tuple(vec![Ty::Bool, Ty::U8])));
+    }
+
+    #[test]
+    fn bytes_field_fault_shape_is_single_ctor_record_with_a_byte_field() {
+        // `Cells(cells: Bytes<8>)`: the VOS-D101 shape.
+        assert!(bytes_field_flip_applies(&record(vec![Ty::BytesN(8)])));
+        assert!(bytes_field_flip_applies(&record(vec![Ty::Bytes])));
+        // A byte field after numeric fields still counts: the fault takes
+        // the first byte-string field, wherever it sits.
+        assert!(bytes_field_flip_applies(&record(vec![Ty::Nat, Ty::Bytes])));
+        // Numeric-only and flag-only records stay with their own faults.
+        assert!(!bytes_field_flip_applies(&record(vec![Ty::Nat])));
+        assert!(!bytes_field_flip_applies(&record(vec![Ty::Bool])));
+        // Variants, tuples and nested-only records are refused.
+        assert!(!bytes_field_flip_applies(&Ty::Data {
+            name: "Variant".into(),
+            ctors: vec![
+                ("A".into(), vec![Ty::Bytes]),
+                ("B".into(), vec![Ty::Bytes]),
+            ],
+            record: false,
+        }));
+        assert!(!bytes_field_flip_applies(&Ty::Tuple(vec![
+            Ty::Bytes,
+            Ty::Nat,
+        ])));
+        assert!(!bytes_field_flip_applies(&record(vec![Ty::Data {
+            name: "Nested".into(),
+            ctors: vec![("Nested".into(), vec![Ty::Bytes])],
+            record: true,
+        }])));
     }
 
     #[test]

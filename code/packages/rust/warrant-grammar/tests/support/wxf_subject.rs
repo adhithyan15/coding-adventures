@@ -32,3 +32,7 @@ pub fn highest(s: Cells) -> Pick {
         None => Pick::Idle,
     }
 }
+
+pub fn clear(_s: Cells) -> Cells {
+    Cells { cells: [0; 8] }
+}

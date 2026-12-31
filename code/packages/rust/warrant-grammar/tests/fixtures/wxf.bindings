@@ -15,3 +15,4 @@ enum Pick path=wxf_subject::Pick ctors=Idle,Run(0:u8)
 op tally export=tally args=Cells ret=Total faults=field-zero
 op lowest export=lowest args=Cells ret=Pick faults=wrong-ctor
 op highest export=highest args=Cells ret=Pick faults=wrong-ctor
+op clear export=clear args=Cells ret=Cells faults=bytes-field-flip

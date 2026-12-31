@@ -40,6 +40,7 @@ fn the_exhaustive_property_and_fuzz_suites_all_ran_on_the_builder_claims() {
         "tally_matches_the_model",
         "lowest_matches_the_model",
         "highest_matches_the_model",
+        "clear_empties_the_state",
     ] {
         for kind in ["exhaustive", "property", "fuzz"] {
             let o = outcome(&format!("{kind}/{claim}"));
@@ -65,6 +66,9 @@ fn each_fault_is_caught_by_every_suite_that_attacks_the_operation() {
         "negctl/property/lowest/wrong-ctor",
         "negctl/fuzz/lowest/wrong-ctor",
         "negctl/exhaustive/highest/wrong-ctor",
+        "negctl/exhaustive/clear/bytes-field-flip",
+        "negctl/property/clear/bytes-field-flip",
+        "negctl/fuzz/clear/bytes-field-flip",
     ] {
         let o = outcome(target);
         assert!(o.passed(), "{target} must catch its fault: {}", message(o));
@@ -78,6 +82,7 @@ fn the_examples_over_literal_cells_pass() {
         "two_set",
         "lowest_of_cells_two_and_five",
         "highest_of_none_is_idle",
+        "clear_of_two_set",
     ] {
         let o = outcome(&format!("example/{id}"));
         assert!(o.passed(), "{id}: {}", message(o));

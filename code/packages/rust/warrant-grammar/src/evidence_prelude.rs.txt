@@ -1232,6 +1232,30 @@ fn fault_bool_field_flip(v: V) -> V {
     })
 }
 //@endif
+//@if bytesfieldflip
+/// Fault `bytes-field-flip` (VOS-D101): flip the lowest bit of the first byte
+/// of the first `Bytes`/`Bytes<N>` field of a record result. Like `field-flip`
+/// (`x ^ 1 != x`) it is never inert: a non-empty array keeps its length and
+/// changes its first byte, and an empty array gains a byte (the
+/// `flip-result-bit` convention for empty byte strings). This is emitted only
+/// for documents that explicitly bind this fault.
+fn fault_bytes_field_flip(v: V) -> V {
+    map_payload(v, |x| match x {
+        V::Con(t, i, c, mut vs) => {
+            if let Some(V::Bytes(bytes)) =
+                vs.iter_mut().find(|field| matches!(field, V::Bytes(_)))
+            {
+                match bytes.first_mut() {
+                    Some(byte) => *byte ^= 1,
+                    None => bytes.push(1),
+                }
+            }
+            V::Con(t, i, c, vs)
+        }
+        other => other,
+    })
+}
+//@endif
 //@if lastflip
 /// Fault `field-flip-last` (VOS-039c): the lowest bit of the LAST numeric field
 /// of a record result is flipped.  It mirrors `fault_field_flip` with the search

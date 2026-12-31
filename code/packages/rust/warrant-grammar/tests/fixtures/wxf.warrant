@@ -15,12 +15,17 @@ warrant wxf v1
   op tally(s: Cells) -> Total
   op lowest(s: Cells) -> Pick
   op highest(s: Cells) -> Pick
+  -- VOS-D101: the first state-producing step of the scan: its result is a
+  -- byte-array record alone, bindable only with `bytes-field-flip`.
+  op clear(s: Cells) -> Cells
 
   labels highest:
     s public
   labels tally:
     s public
   labels lowest:
+    s public
+  labels clear:
     s public
 
   model b2u(b: Bool) -> U8 = if b then 1u8 else 0u8
@@ -38,6 +43,8 @@ warrant wxf v1
     if b0 then Run(0u8) else (if b1 then Run(1u8) else (if b2 then Run(2u8) else (if b3 then Run(3u8) else
     (if b4 then Run(4u8) else (if b5 then Run(5u8) else (if b6 then Run(6u8) else (if b7 then Run(7u8) else Idle))))))))
 
+  model cleared(s: Cells) -> Cells = Cells(b"0000000000000000")
+
   -- The highest set position, or Idle.
   model high(b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool) -> Pick = (
     if b7 then Run(7u8) else (if b6 then Run(6u8) else (if b5 then Run(5u8) else (if b4 then Run(4u8) else
@@ -51,6 +58,8 @@ warrant wxf v1
     lowest(Cells(b"0000010000000100")) == Run(2u8)
   example highest_of_none_is_idle:
     highest(Cells(b"0000000000000000")) == Idle
+  example clear_of_two_set:
+    clear(Cells(b"0100000001000000")) == Cells(b"0000000000000000")
 
   -- The builder is exercised by every claim: 256 states, exhaustively.
   claim tally_matches_the_model:
@@ -62,3 +71,6 @@ warrant wxf v1
   claim highest_matches_the_model:
     forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
       highest(build(b0, b1, b2, b3, b4, b5, b6, b7)) == high(b0, b1, b2, b3, b4, b5, b6, b7))
+  claim clear_empties_the_state:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      clear(build(b0, b1, b2, b3, b4, b5, b6, b7)) == cleared(build(b0, b1, b2, b3, b4, b5, b6, b7)))
