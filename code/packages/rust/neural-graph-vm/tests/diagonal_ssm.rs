@@ -50,7 +50,7 @@ fn graph_exposes_typed_ordered_bindings_and_existing_operations() {
             .all(|op| matches!(op, Op::Const { .. })));
         let math = &graph.ops[4..];
         assert_eq!(math.len(), 3 * steps + 2);
-        for operations in math[..3 * steps].chunks_exact(3) {
+        for operations in math[..3 * steps].as_chunks::<3>().0 {
             assert!(matches!(
                 operations,
                 [Op::Mul { .. }, Op::Mul { .. }, Op::Add { .. }]
