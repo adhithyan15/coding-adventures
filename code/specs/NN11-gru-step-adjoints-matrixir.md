@@ -67,3 +67,48 @@ device I/O. Run the graph through an existing selected execution boundary
 and publish a result only after that boundary returns success. Its ordinary
 admission, completion and cleanup failures still apply. All coefficients,
 states, upstream and results remain explicit graph inputs or outputs.
+
+## Opt-in wide upstream cotangent
+
+`encode_inputs_with_wide_cotangent` uses the same Graph and binding
+order as the original encoder. It admits a finite `upstream_hidden`
+magnitude through 2^26, inclusive. Larger and nonfinite values return a
+typed error containing the upstream index. The original encoder uses
+[−2, 2] for every input. Both encoders use [−2, 2] for samples, previous
+states and all nine parameter arrays. The forward-only encoder retains
+its original contract.
+
+### Finite range and recurrent carry
+
+Let `G` be a power-of-two bound on the upstream magnitude. For the bounded
+step, a conservative nonlinear envelope is `0 ≤ r,z ≤ 9/8` and
+`|n| ≤ 9/8`. Then `|1−r|`, `|1−z|` and `|1−n*n|` are at most
+one. The bound leaves space for the supported F32 kernels' approximation
+error. The reset and update affine logits have magnitude at most 34,
+and the candidate affine logits at most 36 under this envelope.
+
+With at most four source or destination channels and weights of magnitude
+at most two, the dyadic magnitude bounds of `dn`, `ds`, `dr` and
+`dz` are 9G/8, 9G, 81G/4 and 9G/2. This bounds `dx` by 207G, `dh`
+by 1673G/8, and every parameter adjoint by 162G. The largest bound is below
+224G. At the wide limit, every one-step adjoint therefore has magnitude
+below 2^34, a finite F32 range.
+
+For up to four linked steps whose direct seeds have magnitude at most
+two, the same calculation gives conservative reverse seed bounds of
+2, 512, 131072 and 29360130. A host that uses larger direct seeds or a
+longer horizon must check the actual sum of its direct seed and incoming
+recurrent adjoint before encoding another step. A rejected late seed
+returns no partial trajectory or parameter update through a staging host;
+the encoder does not clip it.
+
+### Accuracy through rounded gates
+
+The wider range controls finite arithmetic and admission. The graph still
+uses F32 gates to evaluate the smooth GRU vector–Jacobian product. For
+example, take an update logit of 18, a previous state of 1/2, a zero
+candidate and an upstream value of 2^26. A represented update gate of one
+gives zero for that update bias adjoint. Differentiating the smooth
+equation in F64 gives approximately −0.51103. A caller requiring that
+small analytic slope needs a different numerical representation for the
+gate. Increasing the seed preserves the rounded gate value.
