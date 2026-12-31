@@ -48,14 +48,15 @@ mod runtime;
 mod placement_preference;
 
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
+pub use planner::{plan, PlanError};
+pub use registry::{RegisteredExecutor, Registry};
+pub use runtime::{Runtime, RuntimeError};
+
 pub use placement_preference::{
     FeasiblePlacement, PlacementChallenge, PlacementEvent, PlacementId, PlacementPhase,
     PlacementPin, PlacementPreference, PlacementTicket, PlacementWork, PreferenceError,
     PreferencePolicy, PreferenceReason, PreferenceStatus,
 };
-pub use planner::{plan, PlanError};
-pub use registry::{RegisteredExecutor, Registry};
-pub use runtime::{Runtime, RuntimeError};
 
 // Re-export the MX05 specialisation pipeline from `matrix-profile`.
 // As of MX05 Phase 3 V5 these types live in their own crate; the
