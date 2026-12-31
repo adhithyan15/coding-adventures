@@ -73,5 +73,21 @@ synthetic seven-head base `fba37cc60127a71e8dfd0c73c3389a2d4b6c1ffe`
 (JSON SHA-256 `c3b4bad6c143de3437bc979528f3710a116ada60f7056af001f92569fd1e3a80`)
 has eight affected packages, only human-language-corpus selected among 33
 special flags, and all optional build-tool ports false. These are local
-simulations, not hosted CI or a published combined branch. Exact current-main
-review, CI-S19 remote preflight and coordinator admission remain pending.
+simulations, not hosted CI or a published combined branch. At that simulation
+stage, current-main review, CI-S19 preflight and admission were pending.
+
+## Current-main release addendum
+
+Receipt commit `6e62eb4cbc` merged with `main@a1cb8ba0fd2ef7ae33243e82633d3773e083c237`
+as `08ef7c194e`; its tree `5412e9a3bd7fffe4e3c87ceaf7daa1606d063bfd`
+matches the independently reviewed merge-tree. Main drift affected only Rust
+neural, TypeScript grammar and their specs/baseline; the Books workflow, guard
+test and this receipt retained their reviewed blobs. On this exact merged
+tree, compiled doc-shard global `--check`, CI-S20 with no new violations
+(log SHA-256 `de95a738f50b7acbd85e7132ba4ddc9458a760211fbe580f40b877e229873629`),
+sync-boundary and corpus 210/328 passed. The validated normal plan against
+the merged main parent (JSON SHA-256 `d37ebc0d604095e56f6163d185db54acd9256f17a84f3609a57f96b3116d2218`)
+has eight affected packages, human-language-corpus only among 33 specials,
+force false and all optional build-tool ports false. Earlier source-bound
+Vitest evidence remains applicable to identical test and Books guard blobs.
+Exact remote CI-S19 preflight and hosted CI remain pending.
