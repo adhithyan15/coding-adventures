@@ -218,3 +218,87 @@ fn refuses_outside_pair_caps_and_unsupported_workload() {
         Err(SplitPlanError::UnsupportedOperation { op_index: 0 })
     ));
 }
+
+#[test]
+fn refuses_compute_output_reuse_before_considering_placements() {
+    let rt = runtime(700, 20);
+    for reused_input in [false, true] {
+        let mut builder = GraphBuilder::new();
+        let input = builder.input(DType::F32, Shape::from(&[2]));
+        let first = builder.neg(&input);
+        let second = builder.neg(&input);
+        let reused = if reused_input { &input } else { &first };
+        builder.output(reused);
+        let mut graph = builder.build().unwrap();
+        graph.ops[1] = matrix_ir::Op::Neg {
+            input: input.id,
+            output: reused.id,
+        };
+        assert!(graph.validate().is_ok());
+        assert!(matches!(
+            rt.plan_split(&graph, GPU, &HashMap::new()),
+            Err(SplitPlanError::NonCanonicalOutput { op_index: 1, expected, actual })
+                if expected == second.id && actual == reused.id
+        ));
+    }
+}
+
+#[test]
+fn checks_input_id_block_without_reordering_host_ingress() {
+    let rt = runtime(700, 20);
+    let mut graph = fork_join();
+    graph.inputs.swap(0, 2);
+    let result = rt.plan_split(&graph, GPU, &HashMap::new()).unwrap();
+    assert_eq!(
+        result
+            .plan()
+            .inputs
+            .iter()
+            .map(|input| input.id)
+            .collect::<Vec<_>>(),
+        graph
+            .inputs
+            .iter()
+            .map(|input| input.id)
+            .collect::<Vec<_>>()
+    );
+
+    let mut builder = GraphBuilder::new();
+    builder.input(DType::F32, Shape::from(&[2]));
+    let forwarded = builder.input(DType::F32, Shape::from(&[2]));
+    builder.output(&forwarded);
+    let mut hole = builder.build().unwrap();
+    hole.inputs.remove(0);
+    assert!(hole.validate().is_ok());
+    assert!(matches!(
+        rt.plan_split(&hole, GPU, &HashMap::new()),
+        Err(SplitPlanError::InvalidInput { tensor }) if tensor == forwarded.id
+    ));
+}
+
+#[test]
+fn native_byte_ceiling_is_checked_at_one_word_resolution() {
+    let mut cpu = profile("cpu", 40, 0, 20);
+    cpu.max_dim = u32::MAX;
+    let mut gpu = profile("gpu", 5000, 700, 20);
+    gpu.max_dim = u32::MAX;
+    let mut rt = Runtime::new(cpu);
+    assert_eq!(rt.register("gpu", gpu), GPU);
+    for words in [4_194_304, 4_194_305] {
+        let mut builder = GraphBuilder::new();
+        let input = builder.input(DType::F32, Shape::from(&[1, words]));
+        let output = builder.neg(&input);
+        builder.output(&output);
+        let graph = builder.build().unwrap();
+        let result = rt.plan_split(&graph, GPU, &HashMap::new());
+        if words == 4_194_304 {
+            let selected = result.unwrap();
+            let output = &selected.plan().outputs[0];
+            assert_eq!(output.shape.byte_size(output.dtype), Some(16_777_216));
+        } else {
+            assert!(
+                matches!(result, Err(SplitPlanError::UnsupportedTensor { tensor }) if tensor == input.id)
+            );
+        }
+    }
+}

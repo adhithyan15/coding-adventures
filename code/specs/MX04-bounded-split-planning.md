@@ -13,8 +13,12 @@ result rank and dimension maxima.
 The search admits F32 Add, Neg and MatMul and forwards graph inputs at
 CPU ingress. It accepts up to 64 operations, 128 tensor descriptors, 128
 inputs, 128 ordered outputs and 512 operand references. Each tensor has
-rank at most four and a checked logical extent of at most 64 MiB. Input
-descriptors must match the tensor table and have distinct IDs. Graphs
+rank at most four and a checked logical extent of at most 16 MiB, the
+current native dispatch interoperability ceiling. Snapshot caps separately
+limit the sum of live buffers on each executor. Input descriptors must
+match the tensor table and occupy the lowest contiguous block of IDs.
+Their supplied order is preserved. Each Compute operation must define the
+next fresh TensorId in topological order. Graphs
 with embedded literals, other operation forms, or more than eight
 operations that can run on both executors receive typed errors.
 

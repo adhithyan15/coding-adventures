@@ -12,7 +12,8 @@ const MAX_OPS: usize = 64;
 const MAX_TENSORS: usize = 128;
 const MAX_CHOICES: usize = 8;
 const MAX_TENSOR_RANK: usize = 4;
-const MAX_TENSOR_BYTES: u64 = 64 * 1024 * 1024;
+// Individual tensor extent supported by the current native dispatchers.
+const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The exact selected schedule and its logical placement estimates.
 #[derive(Debug)]
@@ -66,6 +67,11 @@ pub enum SplitPlanError {
     },
     InvalidInput {
         tensor: TensorId,
+    },
+    NonCanonicalOutput {
+        op_index: usize,
+        expected: TensorId,
+        actual: TensorId,
     },
     InvalidAccelerator {
         executor: ExecutorId,
@@ -246,8 +252,24 @@ fn validate_workload(graph: &Graph) -> Result<(), SplitPlanError> {
     graph.validate().map_err(SplitPlanError::InvalidGraph)?;
     let mut inputs = HashSet::new();
     for input in &graph.inputs {
-        if graph.tensor(input.id) != Some(input) || !inputs.insert(input.id) {
+        if input.id.0 as usize >= graph.inputs.len()
+            || graph.tensor(input.id) != Some(input)
+            || !inputs.insert(input.id)
+        {
             return Err(SplitPlanError::InvalidInput { tensor: input.id });
+        }
+    }
+    // This workload has no literals. MX01 reserves the first IDs for
+    // inputs and assigns each subsequent operation the next fresh ID.
+    for (op_index, op) in graph.ops.iter().enumerate() {
+        let expected = TensorId((graph.inputs.len() + op_index) as u32);
+        let actual = op.output();
+        if actual != expected {
+            return Err(SplitPlanError::NonCanonicalOutput {
+                op_index,
+                expected,
+                actual,
+            });
         }
     }
     Ok(())

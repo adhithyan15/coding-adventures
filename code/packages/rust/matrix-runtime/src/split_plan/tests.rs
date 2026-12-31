@@ -179,7 +179,7 @@ fn generated_graph(seed: u64) -> Graph {
         let x = sample(values.len());
         let y = sample(values.len());
         let value = match sample(5) {
-            0 | 1 | 2 => g.matmul(&values[x], &values[y]),
+            0..=2 => g.matmul(&values[x], &values[y]),
             3 => g.neg(&values[x]),
             _ => g.add(&values[x], &values[y]),
         };
