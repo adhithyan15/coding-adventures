@@ -1,4 +1,5 @@
 /_build/
 /cover/
 /deps/
+CHANGELOG.md
 *.beam

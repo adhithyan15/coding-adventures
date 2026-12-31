@@ -36,6 +36,7 @@ defmodule CodingAdventures.Graph do
   defdelegate is_connected?(graph), to: Graph
   defdelegate connected_components(graph), to: Graph
   defdelegate has_cycle?(graph), to: Graph
+  defdelegate is_bipartite?(graph), to: Graph
   defdelegate shortest_path(graph, start, finish), to: Graph
   defdelegate minimum_spanning_tree(graph), to: Graph
 end

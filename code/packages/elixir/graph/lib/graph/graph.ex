@@ -576,6 +576,63 @@ defmodule CodingAdventures.Graph.Graph do
     end) == :cycle
   end
 
+  @doc """
+  Returns whether every component can be colored with two colors.
+
+  The frontier is an Erlang queue rather than a recursive walk. A node gets
+  its color when it enters the queue, so an edge to an already-colored node
+  can be checked immediately. This also makes a self-loop a conflict.
+  """
+  @spec is_bipartite?(t()) :: boolean()
+  def is_bipartite?(graph) do
+    graph
+    |> nodes()
+    |> Enum.reduce_while(%{}, fn start, colors ->
+      if Map.has_key?(colors, start) do
+        {:cont, colors}
+      else
+        queue = :queue.in(start, :queue.new())
+
+        case color_component(graph, queue, Map.put(colors, start, 0)) do
+          {:ok, next_colors} -> {:cont, next_colors}
+          :conflict -> {:halt, :conflict}
+        end
+      end
+    end) != :conflict
+  end
+
+  defp color_component(graph, queue, colors) do
+    case :queue.out(queue) do
+      {:empty, _queue} ->
+        {:ok, colors}
+
+      {{:value, node}, remaining} ->
+        # Every enqueued node came from nodes/1 or a successful neighbor
+        # lookup. A missing node is an invariant failure, not an empty list.
+        {:ok, adjacent} = neighbors(graph, node)
+        color = Map.fetch!(colors, node)
+
+        next =
+          Enum.reduce_while(adjacent, {remaining, colors}, fn neighbor, {frontier, seen} ->
+            case Map.fetch(seen, neighbor) do
+              {:ok, ^color} ->
+                {:halt, :conflict}
+
+              {:ok, _other} ->
+                {:cont, {frontier, seen}}
+
+              :error ->
+                {:cont, {:queue.in(neighbor, frontier), Map.put(seen, neighbor, 1 - color)}}
+            end
+          end)
+
+        case next do
+          :conflict -> :conflict
+          {frontier, seen} -> color_component(graph, frontier, seen)
+        end
+    end
+  end
+
   @spec shortest_path(t(), String.t(), String.t()) :: [String.t()]
   def shortest_path(graph, start, finish) do
     cond do

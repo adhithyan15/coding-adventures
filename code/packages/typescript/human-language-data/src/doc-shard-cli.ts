@@ -193,6 +193,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    path: "code/packages/elixir/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 107 `##` sections, newest at the top. One of them is not an `HL-` entry
     // (`## Three rules this work keeps re-deriving`), which is why the shard
     // name is derived from the heading text rather than from an id pattern —
