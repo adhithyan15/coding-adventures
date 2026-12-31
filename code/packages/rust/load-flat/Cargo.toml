@@ -1,0 +1,12 @@
+[package]
+name = "load-flat"
+version = "0.1.0"
+edition = "2021"
+description = "VOS pool implementation (VOS-C18 i): the flat image decoder — one segment, raw bytes, one entry address"
+
+[lib]
+name = "load_flat"
+path = "src/lib.rs"
+
+[dependencies]
+load = { path = "../load" }
