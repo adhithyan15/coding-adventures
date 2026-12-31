@@ -128,8 +128,8 @@ values of the failing examples have not been confirmed by running code.
 
 ## Evidence to carry into the v2 interface
 
-The current v1 document has 352 checked declarations. Its 108 examples
-include 13 model-only cases and 95 cases that call graph operations.
+The current v1 document has 354 checked declarations. Its 110 examples
+include 13 model-only cases and 97 cases that call graph operations.
 The old corpus had no example or claim referencing ten declared operations.
 The added examples cover those ten. Across examples and claims, all 45
 operations now have at least one direct reference.
@@ -137,7 +137,7 @@ operations now have at least one direct reference.
 | Evidence | Acceptance for the v2 pilot |
 |---|---|
 | Eight models and 13 model-only examples | Evaluate the same cases independently of the adjacency implementation. Retain a v1 fixture replay for a model that still has no equivalent v2 declaration. |
-| 95 operation examples and 20 claims | Keep names and expected values when moving the operations to ports. Bind all operation examples to generated conformance. Replay the 20 claims with reachable graphs and preserve insertion-order variations. |
+| 97 operation examples and 20 claims | Keep names and expected values when moving the operations to ports. Bind all operation examples to generated conformance. Replay the 20 claims with reachable graphs and preserve insertion-order variations. |
 | 63 hostile input declarations | Keep the declared target, predicates and expected error case. Test ties between refusals so the existing precedence rules survive. |
 | 45 bound declarations, 45 label declarations and two assumption blocks | Retain the rows and declared effects. Replay the v1 evidence until equivalent v2 checks exist and record which checks are still unrun. |
 
@@ -198,7 +198,7 @@ cycle finding and escaping have **no reference model**. They rest on examples an
 ## Checking the file
 
 The checker is `coding_adventures_warrant_grammar`. It parses and type-checks this document
-(352 declarations) and evaluates the 13 model-only examples. The Rust
+(354 declarations) and evaluates the 13 model-only examples. The Rust
 Warrant suite discovers contracts under `code/specs/contracts/` in
 `warrant-grammar/tests/v0_compat.rs`.
 
@@ -214,7 +214,7 @@ Warrant suite discovers contracts under `code/specs/contracts/` in
 | Q6 | Is the closed DOT attribute set enough? | eight keys | Keep; add a key when a caller needs it. Never `URL` or `href` |
 | Q7 | Mermaid ids become `n0`, `n1`; readable ids are lost | synthetic ids | Keep: readable ids are not injective or safe for arbitrary names |
 | Q8 | Are `__proto__`-style names legal? | yes, ordinary | Keep. VER37 W3705 governs interface member names, not data |
-| Q9 | Should `affected_nodes` keep ignoring unknown names? | yes | Keep: the build tool passes removed packages |
+| Q9 | Should `affected_nodes` keep ignoring unknown names? | yes | Keep: the build tool passes removed packages. Count all supplied names against the graph's node limit before filtering or deduplicating |
 | Q10 | Should the port grouping and the value-passing form move to `profile interface` when it lands (VER37 §3)? | plain `v1` | Yes; one mechanical rewrite, same error codes |
 
 Consumers that a fix must rebuild and check: `cli-builder` (uses `hasCycle`,

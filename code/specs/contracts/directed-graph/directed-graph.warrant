@@ -953,6 +953,10 @@ warrant directed_graph v1
     affected_nodes(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), [b"7a7a"]) == Ok([])
   example affected_on_a_cycle:
     affected_nodes(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), [b"61"]) == Ok([b"61", b"62", b"63"])
+  example affected_names_at_limit:
+    affected_nodes(Graph(false, tiny(), [], [], []), [b"7a", b"7a"]) == Ok([])
+  example affected_names_above_limit:
+    affected_nodes(Graph(false, tiny(), [], [], []), [b"7a", b"7a", b"7a"]) == Err(GraphError.NODE_LIMIT_EXCEEDED)
 
   -- ---- labeled graphs ----------------------------------------------------------------------
   example new_labeled_graph_is_empty:
