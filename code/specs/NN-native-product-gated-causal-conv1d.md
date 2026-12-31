@@ -43,23 +43,29 @@ computes
 
 ```text
 gate = Exp(Min(z, 0)) / (1 + Exp(-Abs(z)))
-prediction = ((Tanh(a) * gate) * gain) + bias
+activated = Tanh(Min(Max(a, -10), 10))
+prediction = ((activated * gate) * gain) + bias
 ```
 
 Both exponential arguments are nonpositive, so large finite logits
 cannot overflow an exponential. Native exponentiation and underflow
-follow the chosen executor's F32 behavior. Readout operations are
+follow the chosen executor's F32 behavior. The tanh-domain guard keeps
+that operation in the interval [−10, 10] on every executor. Clamping at
+the endpoints preserves the rounded real F32 tanh: for `|a|>=10`,
+`1-tanh(|a|) <= 2/(exp(20)+1) < 4.13e-9 < 2^-25`,
+the half-gap below one. The computed hardware approximation still
+uses the backend's F32 implementation. Readout operations are
 separate MatrixIR Mul and Add nodes. Backends may differ in F32
 rounding inside MatMul and in the low bits of Tanh, Exp and Div.
-The graph contains only Const, MatMul, Add, Tanh, Abs, Neg, Exp, Min,
+The graph contains only Const, MatMul, Add, Tanh, Abs, Neg, Exp, Min, Max,
 Div and Mul. It does not select a device or configure fallback.
 
 ## Bounds
 
 Let `R = 1 + min(K-1, floor((T-1)/D))` be the count of reachable taps
 and `A = sum(j=0..R-1, T-j*D)` the number of active timestep/tap pairs.
-There are `2R + 6 + 4A + 11T` operations, at most 1,286, and both
+There are `2R + 8 + 4A + 13T` operations, at most 1,352, and both
 sets of MatMuls perform a total of `2*B*I*O*A` multiply-accumulate
-terms, at most 7,471,104. The graph describes at most 10,723,328 bytes
+terms, at most 7,471,104. The graph describes at most 11,280,384 bytes
 of F32 tensors, counting literal bytes and their value descriptors
 separately, and each tensor holds at most 8,192 bytes.
