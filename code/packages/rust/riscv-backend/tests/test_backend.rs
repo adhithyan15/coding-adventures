@@ -2811,3 +2811,69 @@ fn compares_two_spilled_wide_pairs_under_mixed_width_pressure() {
     ];
     assert_eq!(compile_and_run(&cir), 1);
 }
+
+/// A1 wrap family (migration slice 5): the RISC-V backend lowers wrap
+/// ops exactly like their plain family — RV32 wraps mod 2^32 natively
+/// and the narrow mask restores the CIR type's width.
+fn wrap_binop(op: &str, ty: &str, a: i64, b: i64) -> i32 {
+    compile_and_run(&[
+        ci("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+        ci("const_i64", Some("b"), vec![CIROperand::Int(b)], "i64"),
+        ci(
+            op,
+            Some("c"),
+            vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+            ty,
+        ),
+        ci("ret_i32", None, vec![CIROperand::Var("c".into())], "i32"),
+    ])
+}
+
+#[test]
+fn wrap_ops_execute_with_narrow_masks() {
+    assert_eq!(wrap_binop("int_add_wrap", "u8", 200, 100), 44);
+    assert_eq!(wrap_binop("int_add_wrap", "u8", 255, 1), 0);
+    assert_eq!(wrap_binop("int_sub_wrap", "u8", 0, 1), 255);
+    assert_eq!(wrap_binop("int_mul_wrap", "u8", 16, 16), 0);
+    assert_eq!(wrap_binop("int_mul_wrap", "u16", 256, 256), 0);
+    assert_eq!(wrap_binop("int_add_wrap", "u32", 0xFFFF_FFFF, 1), 0);
+}
+
+#[test]
+fn wrap_neg_masks() {
+    let ret = compile_and_run(&[
+        ci("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
+        ci(
+            "int_neg_wrap",
+            Some("c"),
+            vec![CIROperand::Var("a".into())],
+            "u8",
+        ),
+        ci("ret_i32", None, vec![CIROperand::Var("c".into())], "i32"),
+    ]);
+    assert_eq!(ret, 255);
+}
+
+#[test]
+fn wrap_shl_refuses_without_trap_equivalent() {
+    let cir = [ci(
+        "int_shl_wrap",
+        Some("c"),
+        vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+        "u8",
+    )];
+    let err = compile(&ctx("main", &[], "i32"), &cir).expect_err("no RV32 shift trap");
+    assert!(matches!(err, BackendError::UnsupportedOp(op) if op == "int_shl_wrap"));
+}
+
+#[test]
+fn wrap_over_float_refuses_as_malformed() {
+    let cir = [ci(
+        "int_add_wrap",
+        Some("c"),
+        vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+        "f64",
+    )];
+    let err = compile(&ctx("main", &[], "i32"), &cir).expect_err("float wrap is malformed");
+    assert!(matches!(err, BackendError::UnsupportedOp(op) if op == "int_add_wrap"));
+}

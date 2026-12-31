@@ -860,6 +860,28 @@ impl Lowerer {
 
     fn lower(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
         let op = instr.op.as_str();
+        // A1 wrap family (migration slice 5): lower exactly like the
+        // plain family — RV32 arithmetic already wraps mod 2^32 and
+        // `mask_unsigned` restores narrow widths. `int_shl_wrap`
+        // refuses: the amount trap has no RV32 equivalent. A float hint
+        // on a wrap op is malformed IR (the interpreter fails closed);
+        // refuse it rather than emitting a float service call.
+        let owned_op;
+        let op = if let Some(family) = op
+            .strip_prefix("int_")
+            .and_then(|s| s.strip_suffix("_wrap"))
+        {
+            if family == "shl" {
+                return Err(BackendError::UnsupportedOp(instr.op.clone()));
+            }
+            if matches!(instr.ty.as_str(), "f32" | "f64") {
+                return Err(BackendError::UnsupportedOp(instr.op.clone()));
+            }
+            owned_op = format!("{family}_{}", instr.ty);
+            owned_op.as_str()
+        } else {
+            op
+        };
         if op == "ret_void" {
             self.restore_stack_frame();
             self.words.push(RET_WORD);
