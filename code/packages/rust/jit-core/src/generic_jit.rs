@@ -1206,6 +1206,28 @@ fn emit_width_mask(code: &mut Vec<u8>, reg: u8, op: &str) {
     }
 }
 
+/// The A1 wrap ops carry their width in the CIR type, not an op suffix
+/// (they are type-first so no family prefix can claim them). Same table
+/// as [`narrow_width_bits`], keyed by the type instead of the mnemonic.
+fn narrow_width_bits_ty(ty: &str) -> Option<u8> {
+    match ty {
+        "u4" => Some(4),
+        "u8" => Some(8),
+        "u16" => Some(16),
+        "u32" => Some(32),
+        _ => None,
+    }
+}
+
+/// Emit a `MASK_WIDTH` for a wrap op from its CIR type.
+fn emit_width_mask_ty(code: &mut Vec<u8>, reg: u8, ty: &str) {
+    if let Some(bits) = narrow_width_bits_ty(ty) {
+        code.push(opcode::MASK_WIDTH);
+        code.push(reg);
+        code.push(bits);
+    }
+}
+
 /// The JIT opcode for a LANG83 PR6c binary IEEE op, or `None`.
 fn ieee_f64_binop(op: &str) -> Option<u8> {
     match op {
@@ -1615,6 +1637,39 @@ fn compile_to_bytecode(
             continue;
         }
 
+        // LANG83 A1 wrap family. Same wrapping ALU ops as the suffixed
+        // tier, but the width rides the CIR type, not the mnemonic. The
+        // JIT never had vm-core's `u8_wrap` flag, so there is nothing to
+        // ignore: the mask is the whole semantics. `int_shl_wrap`
+        // refuses like every other shift — the JIT has no shift opcode,
+        // and fallback runs the interpreter, which traps out-of-range
+        // amounts there.
+        if let Some(opc) = match op {
+            "int_add_wrap" => Some(opcode::ADD_I64),
+            "int_sub_wrap" => Some(opcode::SUB_I64),
+            "int_mul_wrap" => Some(opcode::MUL_I64),
+            _ => None,
+        } {
+            let dest = instr.dest.as_deref()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            code.extend_from_slice(&[opc, didx, a, b]);
+            emit_width_mask_ty(&mut code, didx, &instr.ty);
+            continue;
+        }
+        if op == "int_neg_wrap" {
+            let dest = instr.dest.as_deref()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            let s = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            code.extend_from_slice(&[opcode::NEG_I64, didx, s]);
+            emit_width_mask_ty(&mut code, didx, &instr.ty);
+            continue;
+        }
+        if op == "int_shl_wrap" {
+            return None;
+        }
+
         // LANG83 PR1b `trap "<kind>"`: the kind (an IIR `Operand::Str`, lifted
         // to a CIR `Var`) must be in the closed table; anything else is
         // malformed IR and refuses compilation.
@@ -1982,6 +2037,58 @@ mod tests {
         assert_eq!(run(i64::MAX), Ok(-i64::MAX));
         assert_eq!(run(0), Ok(0));
         assert_eq!(run(i64::MIN), Err("trap: Trap.Overflow".into()));
+    }
+
+    /// Compile `op a b` with the width in the CIR type (the A1 wrap
+    /// family is type-first, not suffixed) and run it.
+    fn run_wrap_binop(op: &str, ty: &str, a: i64, b: i64) -> i64 {
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+            CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(b)], "i64"),
+            CIRInstr::new(op, Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], ty),
+            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+        ];
+        let j = jit_no_builtins();
+        let bin = j.compile(&cir).expect("wrap op compiles");
+        j.run(&bin, &[]).as_i64().expect("i64 result")
+    }
+
+    /// The A1 wrap family reduces modulo the CIR type's width: the same
+    /// vectors the interpreter checks, on the compiled tier.
+    #[test]
+    fn wrap_ops_mask_by_cir_type() {
+        assert_eq!(run_wrap_binop("int_add_wrap", "u8", 200, 100), 44);
+        assert_eq!(run_wrap_binop("int_add_wrap", "u8", 255, 1), 0);
+        assert_eq!(run_wrap_binop("int_sub_wrap", "u8", 0, 1), 255);
+        assert_eq!(run_wrap_binop("int_mul_wrap", "u8", 16, 16), 0);
+        assert_eq!(run_wrap_binop("int_add_wrap", "u4", 8, 8), 0);
+        assert_eq!(run_wrap_binop("int_add_wrap", "u16", 0xFFFF, 1), 0);
+        assert_eq!(run_wrap_binop("int_mul_wrap", "u32", 0x1_0000, 0x1_0000), 0);
+        assert_eq!(run_wrap_binop("int_add_wrap", "i64", i64::MAX, 1), i64::MIN);
+        assert_eq!(run_wrap_binop("int_mul_wrap", "i64", i64::MIN, -1), i64::MIN);
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
+            CIRInstr::new("int_neg_wrap", Some("c"), vec![CIROperand::Var("a".into())], "u8"),
+            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+        ];
+        let j = jit_no_builtins();
+        let bin = j.compile(&cir).expect("neg wrap compiles");
+        assert_eq!(j.run(&bin, &[]).as_i64(), Some(255));
+    }
+
+    /// `int_shl_wrap` refuses compilation like every other shift; the
+    /// fallback interpreter traps out-of-range amounts there.
+    #[test]
+    fn shl_wrap_refuses_compilation() {
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
+            CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(7)], "i64"),
+            CIRInstr::new("int_shl_wrap", Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "u8"),
+            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+        ];
+        assert!(jit_no_builtins().compile(&cir).is_none());
     }
 
     /// The checked ops get their own opcodes — never the wrapping `ADD_I64`
