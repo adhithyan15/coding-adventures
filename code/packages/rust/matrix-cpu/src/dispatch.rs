@@ -6,6 +6,7 @@
 
 use crate::buffers::BufferStore;
 use crate::eval;
+use crate::{ComputeEvent, ComputeObserver, ComputePhase};
 use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
 use executor_protocol::OpTiming;
 use matrix_ir::{DType, Op, Shape, TensorId};
@@ -23,7 +24,11 @@ use std::collections::HashMap;
 ///
 /// This closes the panic-on-malicious-shape attack surface that
 /// arises when a graph claims a shape larger than its actual buffer.
-pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
+pub fn run(
+    buffers: &mut BufferStore,
+    graph: &ComputeGraph,
+    observation: Option<(u64, &ComputeObserver)>,
+) -> Result<Vec<OpTiming>, String> {
     // 16 MiB max per tensor for V1 — generous for a CPU executor while
     // still bounding a malicious graph's DoS impact.  Tunable.
     const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
@@ -146,11 +151,26 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
                         op_idx, executor.0
                     ));
                 }
-                exec_compute(buffers, graph, op)?;
-                timings.push(OpTiming {
-                    op_index: op_idx as u32,
-                    ns: 0,
-                });
+                let op_index = op_idx as u32;
+                if let Some((job_id, observe)) = observation {
+                    observe(ComputeEvent {
+                        job_id,
+                        op_index,
+                        phase: ComputePhase::Start,
+                    });
+                }
+                let result = exec_compute(buffers, graph, op);
+                if let Some((job_id, observe)) = observation {
+                    observe(ComputeEvent {
+                        job_id,
+                        op_index,
+                        phase: ComputePhase::Finish {
+                            succeeded: result.is_ok(),
+                        },
+                    });
+                }
+                result?;
+                timings.push(OpTiming { op_index, ns: 0 });
             }
         }
     }
