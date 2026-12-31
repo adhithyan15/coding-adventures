@@ -8702,7 +8702,9 @@ dependencies = [
 name = "iir-engine-matrix"
 version = "0.1.0"
 dependencies = [
+ "iir-builtin-lowering",
  "interpreter-ir",
+ "jit-core",
  "tempfile",
  "twig-aot",
  "vm-core",

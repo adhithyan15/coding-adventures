@@ -12,7 +12,13 @@
 use iir_engine_matrix::{cases, driver, oracle};
 
 /// (engine, case-name suffix, issue) — the only permitted divergences.
-const RATCHET: &[(&str, &str, u32)] = &[("aarch64", "_64", 24335), ("aarch64", "_-1", 24335)];
+const RATCHET: &[(&str, &str, u32)] = &[
+    ("aarch64", "_64", 24335),
+    ("aarch64", "_-1", 24335),
+    // Executed proof of #24434: the folder maps negative amounts to 63
+    // (`as u32` then `min`) while vm-core clamps them to 0.
+    ("jit", "_-1", 24434),
+];
 
 #[test]
 fn every_driver_agrees_with_the_oracle_on_shifts() {

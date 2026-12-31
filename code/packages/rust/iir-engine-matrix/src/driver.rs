@@ -22,7 +22,7 @@ pub trait Driver {
 
 /// Every driver the matrix checks, in order.
 pub fn all() -> Vec<Box<dyn Driver>> {
-    vec![Box::new(Aarch64)]
+    vec![Box::new(Aarch64), Box::new(Jit)]
 }
 
 /// `aarch64`: `twig-aot` compiles the module to a Mach-O executable which
@@ -88,5 +88,45 @@ impl Driver for Aarch64 {
     #[cfg(not(unix))]
     fn run(&self, _module: &IIRModule) -> Outcome {
         Outcome::Crashed("aarch64 driver needs a Unix host".to_string())
+    }
+}
+
+/// `jit`: the same module through `jit-core`'s tiered engine
+/// (`GenericCirJit`), compiled eagerly. The honesty rule mirrors
+/// `nib_conformance`'s JIT column: only a function the backend compiled
+/// counts — a decline is reported explicitly and never silently
+/// re-executed by the interpreter, which would just echo the oracle.
+pub struct Jit;
+
+impl Driver for Jit {
+    fn name(&self) -> &'static str {
+        "jit"
+    }
+
+    fn run(&self, module: &IIRModule) -> Outcome {
+        let mut module = module.clone();
+        iir_builtin_lowering::lower_global_io(&mut module);
+        if iir_builtin_lowering::lower_closures_to_heap(&mut module).is_err() {
+            return Outcome::Crashed("jit driver: closure lowering refused".to_string());
+        }
+        if iir_builtin_lowering::lower_heap_builtins(&mut module).is_err() {
+            return Outcome::Crashed("jit driver: heap lowering refused".to_string());
+        }
+        iir_builtin_lowering::intern_symbols_structural(&mut module);
+        let mut vm = vm_core::VMCore::new();
+        let backend = jit_core::GenericCirJit::new();
+        let mut jit = jit_core::core::JITCore::new(&mut vm, Box::new(backend));
+        let _ = jit.compile(&mut vm, &module, "main");
+        if !jit.is_compiled("main") {
+            return Outcome::Crashed("jit declined to compile".to_string());
+        }
+        match jit.execute(&mut vm, &mut module, "main", &[]) {
+            Ok(value) => match value.and_then(|v| v.as_i64()) {
+                Some(n) => Outcome::Value(n),
+                None => Outcome::Crashed("jit returned no integer".to_string()),
+            },
+            Err(vm_core::VMError::Trap { kind, .. }) => Outcome::Trap(kind),
+            Err(e) => Outcome::Crashed(format!("jit error: {e:?}")),
+        }
     }
 }
