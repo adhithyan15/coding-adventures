@@ -317,3 +317,30 @@ terminal address errors. This direct API contract is separate from instruction
 Use the same full-frame comparator for two isolated controls: a typed rejection
 with a leaked zero into the even neighbor, and a write that omits requested bit
 17. The matrix is finite accessor conformance, not a physical-hardware claim.
+
+## Signed H/C/V/N trace and full frames
+
+Replay the existing functional simulator program at origin zero with long
+`H 100D`, `C 102D`, `V 102D`, and `N 102D`, followed by the loaded `Z 0F`.
+Step the four arithmetic orders in both public engines from identical literal
+frames with zero accumulator and the long operands `H = 2^27` and
+`R = -2^27` in 35-bit two's complement. Only the program and its operands
+occupy memory at entry.
+
+The independent oracle checks every trace field and the entire frame after
+each step. SCR advances by one, and the order tank receives the literal raw
+instruction. H sets the multiplier to `2^27`, which persists through N.
+Storage, I/O, halt state, and the five-word loaded extent are preserved.
+
+| Order | Raw instruction | 71-bit accumulator | Multiplicand |
+| --- | --- | --- | --- |
+| H 100D | `0x150c9` | `0` | `H` |
+| C 102D | `0x1e0cd` | `2^63` | `R` |
+| V 102D | `0x1f0cd` | `2^63 - 2^56` | `H` |
+| N 102D | `0x160cd` | `2^63` | `H` |
+
+The signed product added by V is `4 * H * R = -2^56`. N adds its opposite.
+V and N both retain the positive multiplier in the long multiplicand tank.
+A wrong-sign V produces `2^63 + 2^56`, an error that can cancel by N. Pass
+the wrong-sign V frame through the live full-frame comparator and require it
+to identify the accumulator.
