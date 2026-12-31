@@ -20,3 +20,53 @@ Use an iterative FIFO frontier (Erlang `:queue`) with a color map updated when a
 The package has no README or changelog today. Add a package README, a new `CHANGELOG.d/_meta.md`, and one correctly ranked heading-digest shard under rule 12. Register the new changelog in `DOC_SHARD_PLANS` so the compiled `--check` gate validates it, then prove the exact compiled render, shard shape, and rank. Insert the registry entry away from queued edits and independently prove clean peer merges retaining both entries. Do not introduce a monolithic `CHANGELOG.md`. Audit rank against main, open PRs, and relevant warehouse refs. Keep the registry-self global cost separate from the graph-only normal plan.
 
 Run full-tree doc-shard/CI-S20, source-boundary, corpus, selected package and validated normal plans. Inspect optional build-tool port flags and distinguish functional closure from false selection before claiming CI efficiency. Check a current-main and P0 corpus-fix integration tree, exact staged source/security review, CI-S19 history scan, private/trigger/open-PR guards, a fresh remote fetch, and exact-head preflight before a single `queue-request v1`. The parent agent is the sole queue comment poster. Queue after real prerequisites with truthful `after:` branches and keep hosted CI pending until observed. No SAT proof is claimed unless an independent solver is run; finite enumeration is model evidence, not SAT.
+
+## Executed local verification
+
+Source commit `24ccece201` has reviewed feature tree
+`576b99bdbd9d5822b1a96485381817e9da20938c`; the package query, facade,
+test, README, rank00010 changelog and DOC_SHARD_PLANS registration are scoped
+to eight paths. The rank heading digest is `6cfb5b47`; the new package had no
+monolith and the local rendered projection is ignored. Independent review
+confirmed no rank conflict and clean pairwise registry merges with queued C#,
+Ruby, Kotlin, C, Dart and OCaml heads. The graph query colors every component
+with an iterative queue and preserves immutable graph values.
+
+Task-owned, archive-verified OTP 27.3.4 and Elixir/Mix 1.18.4 ran the full
+package `mix deps.get && mix test --cover`: 11 tests, 0 failures, 86.21% total
+coverage and 85.61% on the Graph module (log SHA-256
+`f8f17a57512b98214df19d99da5243c9d3898c446223558fa920f56291040825`).
+A copied standalone Mix path-dependency consumer exercised the public facade:
+1 test, 0 failures (log SHA-256
+`617b4fd044e8453512c13cb66c12fa9db43ce1a7c22d07e39c05e65432155286`).
+The test's independent satisfying-color assignment model covers all 1,099
+undirected edge subsets with loops through four vertices in both graph
+representations, plus 32 seeded 32-step add/remove replays per representation,
+a fabricated wrong-result rejection through the same predicate, observable
+read-only snapshots and an 8,192-edge depth case. Task-owned Z3 additionally
+cross-checked only the finite model's coloring correspondence for those
+1,099 subsets (log SHA-256
+`af1aaea80126f6342365f6d0ea44df2872a1506dfdd208ed41936166809a8da6`);
+the solver did not execute the Elixir query or prove arbitrary graph sizes.
+
+The first feature-only registered changelog tree exposed four required
+doc-shard guard failures, filed as P0 #24451. Its reviewed prerequisite is
+`warehouse/doc-shard-registration-guards-main-9119@8172615f3524ab6fd6720be6f6ac81aa666c73a5`.
+On current `main@84a090452911de0181f69076252d0c4aeee325c2`, guard, corpus
+fix `warehouse/corpus-comment-only-main@62a4ae10`, and this feature merge
+cleanly in both orders to tree `5884fad8c9bb4447c3b3035cb46e9ae7ff178adc`.
+The Elixir package subtree, DOC_SHARD_PLANS entry, guard test and Books
+workflow blobs retain their separately reviewed identities. Complete
+doc-shard Vitest passes 1,041/1,041 (log SHA-256
+`5ebc949d2ecec58f7475e25aa886c3f37dbb6707c278859a2ffc97e2b3620ea3`),
+the focused P0 corpus consumer suite passes 6/6 (log SHA-256
+`493e45dc57fbd70dc6c8a8ec7b60c71a42abf5d8e95b6b46e519adad10695853`),
+and compiled doc-shard global `--check`, CI-S20 with no new violations
+(log SHA-256 `07897e4e2cd1dbb42f28fc029b52e060dc999772d4c34ab06b26568c6ec5ec4f`),
+sync-boundary and corpus validation 210/328 pass. The ancestor-valid feature
+plan after guard and corpus (JSON SHA-256
+`e32b390544907857e0b03b6f60aee936c5c88029ea5dde98018a88e1cfe2b899`)
+has nine affected packages, only human-language-corpus among 33 special
+flags, force false and all optional build-tool ports false. These are local
+integration results; hosted CI, exact current-main release head and CI-S19
+remote preflight remain pending. Queue after the guard and corpus branches.
