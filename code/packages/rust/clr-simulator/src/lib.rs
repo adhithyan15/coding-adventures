@@ -1064,6 +1064,9 @@ pub fn assemble_clr(instructions: &[Vec<u8>]) -> Vec<u8> {
     instructions.iter().flatten().copied().collect()
 }
 
+/// Validating, recording, fault-injectable harness around the oracle.
+pub mod fake;
+
 // ===========================================================================
 // Tests
 // ===========================================================================
