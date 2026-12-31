@@ -103,11 +103,30 @@ rule_name = body ;
 | `(a b)` | Group — explicit grouping |
 | `[a]` | Optional — match `a` zero or one times |
 | `{a}` | Repetition — match `a` zero or more times |
+| `&a` | Positive lookahead — succeed if `a` matches here |
+| `!a` | Negative lookahead — succeed if `a` fails here |
 | `"literal"` | Literal token value |
 | `UPPER_CASE` | Token reference (defined in `.tokens` file) |
 | `lower_case` | Rule reference (defined elsewhere in this file) |
 
 The **first rule** in the file is the start symbol.
+
+#### Lookahead predicates
+
+Each prefix operator applies to one grammar element. In `&a b`, the
+predicate tests `a` and the next element matches `b`. Write `&(a b)`
+to test the entire sequence or `!(a | b)` to test the alternatives together.
+Both operators leave the parser at the original token position and contribute
+no children to the parse tree. Use ordinary grammar elements to consume
+the tokens the rule should match.
+
+Check that the target parser supports these operators. The
+[generated Warrant parser requirements](VER04za-warrant-generated-parsers.md#3-the-generated-parsers-contract)
+require generation to check that the grammar is LL(k) for a stated small
+bound. It rejects reachable cycles that can return to the same rule without
+consuming a token, and repetitions whose bodies can succeed without
+consuming a token. The
+[authoring guide](../grammars/README.md#lookahead) has a complete example.
 
 ---
 

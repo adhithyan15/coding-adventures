@@ -70,6 +70,41 @@ consume. For token adjacency and automatic semicolon insertion, check
 [the F11 extension](../specs/F11-grammar-token-adjacency-predicates.md) and
 the target parser's support.
 
+### Lookahead
+
+Use `&element` to require a match at the current token or `!element` to
+require a failed match there. The next element starts at the same token.
+Parentheses let one predicate inspect a sequence or a choice. For example,
+create this pair.
+
+`entry.tokens`
+
+```text
+skip:
+  SPACE = /[ \t]+/
+
+NAME = /[a-z]+/
+EQUAL = "="
+NUMBER = /[0-9]+/
+```
+
+`entry.grammar`
+
+```text
+entry = &(NAME EQUAL) NAME EQUAL NUMBER | !("let" | NAME EQUAL) NAME ;
+```
+
+`a = 2` matches the first branch. Its predicate checks the name and
+equals sign, then `NAME EQUAL NUMBER` consumes them and the number.
+`a` matches the second branch. `let` fails the second branch's predicate.
+`a =` fails because the assignment is missing a number and the second branch
+refuses an assignment prefix.
+
+The [Warrant grammar](warrant/warrant.grammar) uses `!"v2"` to keep
+an invalid v2 header out of the legacy branch. See the
+[format reference](../specs/grammar-tools.md#lookahead-predicates) for
+operand binding and the checks required for generated Warrant parsers.
+
 ## Check the pair
 
 With the Python `grammar_tools` package available, parse and validate both
