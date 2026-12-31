@@ -60,3 +60,42 @@ fn every_driver_agrees_with_the_oracle_on_shifts() {
         "ratchet table is empty; the boundary needs re-deriving"
     );
 }
+
+/// The overflow ratchet: permitted divergences, same rules as above.
+/// Starts empty: the first run discovers what the engines do, and every
+/// entry added here names the issue that owns the reconciliation.
+const OVERFLOW_RATCHET: &[(&str, &str, u32)] = &[];
+
+#[test]
+fn every_driver_agrees_with_the_oracle_on_int_overflow() {
+    let drivers = driver::all();
+    let mut failures = Vec::new();
+    for case in cases::int_overflow() {
+        let want = oracle::run(&case.module);
+        for d in &drivers {
+            let got = d.run(&case.module);
+            let pinned = OVERFLOW_RATCHET
+                .iter()
+                .find(|(engine, suffix, _)| *engine == d.name() && case.name.ends_with(suffix));
+            match (want.agrees(&got), pinned) {
+                (true, None) | (false, Some(_)) => {}
+                (false, None) => failures.push(format!(
+                    "NEW divergence {} on {}: oracle {want:?}, driver {got:?} (file it)",
+                    case.name,
+                    d.name(),
+                )),
+                (true, Some((_, _, issue))) => failures.push(format!(
+                    "stale ratchet {} on {}: agreed, update the table and #{issue}",
+                    case.name,
+                    d.name(),
+                )),
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "matrix findings ({}):\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

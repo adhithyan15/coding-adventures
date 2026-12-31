@@ -40,6 +40,8 @@ impl Driver for Aarch64 {
 
     #[cfg(unix)]
     fn run(&self, module: &IIRModule) -> Outcome {
+        use std::io::Read as _;
+
         let dir = match tempfile::tempdir() {
             Ok(dir) => dir,
             Err(e) => return Outcome::Crashed(format!("tempdir: {e}")),
@@ -64,9 +66,21 @@ impl Driver for Aarch64 {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
+                    let mut stderr = String::new();
+                    if let Some(mut err) = child.stderr.take() {
+                        let _ = err.read_to_string(&mut stderr);
+                    }
+                    let _ = child.wait();
                     return match status.code() {
                         Some(code) => Outcome::Value(i64::from(code)),
-                        None => Outcome::Crashed("killed by a signal".to_string()),
+                        // `__twig_trap` names the kind on stderr (`trap:
+                        // Trap.Kind`) before aborting: a signal with that
+                        // line is an observed trap, not a crash. A signal
+                        // without it (segfault, bus error) stays a crash.
+                        None => match trap_kind(&stderr) {
+                            Some(kind) => Outcome::Trap(kind),
+                            None => Outcome::Crashed("killed by a signal".to_string()),
+                        },
                     };
                 }
                 Ok(None) => {
@@ -89,6 +103,20 @@ impl Driver for Aarch64 {
     fn run(&self, _module: &IIRModule) -> Outcome {
         Outcome::Crashed("aarch64 driver needs a Unix host".to_string())
     }
+}
+
+/// The trap kind from a `trap: Trap.Kind` stderr line, if present.
+#[cfg(unix)]
+fn trap_kind(stderr: &str) -> Option<String> {
+    for line in stderr.lines() {
+        if let Some(kind) = line.strip_prefix("trap: ") {
+            let kind = kind.trim();
+            if !kind.is_empty() {
+                return Some(kind.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// `jit`: the same module through `jit-core`'s tiered engine
