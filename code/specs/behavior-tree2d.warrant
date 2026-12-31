@@ -1,0 +1,114 @@
+-- ITEM-50 -- BehaviorTree2D: deterministic pure-integer 2D behavior tree engine
+-- with fixed-capacity BehaviorTree, pure-integer Blackboard, strict CWE-835
+-- cycle/depth/visit-budget guards, and canonical GBT1 binary snapshot codec
+-- with SHA-256 integrity.
+--
+-- Warrant v1 specification for behavior-tree2d.
+
+warrant behavior_tree2d v1
+  error BtError = EmptyTree | NodeLimitExceeded | ChildPoolExceeded | InvalidNodeIndex | InvalidChildCount | InvalidRepeatCount | InvalidBlackboardKey | InvalidCompareOp | InvalidNodeKind | CycleDetected | SharedNodeDetected | UnreachableNode | MaxDepthExceeded | VisitBudgetExceeded | TreeNotValidated | BufferTooSmall | InvalidSnapshotMagic | InvalidSnapshotVersion | InvalidSnapshotLength | ChecksumMismatch | CorruptSnapshotData
+
+  model valid_node_count_model(n: Nat) -> Bool = n >= 1 and n <= 64
+  model valid_depth_model(d: Nat) -> Bool = d >= 1 and d <= 16
+  model valid_visit_budget_model(v: Nat) -> Bool = v <= 128
+  model valid_blackboard_key_model(k: Nat) -> Bool = k < 32
+  model valid_snapshot_len_model(n: Nat) -> Bool = n >= 52 and n <= 872
+
+  op validate_node_count(n: Nat) -> Result<Bool, BtError>
+  op validate_depth(d: Nat) -> Result<Bool, BtError>
+  op validate_visit_budget(v: Nat) -> Result<Bool, BtError>
+  op validate_blackboard_key(k: Nat) -> Result<Bool, BtError>
+  op validate_snapshot_len(n: Nat) -> Result<Bool, BtError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_node_count:
+    n public
+  labels validate_depth:
+    d public
+  labels validate_visit_budget:
+    v public
+  labels validate_blackboard_key:
+    k public
+  labels validate_snapshot_len:
+    n public
+
+  input validate_node_count.n:
+    hostile
+    ensures no_panic, terminates
+  input validate_depth.d:
+    hostile
+    ensures no_panic, terminates
+  input validate_visit_budget.v:
+    hostile
+    ensures no_panic, terminates
+  input validate_blackboard_key.k:
+    hostile
+    ensures no_panic, terminates
+  input validate_snapshot_len.n:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_node_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_depth:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_visit_budget:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_blackboard_key:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_snapshot_len:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example node_count_min:
+    validate_node_count(1) == Ok(true)
+  example node_count_max:
+    validate_node_count(64) == Ok(true)
+  example node_count_zero:
+    validate_node_count(0) == Err(BtError.EmptyTree)
+  example node_count_over:
+    validate_node_count(65) == Err(BtError.NodeLimitExceeded)
+  example depth_min:
+    validate_depth(1) == Ok(true)
+  example depth_max:
+    validate_depth(16) == Ok(true)
+  example depth_over:
+    validate_depth(17) == Err(BtError.MaxDepthExceeded)
+  example visit_budget_max:
+    validate_visit_budget(128) == Ok(true)
+  example visit_budget_over:
+    validate_visit_budget(129) == Err(BtError.VisitBudgetExceeded)
+  example blackboard_key_max:
+    validate_blackboard_key(31) == Ok(true)
+  example blackboard_key_over:
+    validate_blackboard_key(32) == Err(BtError.InvalidBlackboardKey)
+  example snapshot_min_ok:
+    validate_snapshot_len(52) == Ok(true)
+  example snapshot_max_ok:
+    validate_snapshot_len(872) == Ok(true)
+  example snapshot_short:
+    validate_snapshot_len(51) == Err(BtError.InvalidSnapshotLength)
+
+  claim validate_node_count_agrees:
+    forall n: Nat. validate_node_count(n) == (if n == 0 then Err(BtError.EmptyTree) else if n <= 64 then Ok(true) else Err(BtError.NodeLimitExceeded))
+  claim validate_depth_agrees:
+    forall d: Nat. validate_depth(d) == (if valid_depth_model(d) then Ok(true) else Err(BtError.MaxDepthExceeded))
+  claim validate_visit_budget_agrees:
+    forall v: Nat. validate_visit_budget(v) == (if valid_visit_budget_model(v) then Ok(true) else Err(BtError.VisitBudgetExceeded))
+  claim validate_blackboard_key_agrees:
+    forall k: Nat. validate_blackboard_key(k) == (if valid_blackboard_key_model(k) then Ok(true) else Err(BtError.InvalidBlackboardKey))
+  claim validate_snapshot_len_agrees:
+    forall n: Nat. validate_snapshot_len(n) == (if valid_snapshot_len_model(n) then Ok(true) else Err(BtError.InvalidSnapshotLength))

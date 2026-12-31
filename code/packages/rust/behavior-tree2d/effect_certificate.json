@@ -1,0 +1,197 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/behavior-tree2d",
+  "source_digest": "30fbfa08157ff1682d2041f21be834c463efb0a714adf0920dd28ffe5fee48ab",
+  "manifest_digest": "c6f94a4d4751e9cf429f42c6c998d72f4602c00eefbac9645fb5f5eb0a8c7955",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "from_u8",
+      "signature": "pub const fn from_u8(raw: u8) -> Result<Self, BtError>",
+      "effects": []
+    },
+    {
+      "name": "as_u8",
+      "signature": "pub const fn as_u8(self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "eval",
+      "signature": "pub const fn eval(self, lhs: i32, rhs: i32) -> bool",
+      "effects": []
+    },
+    {
+      "name": "validate_node_count",
+      "signature": "pub const fn validate_node_count(n: usize) -> Result<bool, BtError>",
+      "effects": []
+    },
+    {
+      "name": "validate_depth",
+      "signature": "pub const fn validate_depth(d: usize) -> Result<bool, BtError>",
+      "effects": []
+    },
+    {
+      "name": "validate_visit_budget",
+      "signature": "pub const fn validate_visit_budget(v: usize) -> Result<bool, BtError>",
+      "effects": []
+    },
+    {
+      "name": "validate_blackboard_key",
+      "signature": "pub const fn validate_blackboard_key(k: u8) -> Result<bool, BtError>",
+      "effects": []
+    },
+    {
+      "name": "validate_snapshot_len",
+      "signature": "pub const fn validate_snapshot_len(n: usize) -> Result<bool, BtError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "get",
+      "signature": "pub const fn get(&self, key: u8) -> Result<i32, BtError>",
+      "effects": []
+    },
+    {
+      "name": "get_opt",
+      "signature": "pub const fn get_opt(&self, key: u8) -> Result<Option<i32>, BtError>",
+      "effects": []
+    },
+    {
+      "name": "set",
+      "signature": "pub fn set(&mut self, key: u8, value: i32) -> Result<(), BtError>",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self, key: u8) -> Result<(), BtError>",
+      "effects": []
+    },
+    {
+      "name": "is_set",
+      "signature": "pub const fn is_set(&self, key: u8) -> Result<bool, BtError>",
+      "effects": []
+    },
+    {
+      "name": "reset",
+      "signature": "pub fn reset(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "node_count",
+      "signature": "pub const fn node_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "root",
+      "signature": "pub const fn root(&self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "is_validated",
+      "signature": "pub const fn is_validated(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "node",
+      "signature": "pub fn node(&self, idx: u8) -> Result<&BtNode, BtError>",
+      "effects": []
+    },
+    {
+      "name": "child_slice",
+      "signature": "pub fn child_slice(&self, first_child: u8, child_count: u8) -> Result<&[u8], BtError>",
+      "effects": []
+    },
+    {
+      "name": "set_root",
+      "signature": "pub fn set_root(&mut self, root: u8) -> Result<(), BtError>",
+      "effects": []
+    },
+    {
+      "name": "reset_runtime",
+      "signature": "pub fn reset_runtime(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "add_sequence",
+      "signature": "pub fn add_sequence(&mut self, children: &[u8]) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "add_selector",
+      "signature": "pub fn add_selector(&mut self, children: &[u8]) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "add_inverter",
+      "signature": "pub fn add_inverter(&mut self, child: u8) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "add_repeat",
+      "signature": "pub fn add_repeat(&mut self, child: u8, count: u16) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "add_cooldown",
+      "signature": "pub fn add_cooldown(&mut self, child: u8, duration: u32) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "add_condition",
+      "signature": "pub fn add_condition(&mut self, key: u8, op: CompareOp, rhs: i32) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "add_action",
+      "signature": "pub fn add_action(&mut self, action_id: u32) -> Result<u8, BtError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&mut self) -> Result<(), BtError>",
+      "effects": []
+    },
+    {
+      "name": "tick",
+      "signature": "pub fn tick( &mut self, blackboard: &mut Blackboard, handler: &mut impl ActionHandler, sim_tick: u32, ) -> Result<NodeStatus, BtError>",
+      "effects": []
+    },
+    {
+      "name": "tick",
+      "signature": "pub fn tick( tree: &mut BehaviorTree, blackboard: &mut Blackboard, handler: &mut impl ActionHandler, sim_tick: u32, ) -> Result<NodeStatus, BtError>",
+      "effects": []
+    },
+    {
+      "name": "encode_tree",
+      "signature": "pub fn encode_tree(tree: &BehaviorTree, out: &mut [u8]) -> Result<usize, BtError>",
+      "effects": []
+    },
+    {
+      "name": "decode_tree",
+      "signature": "pub fn decode_tree(bytes: &[u8], out: &mut BehaviorTree) -> Result<(), BtError>",
+      "effects": []
+    },
+    {
+      "name": "from_snapshot",
+      "signature": "pub fn from_snapshot(bytes: &[u8]) -> Result<BehaviorTree, BtError>",
+      "effects": []
+    },
+    {
+      "name": "tree_digest",
+      "signature": "pub fn tree_digest(tree: &BehaviorTree) -> [u8; 32]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

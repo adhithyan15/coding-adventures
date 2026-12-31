@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "behavior-tree2d",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded integer behavior tree nodes, blackboard slots, and GBT1 tree snapshots"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure behavior tree state transform: package implements deterministic pure-integer behavior tree validation, tick evaluation, and GBT1 snapshot encoding/decoding using coding_adventures_sha256 only for snapshot integrity"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: nodes are capped at MAX_NODES (64), depth at MAX_DEPTH (16), single-tick visits at MAX_VISIT_BUDGET (128), blackboard keys at MAX_BLACKBOARD_KEYS (32), and snapshots at MAX_SNAPSHOT_BYTES (872)"
+    }
+  }
+}
