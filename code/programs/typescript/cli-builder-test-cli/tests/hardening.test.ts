@@ -542,6 +542,24 @@ describe("a long or bad command line costs bounded work (CWE-400)", () => {
     expect(error.truncated).toBe(true);
   });
 
+  it("preserves legacy dependency traversal at the diagnostic cap", () => {
+    const ids = many(18, (index) => `dependency-${index + 1}`);
+    const dependencies = ids.map((id) => flag(id));
+    for (const requires of [ids, [...ids].reverse()]) {
+      const spec = specText({ flags: [flag("start", { requires }), ...dependencies] });
+      const error = parseErrors(() =>
+        new CoreParser(new CoreSpecLoader(spec), ["t", "--start"]).parse(),
+      );
+      expect(error.truncated).toBe(true);
+      expect(error.errors.map(({ errorType, message }) => ({ errorType, message }))).toEqual(
+        requires.slice(0, 16).map((id) => ({
+          errorType: "missing_dependency_flag",
+          message: `--start requires --${id}`,
+        })),
+      );
+    }
+  });
+
   it("survives 200000 bad values when the caller admits that many", () => {
     // Spreading a list that long into `push(...list)` overflows the stack.
     const spec = specText({
