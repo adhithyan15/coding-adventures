@@ -306,10 +306,10 @@ peripherals, and an explicit loaded extent. After writing W, the independent
 frame oracle expects only the aligned pair to become `memory[2*k]=junior` and
 `memory[2*k+1]=senior`; reading the even address returns exactly W.
 
-For each pair, reading and zero-writing odd address `2*k+1` must return
-`MisalignedLongAddress` and preserve the entire committed frame. At the final
-address, both odd and out-of-range requests report `InvalidAddress` because
-the bounds check precedes parity. Each engine and each public API therefore
+For odd addresses 1 through 1021, reading and zero-writing must return
+`MisalignedLongAddress` and preserve the entire committed frame. At address
+1023, both APIs report `InvalidAddress` because the bounds check precedes
+parity. Each engine and each public API therefore
 has 512 successful even accesses, 511 in-range odd alignment errors, and
 terminal address errors. This direct API contract is separate from instruction
 `1023D`, whose decoder folds the encoded address to the even/odd pair.
