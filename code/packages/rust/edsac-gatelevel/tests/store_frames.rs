@@ -288,6 +288,84 @@ fn independent_oracle_rejects_three_specific_wrong_frames() {
     );
 }
 
+#[test]
+fn paired_direct_long_accessors_cover_all_512_word_pairs() {
+    for k in 0..512_usize {
+        let even = 2 * k;
+        let odd = even + 1;
+        let junior = u32::from(k % 2 == 0) * 131_072 + k as u32 + 1;
+        let senior = 65_536 + k as u32;
+        let word = u64::from(senior) * 262_144 + u64::from(junior);
+        let seed = Case {
+            opcode: Opcode::U,
+            code: 7,
+            length: Length::Long,
+            length_bit: 1,
+            address: even,
+            accumulator: (1_u128 << 71) - 1,
+        };
+        let mut initial = initial_frame(seed);
+        let desired_bit = junior & 131_072;
+        let old_bit = if desired_bit == 0 { 131_072 } else { 0 };
+        initial.memory[even] = 0x20000 | old_bit | (k as u32 & 0x1ffff);
+        initial.memory[odd] = 0x10000 | senior;
+        let mut expected = initial.clone();
+        expected.memory[even] = junior;
+        expected.memory[odd] = senior;
+
+        let mut functional = EdsacSimulator::new();
+        let mut gate = EdsacGateLevel::new();
+        functional.restore(&initial).unwrap();
+        gate.restore(&initial).unwrap();
+        assert_eq!(
+            functional.write_long(even, word),
+            Ok(()),
+            "write even {even}"
+        );
+        assert_eq!(
+            gate.write_long(even, word),
+            Ok(()),
+            "gate write even {even}"
+        );
+        assert_eq!(functional.read_long(even), Ok(word), "read even {even}");
+        assert_eq!(gate.read_long(even), Ok(word), "gate read even {even}");
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional frame {even}"
+        );
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate frame {even}"
+        );
+
+        for address in [odd, 1023] {
+            let want = if address == 1023 {
+                edsac_simulator::EdsacError::InvalidAddress { address }
+            } else {
+                edsac_simulator::EdsacError::MisalignedLongAddress { address }
+            };
+            let before_functional = functional.state();
+            let before_gate = gate.state();
+            assert_eq!(functional.read_long(address), Err(want.clone()));
+            assert_eq!(gate.read_long(address), Err(want.clone()));
+            assert_eq!(
+                first_difference(&functional.state(), &before_functional),
+                None
+            );
+            assert_eq!(first_difference(&gate.state(), &before_gate), None);
+            assert_eq!(functional.write_long(address, 0), Err(want.clone()));
+            assert_eq!(gate.write_long(address, 0), Err(want));
+            assert_eq!(
+                first_difference(&functional.state(), &before_functional),
+                None
+            );
+            assert_eq!(first_difference(&gate.state(), &before_gate), None);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct CollateCase {
     address: usize,
