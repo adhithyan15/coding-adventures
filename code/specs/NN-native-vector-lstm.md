@@ -52,9 +52,12 @@ the raw cell untouched. The mathematical tanh at 10 differs from
 one by less than `2^-25`, so larger arguments already round to one
 in binary32, with symmetric behavior at the negative endpoint.
 This bounds the argument on native executors whose tanh can overflow
-internally for a very large finite argument. A hidden component has
-magnitude at most one because both factors of the hidden equation
-have magnitude at most one. For the raw
+internally for a very large finite argument. Continuation also caps
+the nonnegative write and forget coefficients at one and bounds the
+candidate and exposed hidden results to [−1, 1]. These operations
+preserve the mathematical codomains even if native approximations
+overshoot by a rounding unit. Neither readout bound applies to the
+raw persistent cell. For the raw
 cell, the admitted limit is `2^24`. Multiplication by a forget gate
 in [0, 1] keeps the retained term within this limit, and the new
 write has magnitude at most one. The exact sum is therefore bounded
@@ -120,9 +123,9 @@ words or 5,704,208 bytes. All products are bounded by the three
 dimension limits before constructing a graph.
 
 Continuation adds `2BH` input words for the state, two bounded
-readout constants and their broadcasts, and two comparisons per step
-to limit the tanh argument. Its total is `24 + 45T` operations
-(at most 744). Logical storage is
-`BT + BH(45T+10) + 8H(H+2) + 8` F32 words, at most 1,499,784
-words or 5,999,136 bytes. Affine MACs and invocation dimensions
+readout constants and their broadcasts, one negation for the lower
+unit bound, and eight elementwise bound operations per step.
+Its total is `25 + 51T` operations (at most 841). Logical storage is
+`BT + BH(51T+11) + 8H(H+2) + 8` F32 words, at most 1,698,440
+words or 6,793,760 bytes. Affine MACs and invocation dimensions
 use the same limits as the zero-state graph.
