@@ -1520,6 +1520,7 @@ members = [
   "edsac-simulator",
   "edsac-gatelevel",
   "load",
+  "load-elf32",
   "openrisc1000-simulator",
   "openrisc1000-gatelevel",
   "pa-risc11-gatelevel",

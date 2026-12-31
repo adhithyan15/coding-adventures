@@ -1,0 +1,12 @@
+[package]
+name = "load-elf32"
+version = "0.1.0"
+edition = "2021"
+description = "VOS pool implementation (VOS-C18 i2): the ELF32 image decoder — up to 4 LOAD segments, entry address"
+
+[lib]
+name = "load_elf32"
+path = "src/lib.rs"
+
+[dependencies]
+load = { path = "../load" }
