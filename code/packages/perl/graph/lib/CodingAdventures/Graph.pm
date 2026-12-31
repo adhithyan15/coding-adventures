@@ -356,6 +356,36 @@ sub has_cycle {
     return 0;
 }
 
+sub is_bipartite {
+    my ($self) = @_;
+    my %color;
+
+    # Each uncolored node starts a new component.  A hash-key existence check
+    # matters here: "0" and "" are ordinary node labels, and color 0 is a
+    # meaningful value rather than an indication that a node is unvisited.
+    for my $start (@{ $self->nodes }) {
+        next if exists $color{$start};
+        $color{$start} = 0;
+        my @queue = ($start);
+        my $head = 0;
+
+        # The cursor makes this a FIFO without repeatedly shifting the whole
+        # array.  Color on enqueue so each node enters the queue only once.
+        while ($head < @queue) {
+            my $node = $queue[$head++];
+            for my $neighbor (@{ $self->neighbors($node) }) {
+                if (!exists $color{$neighbor}) {
+                    $color{$neighbor} = 1 - $color{$node};
+                    push @queue, $neighbor;
+                } elsif ($color{$neighbor} == $color{$node}) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
 sub shortest_path {
     my ($self, $start, $finish) = @_;
     return [] unless $self->has_node($start) && $self->has_node($finish);
