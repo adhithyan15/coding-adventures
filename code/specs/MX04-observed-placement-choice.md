@@ -14,6 +14,8 @@ only these sealed candidates. Every candidate must borrow the same runtime
 inventory and have the same complete MatrixIR workload. Equal copies of the
 typed graph are allowed. Input and output order, operators, tensor metadata,
 and literal bytes all participate in equality.
+The application keeps the same physical devices bound to these executor IDs
+while observing or using a placement.
 
 ## Observations
 
@@ -38,9 +40,9 @@ sums to zero.
 `choose_observed_placement` validates all observations even for candidates
 that exceed the supplied budget. Use the existing ComputeIR placement score
 to check each executor's peak logical live bytes. An absent limit means no
-restriction and the exact limit is inclusive. Admission retains the existing
-logical-buffer scope, with physical allocation and staging handled by the
-execution layer.
+restriction and the exact limit is inclusive. An unknown executor in the limit
+map is an error. Admission is advisory per executor ID. Physical allocation,
+shared-memory reservation, and staging remain the application's responsibility.
 
 Choose the smallest measured serial sum among the supplied admissible
 candidates. For equal sums prefer the earlier candidate in the caller's list.

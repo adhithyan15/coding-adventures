@@ -112,6 +112,15 @@ fn measured_choice_tests_exact_limits_and_keeps_the_plain_planner() {
     ));
     assert_eq!(runtime.plan(&graph).unwrap(), ordinary);
     assert!(runtime.executors().iter().all(|device| device.healthy));
+    assert!(matches!(
+        choose_observed_placement(
+            &candidates,
+            &HashMap::from([(ExecutorId(13), 0), (ExecutorId(7), 0)])
+        ),
+        Err(ObservedPlacementError::UnknownBudgetExecutor {
+            executor: ExecutorId(7)
+        })
+    ));
 }
 
 #[test]
@@ -199,8 +208,12 @@ fn observation_rejects_stale_wrong_missing_duplicate_and_unmeasured_events() {
         .position(|op| matches!(op, PlacedOp::Free { .. }))
         .unwrap();
     for index in [0, free, usize::MAX] {
+        let invalid = [ObservedOp {
+            op_index: index,
+            measured_ns: Some(0),
+        }];
         assert!(matches!(
-            choose(&[ObservedOp { op_index: index, measured_ns: Some(0) }]),
+            choose_observed_placement(&[observed(&candidate, &invalid)], &HashMap::new()),
             Err(ObservedPlacementError::UnexpectedObservation { candidate_index: 0, op_index })
                 if op_index == index
         ));
