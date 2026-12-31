@@ -68,5 +68,25 @@ plan after guard and corpus (JSON SHA-256
 `e32b390544907857e0b03b6f60aee936c5c88029ea5dde98018a88e1cfe2b899`)
 has nine affected packages, only human-language-corpus among 33 special
 flags, force false and all optional build-tool ports false. These are local
-integration results; hosted CI, exact current-main release head and CI-S19
-remote preflight remain pending. Queue after the guard and corpus branches.
+integration results; at that stage hosted CI, the current-main release head
+and CI-S19 remote preflight were pending. Queue after the guard and corpus
+branches.
+
+## Current-main release addendum
+
+Receipt commit `930426908b` merged with
+`main@84a090452911de0181f69076252d0c4aeee325c2` as `9fb0962397`;
+the conflict-free tree `bad4515c9f5c0574edb1bdaea4bedeeb3974db6f`
+matches the independently reviewed merge-tree. Inherited release workflow,
+Rust EDSAC and matrix paths account for the staged drift; no Elixir graph,
+doc-shard registry or receipt path overlapped. The reviewed source, tests,
+changelog and registry blobs are unchanged. On the exact merged tree, compiled
+doc-shard global `--check`, CI-S20 with no new violations (log SHA-256
+`07897e4e2cd1dbb42f28fc029b52e060dc999772d4c34ab06b26568c6ec5ec4f`),
+sync-boundary and corpus 210/328 passed. Its validated normal plan against
+the merged main parent (JSON SHA-256
+`f2d70ec3f55d2386da467b9a5ffc8cd2d6229ccb752abdc0fe0ca0fd8235d961`)
+has nine affected packages, only human-language-corpus among 33 specials,
+force false and all optional build-tool ports false. Source-bound Mix/model
+and guard+corpus integration tests remain valid by exact blob identity.
+Hosted CI and exact remote CI-S19 preflight remain pending.
