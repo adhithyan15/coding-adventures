@@ -253,3 +253,43 @@ for `(H=0,L=1)`, and retain the pre-step multiplicand for an odd case. Each
 must identify the expected state field and replay case. No production change
 is in scope unless this independent suite finds a real mismatch and that
 finding is separately discussed.
+
+## One-step C collate frames (synthetic differential evidence)
+
+Add a paired one-step acceptance test for C collation using the two public
+simulators. Restore a complete frame with SCR 17 and a two-word loaded extent.
+Fill memory with distinct legal parity-appropriate sentinels, then set
+memory[100] to `0x20001`, memory[101] to `0x10002`, and memory[17] to the
+literal raw C order `30*4096 + 2*address + length_bit`. Cross addresses 100
+and 101, short and long lengths, and multiplier values
+`H ∈ {0, 1, 2^17, 2^35-1}` for 16 cases per simulator. Set the 71-bit
+pre-state accumulator to `A = 2^71-1` in five 15-bit digits of `A << 4`;
+represent H as three big-endian 15-bit digits of `H << 10`. Seed a nonzero
+order tank, a padded nonzero multiplicand with the opposite length, a
+partially consumed input tape, output and matching last-output, a clear halt
+flag, and the two-word loaded extent at 17.
+
+Construct the literal multiplicand `R` independently from the seeded memory:
+short address `i` uses `(memory[i] & 0x1ffff) << 18`; long address `i` uses
+`(memory[(i & !1) + 1] << 18) + memory[i & !1]`, so both encoded long addresses
+read the same even/junior and odd/senior pair. Represent each 35-bit `H` and
+`R` as three big-endian 15-bit digits of its value shifted left ten. The
+independent expected accumulator is
+`(A + ((H & R) * 2^36)) mod 2^71`. Its low 36 bits stay all ones. Across the
+matrix, eight accumulators change and eight do not for each simulator.
+
+The full expected frame changes only accumulator, multiplicand and its new
+length, SCR 18, and the raw order tank. Every memory cell, multiplier, input
+and cursor, output, last output, halted flag, and loaded extent remains equal
+to the literal entry frame. Check all trace fields: PC 17 to 18, raw order,
+`Opcode::C`, encoded address, length, mnemonic C, description `C 100F`,
+`C 101F`, `C 100D`, or `C 101D`, and no I/O code.
+
+Pass two wrong-accumulator controls through the same first-difference oracle.
+For address 100, long, and `H=1`, a missed lower-to-upper carry leaves the
+correct third accumulator digit `0x03ff` but keeps the first two at
+`0x7fff, 0x7fff` instead of zero. For address 100, long, and `H=2^17`,
+omitting even-cell sandwich bit 17 from R leaves the original all-one
+accumulator instead of the independently expected `2^53-1`. Each control
+changes only accumulator and must localize there. This is a finite software
+one-step conformance check, not a physical hardware claim.
