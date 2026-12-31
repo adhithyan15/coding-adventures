@@ -40,6 +40,7 @@
 #![warn(rust_2018_idioms)]
 
 mod memory_budget;
+mod observed_placement;
 
 mod cost;
 mod planner;
@@ -71,3 +72,7 @@ pub use executor_protocol::BackendProfile;
 pub use compute_ir::CPU_EXECUTOR;
 
 pub use memory_budget::{plan_with_memory_budget, MemoryPlanError};
+pub use observed_placement::{
+    choose_observed_placement, ObservedCandidate, ObservedOp, ObservedPlacement,
+    ObservedPlacementError, PlacementCandidate, PlacementCandidateError,
+};

@@ -104,6 +104,22 @@ impl Runtime {
     ) -> Result<ComputeGraph, crate::MemoryPlanError> {
         crate::plan_with_memory_budget(graph, self.registry(), available_bytes)
     }
+
+    /// Prepare a measured-placement candidate from this runtime's inventory.
+    ///
+    /// Excluding an executor affects compute placement for this call only.
+    /// The resulting candidate retains the source graph and registry identity.
+    pub fn placement_candidate<'a>(
+        &'a self,
+        workload: &'a Graph,
+        excluded_from_compute: &[ExecutorId],
+    ) -> Result<crate::PlacementCandidate<'a>, crate::PlacementCandidateError> {
+        crate::observed_placement::placement_candidate(
+            workload,
+            self.registry(),
+            excluded_from_compute,
+        )
+    }
 }
 
 #[cfg(test)]

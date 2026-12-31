@@ -172,6 +172,19 @@ Admission measures the serial plan's explicit logical buffers. Allow extra
 headroom for backend workspaces, alignment, staging, and concurrent runs.
 Execution still handles allocation failure after the snapshot is taken.
 
+### Comparing measured placements
+
+Create each candidate with `runtime.placement_candidate(&graph, &excluded)`
+using the same runtime and workload. The exclusion list hides compute
+executors for that plan. The runtime retains the original inventory.
+
+After measuring each plan, submit its exact placed graph with one observed
+duration per Compute and Transfer operation. `choose_observed_placement`
+checks the observations, applies inclusive per-executor logical byte limits,
+and returns the index of the least expensive measured serial schedule.
+The first candidate wins ties. Use explicit observed zero values only when
+the timing source confirms the operation was measured.
+
 ## Out of scope (V1)
 
 Reserved for later:
