@@ -3882,7 +3882,6 @@ code/packages/rust/erl-nif-bridge
 code/packages/rust/event-loop
 code/packages/rust/excel-lexer
 code/packages/rust/excel-parser
-code/packages/rust/executor-protocol
 code/packages/rust/fab-process-simulation
 code/packages/rust/feature-normalization
 code/packages/rust/fenwick-tree
