@@ -1,0 +1,87 @@
+{
+  "paper_id": "paper_lamport_part_time_parliament",
+  "publication_records": [
+    {
+      "edition_id": "lamport-src-rr-49-1989",
+      "title": "The Part-Time Parliament",
+      "author": "Leslie Lamport",
+      "venue": "DEC Systems Research Center Research Report 49",
+      "date": "1989-09-01",
+      "source_urls": [
+        "https://ftp.zx.net.nz/pub/archive/ftp.digital.com/pub/DEC/SRC/research-reports/SRC-049.pdf",
+        "https://web.archive.org/web/20130101000000id_/http://www.hpl.hp.com/techreports/Compaq-DEC/SRC-RR-49.pdf"
+      ],
+      "matched_copy_identity": {
+        "bytes": 325539,
+        "sha256": "3472205d119f0712badbaaf9824c4449dd38e7de48a40509c87f3af3853ece54"
+      },
+      "edition_note": "The two reported public mirrors match by byte count and SHA-256. The cover identifies this as the 1989 research report, distinct from the later journal article. Sheet 4 contains conditional permission language; it is not affirmative redistribution clearance."
+    },
+    {
+      "edition_id": "lamport-tocs-1998",
+      "title": "The Part-Time Parliament",
+      "author": "Leslie Lamport",
+      "venue": "ACM Transactions on Computer Systems",
+      "volume": 16,
+      "issue": 2,
+      "date": "1998-05",
+      "pages": [133, 169],
+      "doi": "10.1145/279227.279229",
+      "source_url": "https://doi.org/10.1145/279227.279229",
+      "publication_notes_url": "https://lamport.azurewebsites.net/pubs/pubs.html#lamport-paxos",
+      "submission_note": "The author's publication notes give 1990 as the first submission date. This is not the 1989 SRC report date."
+    },
+    {
+      "edition_id": "lamport-author-copy-corrected-2000",
+      "title": "The Part-Time Parliament",
+      "author": "Leslie Lamport",
+      "edition_date": "2000-08-29",
+      "source_url": "https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf",
+      "matched_copy_identity": {
+        "bytes": 568998,
+        "sha256": "cd9544e9615bcd417a2c10063671cecca0b28ad4bc5db3f64467a83ecc7028d3"
+      },
+      "edition_note": "The author copy identifies corrections through 29 August 2000. It is a later corrected copy and is not asserted byte-identical to the 1989 report or the 1998 journal edition."
+    },
+    {
+      "edition_id": "lamport-paxos-made-simple-2001",
+      "title": "Paxos Made Simple",
+      "author": "Leslie Lamport",
+      "date": "2001",
+      "source_url": "https://lamport.azurewebsites.net/pubs/paxos-simple.pdf",
+      "locator": "Section 3, PDF sheet 13",
+      "edition_note": "Later corroborating account only; it is not substituted for either Part-Time Parliament edition."
+    }
+  ],
+  "locators": [
+    {
+      "edition_id": "lamport-author-copy-corrected-2000",
+      "section": "2.1",
+      "internal_page": 5,
+      "use": "ballot conditions B1–B3"
+    },
+    {
+      "edition_id": "lamport-author-copy-corrected-2000",
+      "sections": ["2.3", "2.4"],
+      "internal_pages": [11, 14],
+      "use": "ballots, promises and accepted decrees"
+    },
+    {
+      "edition_id": "lamport-author-copy-corrected-2000",
+      "section": "3.1",
+      "internal_pages": [15, 16],
+      "use": "shared first-phase discussion"
+    },
+    {
+      "edition_id": "lamport-src-rr-49-1989",
+      "section": "3.1",
+      "internal_pages": [18, 19],
+      "use": "coalescing phase 1 across decree numbers; the concrete locator is internal page 19"
+    }
+  ],
+  "rights_status": "citation-only; no affirmative redistribution clearance asserted",
+  "full_text_included": false,
+  "access_note": "Public edition identities and navigational locators only. No paper bytes, PDF, OCR, excerpt, transformed source text, historical claim text or source-derived byte anchors are stored.",
+  "locator_policy": "Printed and internal pages are navigational locators, not byte anchors. Reported byte counts and SHA-256 values identify copies but do not grant redistribution rights.",
+  "claims": []
+}

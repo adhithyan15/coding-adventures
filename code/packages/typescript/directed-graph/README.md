@@ -105,7 +105,7 @@ console.log(g.affectedNodes(new Set(["parse"])));
 - `NodeNotFoundError` -- includes `.node` property
 - `EdgeNotFoundError` -- includes `.fromNode` and `.toNode` properties
 - `InvalidOptionError` -- a render option outside its set
-- `OutputLimitExceededError` -- an ASCII table larger than `maxOutputBytes`
+- `OutputLimitExceededError` -- a rendering larger than `maxOutputBytes`
 
 No algorithm recurses on the graph, so depth is limited by memory, not by the
 call stack.
@@ -115,6 +115,10 @@ call stack.
 `toDot`, `toMermaid` and `toAsciiTable` accept a `Graph` or a
 `LabeledDirectedGraph`. Names and labels are treated as data: none of them can
 add a node, an edge, a link or a table row (CWE-74).
+
+Pass `maxOutputBytes` to bound a DOT, Mermaid or ASCII result in UTF-8 bytes.
+DOT and Mermaid measure the escaped chunks before collecting the output.
+ASCII tables default to 16 MiB. The hard limit on a supplied budget is 256 MiB.
 
 ```typescript
 const g = new Graph();

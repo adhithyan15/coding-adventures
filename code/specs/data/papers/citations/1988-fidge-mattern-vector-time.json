@@ -1,0 +1,41 @@
+{
+  "paper_id": "paper_fidge_mattern_vector_time",
+  "publication_records": [
+    {
+      "edition_id": "fidge-acsc-1988",
+      "title": "Timestamps in Message-Passing Systems That Preserve the Partial Ordering",
+      "authors": ["C. J. Fidge"],
+      "venue": "Australian Computer Science Communications",
+      "volume": 10,
+      "issue": 1,
+      "date": "1988-02",
+      "conference": "11th Australian Computer Science Conference",
+      "pages": [56, 66],
+      "source_url": "https://web.archive.org/web/20180517171438id_/http://zoo.cs.yale.edu/classes/cs426/2012/lab/bib/fidge88timestamps.pdf",
+      "matched_copy_identity": {
+        "bytes": 562011,
+        "sha256": "d7d5296a5716ed3cd7dfdba3a5bdca81fbbde17ccc60dfc50f6e6b1e6372a0cf"
+      }
+    },
+    {
+      "edition_id": "mattern-bonas-1988-proceedings-1989",
+      "title": "Virtual Time and Global States of Distributed Systems",
+      "authors": ["Friedemann Mattern"],
+      "venue": "Château de Bonas workshop proceedings",
+      "workshop_date": "1988-10",
+      "publication_year": 1989,
+      "publisher": "Elsevier/North-Holland",
+      "source_url": "https://vs.inf.ethz.ch/publ/papers/VirtTimeGlobStates.pdf",
+      "matched_copy_identity": {
+        "bytes": 1255805,
+        "sha256": "9dea637ae03a9ec2cdeae442a2c99739d6437bf2941b2b024590d4d684078fd7"
+      },
+      "edition_note": "The ETH-hosted reprint footnote on printed page 120 says minor alterations were made with the author's permission; it is identified as a reprint, not asserted to be byte-identical to the 1989 proceedings."
+    }
+  ],
+  "rights_status": "citation-only; no affirmative redistribution clearance for either paper copy",
+  "full_text_included": false,
+  "access_note": "The cited public copies were identified for bibliography verification only. The repository contains no PDF, OCR, excerpt, transformed source text, or historical claim bytes.",
+  "locator_policy": "Printed pages are navigation locators only. Copy size and SHA-256 identify reported public editions and are not claim anchors.",
+  "claims": []
+}
