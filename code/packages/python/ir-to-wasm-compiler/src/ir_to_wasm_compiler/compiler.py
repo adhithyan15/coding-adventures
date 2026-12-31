@@ -109,6 +109,7 @@ _OPCODE = {
         "i32.xor",
         "i32.mul",
         "i32.div_s",
+        "i32.rem_s",
         "f64.load",
         "f64.store",
         "f64.const",
@@ -828,7 +829,7 @@ class _FunctionLowerer:
             case IrOp.MUL:
                 self._emit_binary_numeric("i32.mul", instruction)
             case IrOp.DIV:
-                self._emit_binary_numeric("i32.div_s", instruction)
+                self._emit_floored_div(instruction)
             case IrOp.AND_IMM:
                 dst = _expect_register(instruction.operands[0], "AND_IMM dst")
                 src = _expect_register(instruction.operands[1], "AND_IMM src")
@@ -1136,6 +1137,39 @@ class _FunctionLowerer:
         self._emit_local_get(left.index)
         self._emit_local_get(right.index)
         self._emit_opcode(wasm_op)
+        self._emit_local_set(dst.index)
+
+    def _emit_floored_div(self, instruction: IrInstruction) -> None:
+        # P0 #24471: the VM contract is Python // (floored), but
+        # i32.div_s truncates, so bare div_s miscompiles negative
+        # operands (e.g. -7/3 gave -2 instead of -3). Emit the
+        # branchless adjustment: dst = t - need where t is the
+        # truncated quotient and need is 1 exactly when the truncated
+        # remainder is nonzero and disagrees in sign with the divisor.
+        # The remainder is recomputed rather than kept because WASM has
+        # no dup — no scratch local needed. div_s runs first, so a zero
+        # divisor traps exactly as before (the interpreter raises
+        # ZeroDivisionError; callers map the trap back).
+        dst = _expect_register(instruction.operands[0], "DIV dst")
+        left = _expect_register(instruction.operands[1], "DIV lhs")
+        right = _expect_register(instruction.operands[2], "DIV rhs")
+        self._emit_local_get(left.index)
+        self._emit_local_get(right.index)
+        self._emit_opcode("i32.div_s")
+        self._emit_local_get(left.index)
+        self._emit_local_get(right.index)
+        self._emit_opcode("i32.rem_s")
+        self._emit_i32_const(0)
+        self._emit_opcode("i32.ne")
+        self._emit_local_get(left.index)
+        self._emit_local_get(right.index)
+        self._emit_opcode("i32.rem_s")
+        self._emit_local_get(right.index)
+        self._emit_opcode("i32.xor")
+        self._emit_i32_const(0)
+        self._emit_opcode("i32.lt_s")
+        self._emit_opcode("i32.and")
+        self._emit_opcode("i32.sub")
         self._emit_local_set(dst.index)
 
     def _emit_address(self, base_index: int, offset_index: int) -> None:

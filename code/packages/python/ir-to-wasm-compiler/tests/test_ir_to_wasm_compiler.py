@@ -52,6 +52,45 @@ def test_compile_simple_function_with_addition() -> None:
     assert _runtime_result(module, "double", [6]) == [12]
 
 
+def test_div_lowerse_as_floored_division() -> None:
+    # P0 #24471: the VM contract is Python // (floored), but i32.div_s
+    # truncates. The backend must adjust, so every sign combination
+    # matches the interpreter.
+    def run_div(a: int, b: int) -> int:
+        gen = IDGenerator()
+        program = IrProgram(entry_label="_fn_div")
+        program.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("_fn_div")], id=-1))
+        program.add_instruction(
+            IrInstruction(
+                IrOp.DIV,
+                [IrRegister(1), IrRegister(2), IrRegister(3)],
+                id=gen.next(),
+            )
+        )
+        program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
+        module = IrToWasmCompiler().compile(
+            program,
+            function_signatures=[
+                FunctionSignature(
+                    label="_fn_div",
+                    param_count=2,
+                    export_name="div",
+                    param_types=(ValueType.I32, ValueType.I32),
+                    result_types=(ValueType.I32,),
+                )
+            ],
+        )
+        (result,) = _runtime_result(module, "div", [a, b])
+        return result
+
+    assert run_div(-7, 3) == -3
+    assert run_div(7, -3) == -3
+    assert run_div(-7, -3) == 2
+    assert run_div(7, 3) == 2
+    assert run_div(-1, 2) == -1
+    assert run_div(0, 5) == 0
+
+
 def test_compile_if_pattern_to_wasm() -> None:
     gen = IDGenerator()
     program = IrProgram(entry_label="_fn_choose")
