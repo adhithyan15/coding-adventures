@@ -56,14 +56,6 @@ The MSL kernels live in [`src/kernels.rs`] as a single source string
 compiled once at executor startup.  Pipelines are cached by entry-point
 name (`add_f32`, `matmul_f32`, etc.).
 
-## F32 Tanh
-
-Native Tanh accepts the full binary32 domain. Its finite result lies in
-`[-1, 1]`, retains the sign of zero and saturates to the matching unit
-value for inputs with magnitude at least 10, including infinities. NaN
-inputs produce NaN. Saturation acts on the output of this operation, so a
-caller can store the original recurrent cell state separately.
-
 ## Buffer lifecycle
 
 `BufferStore` owns `MetalBuffer` objects keyed by `BufferId`.  Apple
