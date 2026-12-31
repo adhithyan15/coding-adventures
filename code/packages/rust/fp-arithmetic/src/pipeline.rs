@@ -297,15 +297,9 @@ impl PipelinedFPAdder {
             if lost_bits != 0 { result_mant |= 1; }
             result_exp += shift_amount as i32;
         } else if leading_pos < normal_pos {
-            let shift_amount = normal_pos - leading_pos;
-            if result_exp - shift_amount as i32 >= 1 {
-                result_mant <<= shift_amount;
-                result_exp -= shift_amount as i32;
-            } else {
-                let actual_shift = result_exp - 1;
-                if actual_shift > 0 { result_mant <<= actual_shift as u32; }
-                result_exp = 0;
-            }
+            let shift_amount = (normal_pos - leading_pos).min((result_exp - 1) as u32);
+            result_mant <<= shift_amount;
+            result_exp -= shift_amount as i32;
         }
 
         StageData {
@@ -343,7 +337,8 @@ impl PipelinedFPAdder {
             }
         }
 
-        if result_mant >= (1u64 << (f.mantissa_bits + 1)) {
+        let implicit_bit = 1u64 << f.mantissa_bits;
+        if result_mant >= (implicit_bit << 1) {
             result_mant >>= 1;
             result_exp += 1;
         }
@@ -352,17 +347,11 @@ impl PipelinedFPAdder {
         if result_exp >= max_exp {
             return StageData { special: Some(make_inf(result_sign, f)), ..Default::default() };
         }
-        if result_exp <= 0 {
-            if result_exp < -(f.mantissa_bits as i32) {
-                return StageData { special: Some(make_zero(result_sign, f)), ..Default::default() };
-            }
-            let shift = (1 - result_exp) as u32;
-            result_mant >>= shift;
+        // Convert the effective exponent only when encoding the result.
+        if result_exp == 1 && result_mant < implicit_bit {
             result_exp = 0;
-        }
-
-        if result_exp > 0 {
-            result_mant &= (1u64 << f.mantissa_bits) - 1;
+        } else {
+            result_mant &= implicit_bit - 1;
         }
 
         let result = FloatBits {

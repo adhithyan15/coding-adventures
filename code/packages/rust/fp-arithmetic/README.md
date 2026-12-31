@@ -36,6 +36,10 @@ When an exponent gap consumes the smaller operand's entire extended
 significand, the alignment stage carries forward only its sticky bit.
 FP32 and BF16 can reach this case with gaps larger than a 64-bit host shift.
 
+The adders stop left normalization at effective exponent 1. They round on
+that grid and then encode a subnormal with exponent field 0, preserving the
+fraction in least-subnormal units.
+
 ## Supported formats
 
 | Format | Bits | Exponent | Mantissa | Bias | Used by |

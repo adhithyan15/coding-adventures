@@ -142,9 +142,8 @@ fn cancellation_into_subnormals_from_each_reachable_binade() {
             assert_adders(format, low_edge, sign | (low_edge - 1), below_units);
             assert_adders(format, sign | low_edge, low_edge - 1, sign | below_units);
 
-            // Inside the binade the adjacent spacing is twice as large.
-            // The upper-end result is still in the preceding effective binade
-            // of the *result*, below the raw field-2 encoding.
+            // Adjacent spacing within the binade is twice as large.
+            // The last case reaches the next normal exponent boundary.
             let above_units = 2 * below_units;
             assert_adders(format, low_edge + 1, sign | low_edge, above_units);
         }
