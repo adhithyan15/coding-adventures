@@ -490,6 +490,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // F# graph: two release sections, sharded before adding bipartite verification.
+    path: "code/packages/fsharp/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 107 `##` entries (105 `###` ride inside them).
     path: "code/packages/rust/wasm-wast-parser/CHANGELOG.md",
     headingLevel: 2,

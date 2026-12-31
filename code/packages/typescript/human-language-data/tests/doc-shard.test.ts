@@ -210,6 +210,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
   // Sharded so concurrent JPEG codec fixes add separate files (#23124).
   "code/packages/rust/image-codec-jpeg/CHANGELOG.md": 2,
+  // F# graph starts with Unreleased and 0.1.0; losing either must fail.
+  "code/packages/fsharp/graph/CHANGELOG.md": 1,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,

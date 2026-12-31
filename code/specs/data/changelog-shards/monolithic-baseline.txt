@@ -999,7 +999,6 @@ code/packages/fsharp/gf256
 code/packages/fsharp/gfm-parser
 code/packages/fsharp/gradient-descent
 code/packages/fsharp/grammar-tools
-code/packages/fsharp/graph
 code/packages/fsharp/hamurabi
 code/packages/fsharp/hash-functions
 code/packages/fsharp/hash-map
