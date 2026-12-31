@@ -459,6 +459,29 @@ impl EdsacSimulator {
         Ok(())
     }
 
+    /// Append validated input codes without moving the read cursor.
+    /// Unlike [`Self::set_input`], nothing already queued is lost and
+    /// the cursor stays where the reader left it, so an adapter can
+    /// stream a tape in chunks. Validation is all-or-nothing: a bad
+    /// code rejects the whole chunk and appends nothing.
+    pub fn feed_input(&mut self, chunk: &[u8]) -> Result<(), EdsacError> {
+        for (index, &code) in chunk.iter().enumerate() {
+            if code > 0x1f {
+                return Err(EdsacError::InvalidInputCode { index, code });
+            }
+        }
+        self.state.input.extend_from_slice(chunk);
+        Ok(())
+    }
+
+    /// Drain the output produced so far and return it, so an adapter
+    /// that drains every step never grows the tape image without
+    /// bound. `last_output` is preserved: it is the machine's output
+    /// register, not the queue.
+    pub fn take_output(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.state.output)
+    }
+
     /// Set the five exact accumulator tank slices.
     pub fn set_accumulator(&mut self, accumulator: [u16; 5]) -> Result<(), EdsacError> {
         validate_accumulator(&accumulator)?;

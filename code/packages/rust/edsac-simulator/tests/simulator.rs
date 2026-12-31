@@ -449,3 +449,60 @@ fn short_operands_ignore_the_even_cell_sandwich_digit() {
     machine.restore(&state).unwrap();
     assert_eq!(machine.state(), state);
 }
+
+#[test]
+fn feed_input_streams_without_rewinding_and_take_output_drains() {
+    // D011: an adapter can stream a tape in chunks and drain output
+    // incrementally instead of holding the whole image.
+    let mut machine = EdsacSimulator::new();
+    let orders = program(&[
+        (Opcode::I, 100, Length::Short),
+        (Opcode::I, 103, Length::Short),
+        (Opcode::O, 101, Length::Short),
+        (Opcode::Z, 0, Length::Short),
+    ]);
+    machine.load_words(&orders, 0).unwrap();
+    machine.write_memory(100, 0x1f000).unwrap();
+    machine.write_memory(103, 0x1f000).unwrap();
+    machine.write_memory(101, 0x1b000).unwrap();
+    machine.feed_input(&[0x1a]).unwrap();
+    assert_eq!(machine.step().unwrap().io_code, Some(0x1a));
+    assert_eq!(machine.state().input_cursor, 1);
+    // A second chunk neither loses the cursor nor rewinds: the next
+    // read takes the new code, not the first one again.
+    machine.feed_input(&[0x1c]).unwrap();
+    assert_eq!(machine.state().input, vec![0x1a, 0x1c]);
+    assert_eq!(machine.state().input_cursor, 1);
+    assert_eq!(machine.step().unwrap().io_code, Some(0x1c));
+    assert_eq!(machine.read_memory(103).unwrap(), 0x1f01c);
+    assert_eq!(machine.step().unwrap().io_code, Some(0x1b));
+    machine.step().unwrap();
+    // take_output drains the queue but preserves the output register.
+    assert_eq!(machine.take_output(), vec![0x1b]);
+    assert!(machine.take_output().is_empty());
+    assert_eq!(machine.state().last_output, 0x1b);
+    assert_eq!(machine.state().output, Vec::<u8>::new());
+}
+
+#[test]
+fn feed_input_rejects_a_bad_chunk_atomically() {
+    let mut machine = EdsacSimulator::new();
+    machine.feed_input(&[0x01]).unwrap();
+    assert_eq!(
+        machine.feed_input(&[0x02, 32]),
+        Err(EdsacError::InvalidInputCode { index: 1, code: 32 })
+    );
+    assert_eq!(machine.state().input, vec![0x01]);
+}
+
+#[test]
+fn set_input_still_replaces_and_rewinds() {
+    // D011: the existing API is unchanged — set_input replaces the
+    // whole queue and rewinds, feed_input only appends.
+    let mut machine = EdsacSimulator::new();
+    machine.set_input(&[0x01]).unwrap();
+    machine.feed_input(&[0x02]).unwrap();
+    machine.set_input(&[0x03]).unwrap();
+    assert_eq!(machine.state().input, vec![0x03]);
+    assert_eq!(machine.state().input_cursor, 0);
+}
