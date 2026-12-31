@@ -670,3 +670,109 @@ pub fn bus_access<D: Device>(bus: Bus<D>, req: BusRequest, tick: u64) -> (Bus<D>
         BusReply::Done { data, skip },
     )
 }
+
+// ## Machine loop (VOS-005 PR#2)
+//
+// One CPU state plus one bus plus a logical tick, all threaded by value.
+// The tick is machine state advanced by the loop, never a clock read
+// (VOS04 rule 7): the same machine stepped twice takes the same path,
+// so traces reproduce exactly and a test controls time by construction.
+
+/// What one CPU step says. `Continue` runs the next step; `Halt` stops
+/// the run with the machine intact. A CPU that needs to report a fault
+/// encodes it in its own state and halts: the loop carries no error
+/// channel beyond the halt itself (fault transport is PR#3 or later).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepOutcome {
+    Continue,
+    Halt,
+}
+
+/// What a CPU is: a closed state type with a total step. The step takes
+/// the bus by value and returns it: a CPU that never touches the bus
+/// returns it unchanged, and the type system proves it. The device type
+/// rides along as an associated type so a machine names one parameter.
+pub trait Cpu {
+    /// The bus's device. One machine, one bus, one device type. The
+    /// device type itself is `Copy`: it names the hardware and its static
+    /// configuration; every mutable payload lives in `State`.
+    type Device: Device + Copy;
+    /// The CPU's whole state. Fixed capacity, owned by the machine.
+    type State: Copy;
+    /// The blank state. Halts at the first step: a forgotten CPU never
+    /// spins, it stops (fail-closed by construction).
+    fn init() -> Self::State;
+    /// One step at `tick`. Total: every state, bus, and tick gets a next
+    /// state, a bus, and an outcome.
+    fn step(
+        cpu: Self::State,
+        bus: Bus<Self::Device>,
+        tick: u64,
+    ) -> (Self::State, Bus<Self::Device>, StepOutcome);
+}
+
+/// One CPU plus one bus plus the logical tick. Fields are private: only
+/// [`machine_step`] advances the loop, so no caller can desynchronise
+/// the tick from the steps taken.
+#[derive(Clone, Copy)]
+pub struct Machine<C: Cpu> {
+    cpu: C::State,
+    bus: Bus<C::Device>,
+    tick: u64,
+}
+
+impl<C: Cpu> Machine<C> {
+    /// Park a CPU state on a bus at tick zero.
+    pub const fn new(cpu: C::State, bus: Bus<C::Device>) -> Machine<C> {
+        Machine { cpu, bus, tick: 0 }
+    }
+
+    /// Resume a snapshot at its recorded tick.
+    pub const fn with_tick(cpu: C::State, bus: Bus<C::Device>, tick: u64) -> Machine<C> {
+        Machine { cpu, bus, tick }
+    }
+
+    /// The CPU state. Takes the machine by value: the machine is `Copy`,
+    /// so observing never moves.
+    pub const fn cpu(self) -> C::State {
+        self.cpu
+    }
+
+    /// The bus. Takes the machine by value: the machine is `Copy`, so
+    /// observing never moves.
+    pub const fn bus(self) -> Bus<C::Device> {
+        self.bus
+    }
+
+    /// Invocations so far, including a final halting one: the tick of the
+    /// next step that would run.
+    pub const fn tick(self) -> u64 {
+        self.tick
+    }
+}
+
+/// One step: the tick goes to the CPU, then advances. Tick exhaustion
+/// halts the machine with everything intact: the counter never wraps,
+/// so a trace can never silently restart time.
+pub fn machine_step<C: Cpu>(m: Machine<C>) -> (Machine<C>, StepOutcome) {
+    let (cpu, bus, outcome) = C::step(m.cpu, m.bus, m.tick);
+    match m.tick.checked_add(1) {
+        Some(tick) => (Machine { cpu, bus, tick }, outcome),
+        None => (
+            Machine {
+                cpu,
+                bus,
+                tick: m.tick,
+            },
+            StepOutcome::Halt,
+        ),
+    }
+}
+
+// A bounded run is repetition with a runtime bound, and class C admits
+// no loops, no recursion, and no closures (SH4, SH5, SH6): even a budget
+// cannot be counted down in this crate. Repetition is composition, and it
+// lives one layer up — the board or scheduler crate steps this machine
+// until it halts or its own budget runs out (VOS-005 PR#3 or the first
+// board). What this crate guarantees is that every step is total and the
+// tick never wraps, so any outer loop is fail-closed by construction.
