@@ -200,6 +200,25 @@ Step 3: Multiply mantissas
 Step 4: Normalize and round (same as addition)
 ```
 
+#### Gradual underflow in the Rust multipliers
+
+The direct and four-stage pipelined multipliers retain the exact
+significand product until rounding. If the normalized effective exponent
+is below 1, they round that product once on the least-subnormal lattice.
+If the operands' effective exponent fields are `e_a` and `e_b`, the
+lattice rounding shift is `mantissa_bits + 1 - (e_a + e_b - bias)`.
+A tiny nonzero product requires a positive shift. If the shift exceeds the
+exact product's bit length, the magnitude is below half a least subnormal
+and the result is signed zero. Otherwise the supported formats need at
+most a 48-bit shift.
+
+Round to nearest, ties to even, by comparing the full discarded remainder
+with half a unit at that shift. The rounded fraction encodes with exponent
+field 0 until it reaches the implicit-bit threshold, which represents the
+smallest normal. The sign is the XOR of the operand signs throughout.
+For example, FP32 `3f000000 × 007fffff` rounds to `00400000`, and
+`3f7fffff × 00800000` rounds to `00800000`.
+
 ### Fused Multiply-Add (fp_fma)
 
 ```
