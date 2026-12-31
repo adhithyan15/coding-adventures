@@ -287,3 +287,175 @@ fn independent_oracle_rejects_three_specific_wrong_frames() {
         Some("accumulator")
     );
 }
+
+#[derive(Clone, Copy, Debug)]
+struct CollateCase {
+    address: usize,
+    length: Length,
+    length_bit: u8,
+    multiplier: u128,
+}
+
+fn collate_cases() -> Vec<CollateCase> {
+    [0_u128, 1, 1_u128 << 17, (1_u128 << 35) - 1]
+        .into_iter()
+        .flat_map(|multiplier| {
+            [100_usize, 101].into_iter().flat_map(move |address| {
+                [(Length::Short, 0_u8), (Length::Long, 1_u8)]
+                    .into_iter()
+                    .map(move |(length, length_bit)| CollateCase {
+                        address,
+                        length,
+                        length_bit,
+                        multiplier,
+                    })
+            })
+        })
+        .collect()
+}
+
+fn collate_operand(initial: &EdsacState, case: CollateCase) -> u128 {
+    match case.length {
+        Length::Short => u128::from(initial.memory[case.address] & 0x1ffff) << 18,
+        Length::Long => {
+            let even = case.address & !1;
+            (u128::from(initial.memory[even + 1]) << 18) + u128::from(initial.memory[even])
+        }
+    }
+}
+
+fn collate_initial_frame(case: CollateCase) -> EdsacState {
+    let seed = Case {
+        opcode: Opcode::C,
+        code: 30,
+        length: case.length,
+        length_bit: case.length_bit,
+        address: case.address,
+        accumulator: (1_u128 << 71) - 1,
+    };
+    let mut frame = initial_frame(seed);
+    frame.memory[100] = 0x20001;
+    frame.memory[101] = 0x10002;
+    frame.multiplier = split_digits(case.multiplier << 10, 3).try_into().unwrap();
+    frame
+}
+
+fn collate_expected_frame(initial: &EdsacState, case: CollateCase) -> EdsacState {
+    let operand = collate_operand(initial, case);
+    let contribution = (case.multiplier & operand) << 36;
+    let mask = (1_u128 << 71) - 1;
+    let mut expected = initial.clone();
+    expected.scr = ORIGIN + 1;
+    expected.order_tank = initial.memory[ORIGIN];
+    expected.accumulator = accumulator_digits((mask + contribution) & mask);
+    expected.multiplicand = split_digits(operand << 10, 3).try_into().unwrap();
+    expected.multiplicand_length = case.length;
+    expected
+}
+
+fn collate_expected_trace(case: CollateCase, raw: u32) -> StepTrace {
+    let suffix = if case.length == Length::Short {
+        'F'
+    } else {
+        'D'
+    };
+    StepTrace {
+        pc_before: ORIGIN,
+        pc_after: ORIGIN + 1,
+        instruction: raw,
+        opcode: Opcode::C,
+        address: case.address,
+        length: case.length,
+        mnemonic: "C".into(),
+        description: format!("C {}{suffix}", case.address),
+        io_code: None,
+    }
+}
+
+#[test]
+fn paired_c_collate_matrix_matches_independent_full_state_and_trace_oracle() {
+    let all_cases = collate_cases();
+    assert_eq!(all_cases.len(), 16);
+    let mut changed = [0_usize; 2];
+    let mut unchanged = [0_usize; 2];
+    for case in all_cases {
+        let initial = collate_initial_frame(case);
+        let expected = collate_expected_frame(&initial, case);
+        let expected_trace = collate_expected_trace(case, initial.memory[ORIGIN]);
+        let mut functional = EdsacSimulator::new();
+        let mut gate = EdsacGateLevel::new();
+        functional.restore(&initial).unwrap();
+        gate.restore(&initial).unwrap();
+        assert_eq!(functional.state(), initial, "initial functional {case:?}");
+        assert_eq!(gate.state(), initial, "initial gate {case:?}");
+        let functional_trace = functional.step().unwrap();
+        let gate_trace = gate.step().unwrap();
+        assert_eq!(
+            functional_trace, expected_trace,
+            "functional trace {case:?}"
+        );
+        assert_eq!(gate_trace, expected_trace, "gate trace {case:?}");
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional frame {case:?}"
+        );
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate frame {case:?}"
+        );
+        for (index, actual) in [functional.state(), gate.state()].into_iter().enumerate() {
+            if actual.accumulator == initial.accumulator {
+                unchanged[index] += 1;
+            } else {
+                changed[index] += 1;
+            }
+        }
+        let low_36 = (1_u128 << 36) - 1;
+        let post_value = ((u128::from(expected.accumulator[0]) << 60)
+            | (u128::from(expected.accumulator[1]) << 45)
+            | (u128::from(expected.accumulator[2]) << 30)
+            | (u128::from(expected.accumulator[3]) << 15)
+            | u128::from(expected.accumulator[4]))
+            >> 4;
+        assert_eq!(post_value & low_36, low_36, "low 36 bits {case:?}");
+    }
+    assert_eq!(changed, [8, 8]);
+    assert_eq!(unchanged, [8, 8]);
+}
+
+#[test]
+fn c_collate_oracle_rejects_missed_carry_and_sandwich_bit_controls() {
+    let carry_case = CollateCase {
+        address: 100,
+        length: Length::Long,
+        length_bit: 1,
+        multiplier: 1,
+    };
+    let initial = collate_initial_frame(carry_case);
+    let expected = collate_expected_frame(&initial, carry_case);
+    assert_eq!(expected.accumulator[2], 0x03ff);
+    let mut missed_carry = expected.clone();
+    missed_carry.accumulator[0] = 0x7fff;
+    missed_carry.accumulator[1] = 0x7fff;
+    assert_eq!(
+        first_difference(&missed_carry, &expected).as_deref(),
+        Some("accumulator")
+    );
+
+    let sandwich_case = CollateCase {
+        address: 100,
+        length: Length::Long,
+        length_bit: 1,
+        multiplier: 1_u128 << 17,
+    };
+    let initial = collate_initial_frame(sandwich_case);
+    let expected = collate_expected_frame(&initial, sandwich_case);
+    let mut omitted_sandwich = expected.clone();
+    omitted_sandwich.accumulator = accumulator_digits((1_u128 << 71) - 1);
+    assert_eq!(
+        first_difference(&omitted_sandwich, &expected).as_deref(),
+        Some("accumulator")
+    );
+}
