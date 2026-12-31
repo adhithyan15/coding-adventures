@@ -151,6 +151,112 @@ fn neg_f32_on_gpu() {
     assert_eq!(result, vec![-1.0, 2.0, -3.0, 4.0]);
 }
 
+#[test]
+fn tanh_f32_preserves_tiny_values_and_saturates_large_values_on_gpu() {
+    let Some(exec) = make_executor() else {
+        return;
+    };
+
+    let mut input_words = Vec::new();
+    for center in [
+        0u32,
+        0x0080_0000,
+        0x3900_0000,
+        0x4120_0000,
+        0x4b80_0000,
+        0x7f80_0000,
+    ] {
+        for magnitude in (center.saturating_sub(32))..=center + 32 {
+            input_words.extend([magnitude, magnitude | 0x8000_0000]);
+        }
+    }
+    let mut bits = 0x674b_92d3_u32;
+    for _ in 0..16_384 {
+        bits ^= bits << 13;
+        bits ^= bits >> 17;
+        bits ^= bits << 5;
+        input_words.push(bits);
+    }
+    let samples: Vec<_> = input_words.into_iter().map(f32::from_bits).collect();
+    let shape = Shape::from(&[samples.len() as u32]);
+    let byte_len = (samples.len() * 4) as u64;
+    let graph = ComputeGraph {
+        format_version: compute_ir::WIRE_FORMAT_VERSION,
+        inputs: vec![],
+        outputs: vec![placed_metal(2, DType::F32, shape.clone(), metal_buf(2))],
+        constants: vec![PlacedConstant {
+            tensor: TensorId(0),
+            bytes: f32_bytes(&samples),
+            residency: metal_buf(0),
+        }],
+        ops: vec![
+            PlacedOp::Alloc {
+                residency: metal_buf(1),
+                bytes: byte_len,
+            },
+            PlacedOp::Compute {
+                op: Op::Const {
+                    constant: 0,
+                    output: TensorId(1),
+                },
+                executor: METAL_ID,
+                timing: PlanOpTiming { estimated_ns: 0 },
+            },
+            PlacedOp::Alloc {
+                residency: metal_buf(2),
+                bytes: byte_len,
+            },
+            PlacedOp::Compute {
+                op: Op::Tanh {
+                    input: TensorId(1),
+                    output: TensorId(2),
+                },
+                executor: METAL_ID,
+                timing: PlanOpTiming { estimated_ns: 0 },
+            },
+        ],
+        tensors: vec![
+            placed_metal(0, DType::F32, shape.clone(), metal_buf(0)),
+            placed_metal(1, DType::F32, shape.clone(), metal_buf(1)),
+            placed_metal(2, DType::F32, shape, metal_buf(2)),
+        ],
+    };
+    let result = exec.handle(ExecutorRequest::Dispatch { job_id: 1, graph });
+    assert!(
+        matches!(result, ExecutorResponse::DispatchDone { .. }),
+        "{result:?}"
+    );
+    let downloaded = exec.handle(ExecutorRequest::DownloadBuffer {
+        buffer: BufferId(2),
+        offset: 0,
+        len: byte_len,
+    });
+    let ExecutorResponse::BufferData { data, .. } = downloaded else {
+        panic!("tanh readback: {downloaded:?}");
+    };
+    assert_eq!(data.len() as u64, byte_len);
+    for (&input, actual) in samples.iter().zip(from_f32(&data)) {
+        let expected = f64::from(input).tanh() as f32;
+        let close = if input.is_nan() {
+            actual.is_nan()
+        } else if input.abs() <= 2.0_f32.powi(-13) || input.abs() >= 10.0 {
+            actual.to_bits() == expected.to_bits()
+        } else {
+            actual.is_finite()
+                && actual.abs() <= 1.0
+                && actual.is_sign_negative() == expected.is_sign_negative()
+                && actual.to_bits().abs_diff(expected.to_bits()) <= 4
+        };
+        assert!(
+            close,
+            "tanh({:#010x}) = {:#010x}, expected {:#010x}",
+            input.to_bits(),
+            actual.to_bits(),
+            expected.to_bits()
+        );
+    }
+}
+
 // ─────────────────── 2. Binary ───────────────────
 
 #[test]
