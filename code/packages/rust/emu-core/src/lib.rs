@@ -175,6 +175,11 @@ pub enum MapError {
     ZeroSize,
     /// The map already holds `MAX_RANGES` ranges.
     Full,
+    /// A range names a device slot past the device array.
+    UnknownDevice,
+    /// A range is longer than the device's storage: offsets `[0, size)`
+    /// would reach past the device, so no access through it can serve.
+    Oversized,
 }
 
 /// A validated, sorted, disjoint range list. Built only from a board the
@@ -897,4 +902,42 @@ pub fn recording_bus_access<D: Device + Copy>(
         saturated: log.saturated,
     };
     (bus, log, reply)
+}
+
+// ## Board validator (VOS-005 PR#4)
+//
+// One call from a board's range list to a `BusMap`: the ranges arrive
+// in `(space, base)` order and each names a device slot whose storage
+// covers the whole range. The first bad range fails the build with its
+// reason; a board that validates reasons over a disjoint map with
+// total device ids (EMU00 `board_disjoint`, `board_total_ids`).
+// Order, overlap, wrap, zero-size and capacity ride on
+// [`BusMap::admit`]; the validator adds the two board-level checks
+// admission cannot see. Content runs before position: a range that
+// names nothing is bad regardless of where it sits.
+
+/// Validate a board's used prefix of ranges into a map. The array
+/// travels by value like every other state here (SH10): the board
+/// owns the packing and the validator consumes the copy.
+pub fn validate_board<D: Device>(
+    ranges: [BusRange; MAX_RANGES],
+    len: u8,
+) -> Result<BusMap, MapError> {
+    let mut map = BusMap::empty();
+    // SH6/SH8 require this shape; clippy's iterator suggestion is banned.
+    #[allow(clippy::needless_range_loop)]
+    for i in 0..MAX_RANGES {
+        if (i as u8) >= len {
+            break;
+        }
+        let range = ranges[i];
+        if range.device >= MAX_DEVICES as u8 {
+            return Err(MapError::UnknownDevice);
+        }
+        if range.size > D::size() {
+            return Err(MapError::Oversized);
+        }
+        map = BusMap::admit(map, range)?;
+    }
+    Ok(map)
 }
