@@ -1,0 +1,187 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/spatial2d-bvh",
+  "source_digest": "8305136894b54fcd314a9c3bf261d1daea55d2486c3287d1d9519f54a15f2f50",
+  "manifest_digest": "5c0ce28060b02cca5bf0b1aa9eca975421d3ffabd23a44499d4943b24e9750b3",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_body_count",
+      "signature": "pub const fn validate_body_count(count: usize) -> Result<bool, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "validate_query_limit",
+      "signature": "pub const fn validate_query_limit(limit: usize) -> Result<bool, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "validate_pair_limit",
+      "signature": "pub const fn validate_pair_limit(limit: usize) -> Result<bool, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "validate_aabb_axis",
+      "signature": "pub const fn validate_aabb_axis(min_val: i32, max_val: i32) -> Result<bool, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "validate_ray_dir",
+      "signature": "pub const fn validate_ray_dir(dir_x: i32, dir_y: i32) -> Result<bool, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Result<Self, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(self) -> Result<(), SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "contains_point",
+      "signature": "pub const fn contains_point(self, x: i32, y: i32) -> bool",
+      "effects": []
+    },
+    {
+      "name": "intersects",
+      "signature": "pub const fn intersects(self, other: Self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "union",
+      "signature": "pub const fn union(self, other: Self) -> Self",
+      "effects": []
+    },
+    {
+      "name": "width_u64",
+      "signature": "pub const fn width_u64(self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "height_u64",
+      "signature": "pub const fn height_u64(self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "half_perimeter_u64",
+      "signature": "pub const fn half_perimeter_u64(self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "area_u128",
+      "signature": "pub const fn area_u128(self) -> u128",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( id: u32, layer_mask: u32, query_mask: u32, aabb: Aabb2I, ) -> Result<Self, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( origin_x: i32, origin_y: i32, dir_x: i32, dir_y: i32, ) -> Result<Self, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(self) -> Result<(), SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "raycast_aabb_slab",
+      "signature": "pub const fn raycast_aabb_slab(ray: Ray2I, aabb: Aabb2I) -> Result<Option<RayHit>, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "bodies",
+      "signature": "pub fn bodies(&self) -> &[BodyEntry]",
+      "effects": []
+    },
+    {
+      "name": "get",
+      "signature": "pub fn get(&self, id: u32) -> Option<BodyEntry>",
+      "effects": []
+    },
+    {
+      "name": "insert_or_update",
+      "signature": "pub fn insert_or_update(&mut self, entry: BodyEntry) -> Result<bool, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "remove",
+      "signature": "pub fn remove(&mut self, id: u32) -> Result<BodyEntry, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "query_aabb",
+      "signature": "pub fn query_aabb( &self, aabb: Aabb2I, query_mask: u32, out: &mut [u32], ) -> Result<usize, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "query_point",
+      "signature": "pub fn query_point( &self, x: i32, y: i32, query_mask: u32, out: &mut [u32], ) -> Result<usize, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "pair_overlaps",
+      "signature": "pub fn pair_overlaps(&self, out: &mut [(u32, u32)]) -> Result<usize, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "raycast_bodies",
+      "signature": "pub fn raycast_bodies( &self, ray: Ray2I, query_mask: u32, out: &mut [RayHit], ) -> Result<usize, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "raycast_closest",
+      "signature": "pub fn raycast_closest( &self, ray: Ray2I, query_mask: u32, ) -> Result<Option<RayHit>, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "encode_snapshot",
+      "signature": "pub fn encode_snapshot(&self, out: &mut [u8]) -> Result<usize, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "decode_snapshot",
+      "signature": "pub fn decode_snapshot(&mut self, bytes: &[u8]) -> Result<(), SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "from_snapshot",
+      "signature": "pub fn from_snapshot(bytes: &[u8]) -> Result<Self, SpatialError>",
+      "effects": []
+    },
+    {
+      "name": "spatial_digest",
+      "signature": "pub fn spatial_digest(&self) -> [u8; 32]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

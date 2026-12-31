@@ -1,0 +1,32 @@
+[package]
+name = "spatial2d-bvh"
+version = "0.1.0"
+edition = "2021"
+description = "ITEM-47: Pure integer, zero-alloc-hot-loop deterministic 2D broadphase BVH spatial index, raycast slab, and GSP1 snapshot codec"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

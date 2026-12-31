@@ -1,0 +1,120 @@
+-- ITEM-47 -- Pure-Integer Deterministic 2D Broadphase & BVH Spatial Index (`spatial2d-bvh`).
+--
+-- Warrant document for spatial2d-bvh (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded body capacity, query hit limits,
+-- overlap pair limits, AABB axis ordering, and non-zero ray direction
+-- (CWE-20 / CWE-190 / CWE-369 / CWE-400 / CWE-835).
+
+warrant spatial2d_bvh v1
+  error SpatialError = CapacityExceeded | InvalidQueryLimit | InvalidPairLimit | InvalidAabb | ZeroRayDirection | BodyNotFound | DuplicateBodyId | InvalidSnapshot | ChecksumMismatch | BufferTooSmall | OverlapLimitExceeded | QueryLimitExceeded
+
+  model Unit = Bool
+
+  -- Body count bounded to [0, MAX_BODIES = 256] (CWE-400).
+  model valid_body_count(bc: Nat) -> Bool = bc <= 256
+  -- Query hit limit bounded to [1, MAX_QUERY_HITS = 64] (CWE-400).
+  model valid_query_limit(ql: Nat) -> Bool = ql >= 1 and ql <= 64
+  -- Overlap pair limit bounded to [1, MAX_OVERLAP_PAIRS = 512] (CWE-400).
+  model valid_pair_limit(pl: Nat) -> Bool = pl >= 1 and pl <= 512
+  -- AABB axis invariant requires min_val <= max_val (CWE-20).
+  model valid_aabb_axis(min_val: Int, max_val: Int) -> Bool = min_val <= max_val
+  -- Ray direction must be non-zero on at least one axis (CWE-369).
+  model valid_ray_dir(dir_x: Int, dir_y: Int) -> Bool = dir_x != 0 or dir_y != 0
+
+  op validate_body_count(body_count: Nat) -> Result<Unit, SpatialError>
+  op validate_query_limit(query_limit: Nat) -> Result<Unit, SpatialError>
+  op validate_pair_limit(pair_limit: Nat) -> Result<Unit, SpatialError>
+  op validate_aabb_axis(ax_min: Int, ax_max: Int) -> Result<Unit, SpatialError>
+  op validate_ray_dir(dx: Int, dy: Int) -> Result<Unit, SpatialError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_body_count:
+    body_count public
+  labels validate_query_limit:
+    query_limit public
+  labels validate_pair_limit:
+    pair_limit public
+  labels validate_aabb_axis:
+    ax_min public
+    ax_max public
+  labels validate_ray_dir:
+    dx public
+    dy public
+
+  input validate_body_count.body_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_query_limit.query_limit:
+    hostile
+    ensures no_panic, terminates
+  input validate_pair_limit.pair_limit:
+    hostile
+    ensures no_panic, terminates
+  input validate_aabb_axis.ax_min:
+    hostile
+    ensures no_panic, terminates
+  input validate_aabb_axis.ax_max:
+    hostile
+    ensures no_panic, terminates
+  input validate_ray_dir.dx:
+    hostile
+    ensures no_panic, terminates
+  input validate_ray_dir.dy:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_body_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_query_limit:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_pair_limit:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_aabb_axis:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_ray_dir:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example body_count_zero:
+    validate_body_count(0) == Ok(true)
+  example body_count_max:
+    validate_body_count(256) == Ok(true)
+  example body_count_over:
+    validate_body_count(257) == Err(SpatialError.CapacityExceeded)
+  example query_limit_min:
+    validate_query_limit(1) == Ok(true)
+  example query_limit_max:
+    validate_query_limit(64) == Ok(true)
+  example query_limit_zero:
+    validate_query_limit(0) == Err(SpatialError.InvalidQueryLimit)
+  example query_limit_over:
+    validate_query_limit(65) == Err(SpatialError.InvalidQueryLimit)
+  example pair_limit_min:
+    validate_pair_limit(1) == Ok(true)
+  example pair_limit_max:
+    validate_pair_limit(512) == Ok(true)
+  example pair_limit_zero:
+    validate_pair_limit(0) == Err(SpatialError.InvalidPairLimit)
+  example pair_limit_over:
+    validate_pair_limit(513) == Err(SpatialError.InvalidPairLimit)
+  example aabb_axis_point:
+    validate_aabb_axis(0, 0) == Ok(true)
+  example aabb_axis_inverted:
+    validate_aabb_axis(10, 9) == Err(SpatialError.InvalidAabb)
+  example ray_dir_axis:
+    validate_ray_dir(1, 0) == Ok(true)
+  example ray_dir_zero:
+    validate_ray_dir(0, 0) == Err(SpatialError.ZeroRayDirection)

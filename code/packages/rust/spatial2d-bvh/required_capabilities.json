@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/spatial2d-bvh",
+  "capabilities": [],
+  "justification": "Pure integer deterministic 2D broadphase BVH spatial index, integer slab raycaster, and canonical GSP1 binary snapshot codec with FIPS 180-4 SHA-256 digests. Zero filesystem, network, process, clock, floating-point, or environment access."
+}

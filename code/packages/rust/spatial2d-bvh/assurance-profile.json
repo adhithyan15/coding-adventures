@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "spatial2d-bvh",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are pure-integer 2D AABBs, bitmasks, ray segments, and unkeyed FIPS 180-4 SHA-256 state/snapshot digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure integer 2D spatial index transform with SHA-256 state and snapshot digests: uses FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: body capacity is capped at MAX_BODIES (256), query hits at MAX_QUERY_HITS (64), overlap pairs at MAX_OVERLAP_PAIRS (512), BVH depth at <= 9, and GSP1 snapshots at 7208 bytes"
+    }
+  }
+}
