@@ -5,6 +5,8 @@
  */
 #include "iso_test.h"
 
+#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "graph.h"
@@ -243,9 +245,144 @@ static void run_for_repr(GraphRepr repr) {
     }
 }
 
+/* Independent edge-set oracle: a repeated union or a loop closes a cycle. */
+static int cycle_root(int parent[4], int node) {
+    while (parent[node] != node) node = parent[node];
+    return node;
+}
+
+static int model_has_cycle(const unsigned char *edges, int n) {
+    int parent[4] = {0, 1, 2, 3};
+    int i, j;
+    for (i = 0; i < n; i++) {
+        for (j = i; j < n; j++) {
+            int a, b;
+            if (!edges[i * 4 + j]) continue;
+            if (i == j) return 1;
+            a = cycle_root(parent, i);
+            b = cycle_root(parent, j);
+            if (a == b) return 1;
+            parent[b] = a;
+        }
+    }
+    return 0;
+}
+
+static int cycle_matches(const Graph *g, int expected) {
+    return graph_has_cycle(g) == expected;
+}
+
+static uint32_t replay_next(uint32_t *state) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state;
+}
+
+static void run_cycle_model(GraphRepr repr) {
+    static const char *const names[] = {"A", "B", "C", "D"};
+    int n, order;
+    for (n = 0; n <= 4; n++) {
+        int edge_count = n * (n + 1) / 2;
+        unsigned int mask;
+        for (mask = 0; mask < (1u << edge_count); mask++) {
+            for (order = 0; order < 2; order++) {
+                Graph *g = graph_new(repr);
+                unsigned char edges[4][4] = {{0}};
+                int k, i, j;
+                ISO_CHECK(g != NULL);
+                for (i = 0; i < n; i++) ISO_CHECK_EQ_INT(graph_add_node(g, names[i]), GRAPH_OK);
+                for (k = 0; k < edge_count; k++) {
+                    int index = order ? edge_count - 1 - k : k;
+                    int pos = 0;
+                    for (i = 0; i < n; i++) {
+                        for (j = i; j < n; j++, pos++) {
+                            if (pos == index && (mask & (1u << index))) {
+                                edges[i][j] = edges[j][i] = 1;
+                                ISO_CHECK_EQ_INT(graph_add_edge(g, names[i], names[j],
+                                                                 (index & 1) ? 1.0 : 0.0), GRAPH_OK);
+                            }
+                        }
+                    }
+                }
+                ISO_CHECK(cycle_matches(g, model_has_cycle(&edges[0][0], n)));
+                if (n == 3 && mask == 42u) {
+                    /* A fabricated wrong answer must fail the same predicate. */
+                    ISO_CHECK(!cycle_matches(g, !model_has_cycle(&edges[0][0], n)));
+                }
+                graph_free(g);
+            }
+        }
+    }
+
+    for (n = 1; n <= 64; n++) {
+        uint32_t state = (uint32_t)n;
+        unsigned char edges[4][4] = {{0}};
+        Graph *g = graph_new(repr);
+        char history[33][16] = {{0}};
+        int step, i;
+        ISO_CHECK(g != NULL);
+        for (i = 0; i < 4; i++) ISO_CHECK_EQ_INT(graph_add_node(g, names[i]), GRAPH_OK);
+        for (step = 0; step < 32; step++) {
+            unsigned int r = replay_next(&state);
+            int a = (int)(r & 3u), b = (int)((r >> 2) & 3u);
+            int expected;
+            if (edges[a][b]) {
+                ISO_CHECK_EQ_INT(graph_remove_edge(g, names[a], names[b]), GRAPH_OK);
+                edges[a][b] = edges[b][a] = 0;
+                snprintf(history[step], sizeof history[step], "-%d,%d", a, b);
+            } else {
+                ISO_CHECK_EQ_INT(graph_add_edge(g, names[a], names[b],
+                                                 (step & 1) ? 0.0 : 1.0), GRAPH_OK);
+                edges[a][b] = edges[b][a] = 1;
+                snprintf(history[step], sizeof history[step], "+%d,%d", a, b);
+            }
+            expected = model_has_cycle(&edges[0][0], 4);
+            if (!cycle_matches(g, expected)) {
+                fprintf(stderr, "cycle replay repr=%d seed=%d step=%d history=", repr, n, step);
+                for (i = 0; i <= step; i++) fprintf(stderr, "%s ", history[i]);
+                fputc('\n', stderr);
+                ISO_CHECK(0);
+            }
+        }
+        graph_free(g);
+    }
+
+    {
+        Graph *g = graph_new(repr);
+        GraphEdgeList before, after;
+        int i;
+        ISO_CHECK(g != NULL);
+        for (i = 0; i < 2048; i++) {
+            char a[32], b[32];
+            snprintf(a, sizeof a, "n%05d", i);
+            snprintf(b, sizeof b, "n%05d", i + 1);
+            ISO_CHECK_EQ_INT(graph_add_edge(g, a, b, 0.0), GRAPH_OK);
+        }
+        ISO_CHECK_EQ_INT(graph_edges(g, &before), GRAPH_OK);
+        ISO_CHECK(!graph_has_cycle(g));
+        ISO_CHECK_EQ_INT(graph_edges(g, &after), GRAPH_OK);
+        ISO_CHECK_EQ_INT((int)after.len, (int)before.len);
+        for (i = 0; i < (int)before.len; i++) {
+            ISO_CHECK(strcmp(before.items[i].left, after.items[i].left) == 0);
+            ISO_CHECK(strcmp(before.items[i].right, after.items[i].right) == 0);
+            ISO_CHECK(before.items[i].weight == after.items[i].weight);
+        }
+        graph_edge_list_free(&before);
+        graph_edge_list_free(&after);
+        ISO_CHECK_EQ_INT(graph_add_edge(g, "n00000", "n02048", 0.0), GRAPH_OK);
+        ISO_CHECK(graph_has_cycle(g));
+        ISO_CHECK_EQ_INT(graph_remove_edge(g, "n00000", "n02048"), GRAPH_OK);
+        ISO_CHECK(!graph_has_cycle(g));
+        graph_free(g);
+    }
+}
+
 int main(void) {
     run_for_repr(GRAPH_ADJ_LIST);
     run_for_repr(GRAPH_ADJ_MATRIX);
+    run_cycle_model(GRAPH_ADJ_LIST);
+    run_cycle_model(GRAPH_ADJ_MATRIX);
 
     /* bfs on a missing node reports NODE_NOT_FOUND, not a crash. */
     {

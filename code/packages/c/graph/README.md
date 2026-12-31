@@ -27,6 +27,8 @@ the chosen `GraphRepr` (returned by `graph_repr`) but backs both with a single
 ordered-adjacency model — the public behavior is identical across
 representations, exactly as the crate's own dual-representation tests assert.
 
+`graph_has_cycle` walks an explicit DFS frame stack. Its call-stack depth stays bounded even for long paths; allocation failure returns false under the API's best-effort convention.
+
 ## Memory & safety
 
 `graph_new` / `graph_free` bracket the lifetime. Result lists

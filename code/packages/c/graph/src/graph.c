@@ -1372,50 +1372,56 @@ oom:
     return GRAPH_ERR_OUT_OF_MEMORY;
 }
 
-/* ── Cycle detection (recursive DFS, faithful to the crate) ─────────────────*/
-static int cycle_visit(const Graph *g, const char *node, const char *parent,
-                       SSet *visited, int *oom) {
-    WMap *m;
-    size_t i;
-    if (sset_insert(visited, node) < 0) {
-        *oom = 1;
-        return 0;
-    }
-    m = adj_get(&g->adj, node);
-    if (!m) {
-        return 0;
-    }
-    for (i = 0; i < m->len; i++) {
-        const char *nb = m->data[i].key;
-        if (!sset_contains(visited, nb)) {
-            if (cycle_visit(g, nb, node, visited, oom)) {
-                return 1;
-            }
-            if (*oom) {
-                return 0;
-            }
-        } else if (parent == NULL || strcmp(nb, parent) != 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
+/* ── Cycle detection (explicit DFS frames, independent of call-stack depth) ─*/
+typedef struct {
+    const char *node;
+    const char *parent;
+    WMap *neighbors;
+    size_t cursor;
+} CycleFrame;
 
 int graph_has_cycle(const Graph *g) {
     SSet visited = {0};
-    size_t i;
-    int oom = 0, found = 0;
+    CycleFrame *stack = NULL;
+    size_t i, depth = 0, cap = 0;
+    int found = 0;
     for (i = 0; i < g->adj.len; i++) {
         const char *node = g->adj.data[i].key;
-        if (!sset_contains(&visited, node) &&
-            cycle_visit(g, node, NULL, &visited, &oom)) {
-            found = 1;
-            break;
+        if (sset_contains(&visited, node)) {
+            continue;
         }
-        if (oom) {
-            break;
+        if (sset_insert(&visited, node) < 0 ||
+            !grow((void **)&stack, &cap, 1, sizeof *stack)) {
+            goto done; /* Preserve the best-effort false-on-OOM API. */
+        }
+        stack[depth++] = (CycleFrame){node, NULL, adj_get(&g->adj, node), 0};
+        while (depth > 0) {
+            CycleFrame *frame = &stack[depth - 1];
+            const char *nb;
+            const char *parent;
+            if (!frame->neighbors || frame->cursor == frame->neighbors->len) {
+                depth--;
+                continue;
+            }
+            nb = frame->neighbors->data[frame->cursor++].key;
+            if (sset_contains(&visited, nb)) {
+                if (!frame->parent || strcmp(nb, frame->parent) != 0) {
+                    found = 1;
+                    goto done;
+                }
+                continue;
+            }
+            parent = frame->node; /* grow may move the frame array. */
+            if (depth == (size_t)-1 ||
+                !grow((void **)&stack, &cap, depth + 1, sizeof *stack) ||
+                sset_insert(&visited, nb) < 0) {
+                goto done;
+            }
+            stack[depth++] = (CycleFrame){nb, parent, adj_get(&g->adj, nb), 0};
         }
     }
+done:
+    free(stack);
     sset_free(&visited);
     return found;
 }
