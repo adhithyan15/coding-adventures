@@ -193,9 +193,10 @@ def test_arithmetic_opcodes_use_standard_iir_mnemonics() -> None:
     )
     arith = _function_named(module, "arith")
     ops = {i.op for i in arith.instructions}
-    assert "add" in ops
-    assert "sub" in ops
-    assert "mul" in ops
+    # P0 #24466: Tetrad emits the explicit 8-bit wrap ops.
+    assert "add_wrap" in ops
+    assert "sub_wrap" in ops
+    assert "mul_wrap" in ops
 
 
 def test_comparison_emits_cast_back_to_u8() -> None:

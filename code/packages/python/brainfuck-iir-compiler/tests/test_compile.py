@@ -111,14 +111,14 @@ def test_inc_emits_load_const_add_store() -> None:
     module = compile_source("+")
     (fn,) = module.functions
     ops = [i.op for i in fn.instructions[1:-1]]  # strip prologue/epilogue
-    assert ops == ["load_mem", "const", "add", "store_mem"]
+    assert ops == ["load_mem", "const", "add_wrap", "store_mem"]
 
 
 def test_dec_emits_load_const_sub_store() -> None:
     module = compile_source("-")
     (fn,) = module.functions
     ops = [i.op for i in fn.instructions[1:-1]]
-    assert ops == ["load_mem", "const", "sub", "store_mem"]
+    assert ops == ["load_mem", "const", "sub_wrap", "store_mem"]
 
 
 def test_output_emits_load_then_putchar_call() -> None:

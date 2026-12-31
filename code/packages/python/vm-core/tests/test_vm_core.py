@@ -24,7 +24,7 @@ Each section targets a specific subsystem:
     TestMetricsAccumulation — instruction/frame/JIT hit counters
     TestInterrupt           — interrupt() signal delivery
     TestReset               — reset() clears execution state
-    TestU8Wrap              — arithmetic wraps to 8 bits
+    TestExplicitWrapOps     — *_wrap ops mask to 8 bits, flag gone
     TestFrameOverflow       — FrameOverflowError on deep recursion
     TestErrors              — UnknownOpcodeError, UndefinedVariableError
     TestRepl                — incremental module + add_or_replace pattern
@@ -357,13 +357,8 @@ class TestVMMetrics:
 class TestVMCoreInit:
     def test_defaults(self):
         vm = VMCore()
-        assert vm.u8_wrap is False
         assert vm.profiler_enabled is True
         assert not vm.is_executing
-
-    def test_u8_wrap(self):
-        vm = VMCore(u8_wrap=True)
-        assert vm.u8_wrap is True
 
     def test_profiler_disabled(self):
         vm = VMCore(profiler_enabled=False)
@@ -428,29 +423,13 @@ class TestExecuteArithmetic:
             _i("neg", "b", ["a"]), _ret("b"))
         assert run(fn) == -5
 
-    def test_u8_wrap_add(self):
+    def test_plain_ops_are_unbounded(self):
+        # P0 #24466: the flag is gone — plain add on 8-bit overflow
+        # stays unbounded; wrapping needs the explicit add_wrap op.
         fn = _simple_fn("main",
             _const("a", 250), _const("b", 10),
             _i("add", "c", ["a", "b"]), _ret("c"))
-        assert run(fn, u8_wrap=True) == 4  # 260 & 0xFF
-
-    def test_u8_wrap_sub(self):
-        fn = _simple_fn("main",
-            _const("a", 0), _const("b", 1),
-            _i("sub", "c", ["a", "b"]), _ret("c"))
-        assert run(fn, u8_wrap=True) == 255  # -1 & 0xFF
-
-    def test_u8_wrap_mul(self):
-        fn = _simple_fn("main",
-            _const("a", 16), _const("b", 16),
-            _i("mul", "c", ["a", "b"]), _ret("c"))
-        assert run(fn, u8_wrap=True) == 0  # 256 & 0xFF
-
-    def test_u8_wrap_neg(self):
-        fn = _simple_fn("main",
-            _const("a", 1),
-            _i("neg", "b", ["a"]), _ret("b"))
-        assert run(fn, u8_wrap=True) == 255
+        assert run(fn) == 260
 
     def test_no_dest_add(self):
         # Handler still returns value; frame not updated.
@@ -504,22 +483,34 @@ class TestExplicitWrapOps:
             _i("neg_wrap", "b", ["a"]), _ret("b"))
         assert run(fn) == 255
 
-    def test_wrap_matches_flagged_plain_ops(self):
-        # The explicit ops agree with the legacy flag path, so the
-        # compilers can switch emitters without changing semantics.
+    def test_wrap_matches_masked_plain_ops(self):
+        # The explicit ops agree with a manual & 0xFF mask over the
+        # plain op, so the compilers switch emitters without changing
+        # semantics.
         cases = [
-            ("add", "add_wrap", 250, 10),
-            ("sub", "sub_wrap", 0, 1),
-            ("mul", "mul_wrap", 16, 16),
+            ("add_wrap", 250, 10),
+            ("sub_wrap", 0, 1),
+            ("mul_wrap", 16, 16),
+            ("div_wrap", 10, 3),
+            ("mod_wrap", 10, 3),
         ]
-        for plain, wrap, a, b in cases:
-            legacy = _simple_fn("main",
+        for wrap, a, b in cases:
+            masked = _simple_fn("main",
                 _const("x", a), _const("y", b),
-                _i(plain, "c", ["x", "y"]), _ret("c"))
+                _i(wrap[:-5], "c", ["x", "y"]),
+                _i("cast", "d", ["c", "u8"]), _ret("d"))
             explicit = _simple_fn("main",
                 _const("x", a), _const("y", b),
                 _i(wrap, "c", ["x", "y"]), _ret("c"))
-            assert run(explicit) == run(legacy, u8_wrap=True)
+            assert run(explicit) == run(masked)
+        neg_masked = _simple_fn("main",
+            _const("x", 1),
+            _i("neg", "c", ["x"]),
+            _i("cast", "d", ["c", "u8"]), _ret("d"))
+        neg_explicit = _simple_fn("main",
+            _const("x", 1),
+            _i("neg_wrap", "c", ["x"]), _ret("c"))
+        assert run(neg_explicit) == run(neg_masked) == 255
 
 
 # ---------------------------------------------------------------------------

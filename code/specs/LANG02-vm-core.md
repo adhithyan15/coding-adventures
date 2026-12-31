@@ -388,11 +388,13 @@ class VMConfig:
     opcodes: dict = field(default_factory=dict)   # language-specific handlers
     builtins: dict = field(default_factory=dict)  # host-provided callables
     profiler_enabled: bool = True    # always-on observation
-    u8_wrap: bool = False            # wrap arithmetic results to 0–255 (Tetrad)
 ```
 
-`u8_wrap=True` applies `& 0xFF` to every arithmetic result — used by Tetrad to
-match its u8 semantics without putting the mask in every opcode handler.
+The `*_wrap` opcode variants (`add_wrap`, `sub_wrap`, `mul_wrap`,
+`div_wrap`, `mod_wrap`, `neg_wrap`) apply `& 0xFF` unconditionally —
+used by Tetrad to match its u8 semantics. The old `u8_wrap` VM flag was
+removed (P0 #24466); the mask lives in the emitted opcodes so the JIT
+can lower them too.
 
 ---
 
@@ -449,7 +451,7 @@ result = vm.execute(code_object)
 # After
 from vm_core import VMCore
 from tetrad_opcodes import TETRAD_OPCODES   # thin adapter over existing Op handlers
-vm = VMCore(register_count=8, max_frames=4, opcodes=TETRAD_OPCODES, u8_wrap=True)
+vm = VMCore(register_count=8, max_frames=4, opcodes=TETRAD_OPCODES)
 result = vm.execute(iir_module)
 ```
 

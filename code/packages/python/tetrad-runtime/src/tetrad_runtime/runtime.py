@@ -6,10 +6,12 @@
 2.  ``code_object_to_iir`` to translate that into an ``IIRModule`` of
     standard LANG01 opcodes (plus the ``tetrad.move`` extension)
 3.  ``vm_core.VMCore`` configured with:
-       - ``u8_wrap=True`` (Tetrad's 8-bit register semantics)
        - the ``TETRAD_OPCODE_EXTENSIONS`` opcode table
        - four host-provided builtins (``__io_in``, ``__io_out``,
          ``__get_global``, ``__set_global``)
+
+   Tetrad's 8-bit register semantics come from the translator, which
+   emits the explicit ``*_wrap`` opcode variants (P0 #24466).
 4.  Optional: ``jit_core.JITCore`` with an ``Intel4004Backend`` for
     profile-guided JIT compilation of FULLY_TYPED functions.
 
@@ -586,7 +588,6 @@ class TetradRuntime:
         """
         vm = VMCore(
             opcodes=TETRAD_OPCODE_EXTENSIONS,
-            u8_wrap=True,
             max_frames=4,    # match the historical TetradVM limit
         )
         # I/O builtins — close over self._io_in / self._io_out so callers can

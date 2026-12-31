@@ -25,10 +25,6 @@ Architecture overview
 
 Key configuration knobs
 -----------------------
-u8_wrap:
-    When True, all arithmetic results are masked with ``& 0xFF``.
-    Required for Tetrad compatibility (8-bit register semantics).
-
 profiler_enabled:
     Toggle the inline type profiler.  Disable for benchmarks where
     the profiling overhead is not desired.
@@ -90,8 +86,6 @@ class VMCore:
         Optional pre-configured ``BuiltinRegistry``.  Created fresh if None.
     profiler_enabled:
         Whether to run the inline type profiler.
-    u8_wrap:
-        Mask arithmetic results to 8 bits (Tetrad / u8 mode).
     type_mapper:
         Callable from runtime value to IIR type string, used by the
         profiler to advance the V8 Ignition-style feedback-slot state
@@ -110,11 +104,9 @@ class VMCore:
         opcodes: dict[str, Any] | None = None,
         builtins: BuiltinRegistry | None = None,
         profiler_enabled: bool = True,
-        u8_wrap: bool = False,
         type_mapper: TypeMapper | None = None,
     ) -> None:
         self._max_frames = max_frames
-        self._u8_wrap = u8_wrap
         self._profiler_enabled = profiler_enabled
 
         # Merge standard table with any language-supplied overrides.
@@ -876,11 +868,6 @@ class VMCore:
     def memory(self) -> dict[int, Any]:
         """The addressable memory map.  Sparse; unwritten addresses default to 0."""
         return self._memory
-
-    @property
-    def u8_wrap(self) -> bool:
-        """Whether arithmetic results are masked to 8 bits."""
-        return self._u8_wrap
 
     @property
     def profiler_enabled(self) -> bool:

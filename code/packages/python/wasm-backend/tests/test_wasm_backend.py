@@ -547,7 +547,6 @@ class TestTetradToWASM:
         backend = WASMBackend()
         vm = VMCore(
             opcodes={},
-            u8_wrap=True,
         )
         jit = JITCore(vm, backend, min_observations=0)
 

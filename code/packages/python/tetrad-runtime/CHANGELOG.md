@@ -7,6 +7,9 @@ All notable changes to `tetrad-runtime` will be documented in this file.
 ### Changed
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+- The IIR translator emits the explicit `add_wrap` / `sub_wrap` / `mul_wrap`
+  / `div_wrap` / `mod_wrap` opcodes for 8-bit register arithmetic (P0 #24466)
+  now that the `VMCore` `u8_wrap` flag is removed.
 
 ### Added — LANG18: Source-line coverage via DebugSidecar composition
 

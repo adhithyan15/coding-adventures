@@ -9,6 +9,10 @@ All notable changes to this package will be documented in this file.
 ### Changed
 
 - Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py` + `tests/_harness.py`).
+- **Removed the `u8_wrap` VM flag** (P0 #24466): plain arithmetic ops are
+  now unbounded everywhere; 8-bit cells use the explicit `add_wrap` /
+  `sub_wrap` / `mul_wrap` / `div_wrap` / `mod_wrap` / `neg_wrap` opcodes,
+  which the JIT lowers to the u8 op plus `AND 0xFF`.
 
 ### Added — VMCOND00 Phase 4: Restart chain (Layer 4) + Exit-point chain (Layer 5)
 

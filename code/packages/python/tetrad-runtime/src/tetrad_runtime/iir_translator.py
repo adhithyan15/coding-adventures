@@ -408,20 +408,23 @@ def _translate_instr(
         return [IIRInstr("tetrad.move", name, [_ACC], _U8)]
 
     # ----- Arithmetic ---------------------------------------------------
+    # Explicit 8-bit wrap ops (P0 #24466): Tetrad registers are 8-bit, so
+    # the translator emits the wrapping variants directly instead of
+    # relying on the removed VMCore u8_wrap flag.
     if op in (Op.ADD, Op.SUB, Op.MUL, Op.DIV, Op.MOD):
         op_str = {
-            Op.ADD: "add",
-            Op.SUB: "sub",
-            Op.MUL: "mul",
-            Op.DIV: "div",
-            Op.MOD: "mod",
+            Op.ADD: "add_wrap",
+            Op.SUB: "sub_wrap",
+            Op.MUL: "mul_wrap",
+            Op.DIV: "div_wrap",
+            Op.MOD: "mod_wrap",
         }[op]
         rname = _reg_name(instr.operands[0])
         return [IIRInstr(op_str, _ACC, [_ACC, rname], _U8)]
     if op == Op.ADD_IMM:
-        return [IIRInstr("add", _ACC, [_ACC, instr.operands[0]], _U8)]
+        return [IIRInstr("add_wrap", _ACC, [_ACC, instr.operands[0]], _U8)]
     if op == Op.SUB_IMM:
-        return [IIRInstr("sub", _ACC, [_ACC, instr.operands[0]], _U8)]
+        return [IIRInstr("sub_wrap", _ACC, [_ACC, instr.operands[0]], _U8)]
 
     # ----- Bitwise ------------------------------------------------------
     if op in (Op.AND, Op.OR, Op.XOR, Op.SHL, Op.SHR):
@@ -567,7 +570,7 @@ def _handle_tetrad_move(vm, frame, instr):  # type: ignore[no-untyped-def]
 
 # vm-core's standard ``shl`` does not mask to u8.  Tetrad's SHL does.
 # Override shl in this opcode table to apply the u8 mask.  ``shr`` already
-# matches Tetrad semantics under u8_wrap (zero fill, no mask needed).
+# matches Tetrad semantics (zero fill, no mask needed).
 def _handle_tetrad_shl(vm, frame, instr):  # type: ignore[no-untyped-def]
     """Logical shift left, masked to 8 bits to match Tetrad's u8 semantics."""
     a = frame.resolve(instr.srcs[0])

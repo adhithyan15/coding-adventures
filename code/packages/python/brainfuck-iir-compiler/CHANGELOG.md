@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Cell updates emit the explicit `add_wrap` / `sub_wrap` opcodes (P0
+  #24466) now that the `VMCore` `u8_wrap` flag is removed; pointer motion
+  keeps the plain unbounded ops.
 - Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
   `coding-adventures-test-bootstrap` TAP v14 harness.
 

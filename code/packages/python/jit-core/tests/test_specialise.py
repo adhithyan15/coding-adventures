@@ -323,6 +323,48 @@ class TestMultiInstrFn:
         assert cir[0].op == "exotic_op"
 
 
+class TestWrapTranslation:
+    """P0 #24466: explicit wrap ops lower to the u8 op plus AND 0xFF."""
+
+    def test_add_wrap_masks(self):
+        fn = make_fn(
+            "f", [],
+            make_instr("add_wrap", "v0", ["a", "b"], type_hint="u8"),
+        )
+        cir = specialise(fn)
+        assert _ops(cir) == ["add_u8", "and_u8"]
+        assert cir[0].srcs == ["a", "b"]
+        assert cir[1].srcs == ["v0", 255]
+        assert _types(cir) == ["u8", "u8"]
+
+    def test_neg_wrap_masks(self):
+        fn = make_fn(
+            "f", [],
+            make_instr("neg_wrap", "v0", ["a"], type_hint="u8"),
+        )
+        cir = specialise(fn)
+        assert _ops(cir) == ["neg_u8", "and_u8"]
+        assert cir[1].srcs == ["v0", 255]
+
+    def test_wrap_without_dest_skips_mask(self):
+        fn = make_fn(
+            "f", [],
+            make_instr("add_wrap", None, ["a", "b"], type_hint="u8"),
+        )
+        cir = specialise(fn)
+        assert _ops(cir) == ["add_u8"]
+
+    def test_mod_wrap_keeps_old_deopt(self):
+        # CIR has no mod lowering: the fallback passes the op through
+        # unchanged and the backend deopts, exactly like plain mod.
+        fn = make_fn(
+            "f", [],
+            make_instr("mod_wrap", "v0", ["a", "b"], type_hint="u8"),
+        )
+        cir = specialise(fn)
+        assert _ops(cir) == ["mod_wrap"]
+
+
 def register_parametrized(suite: Suite) -> None:
     """Register parametrized specialization test cases."""
     for op in (

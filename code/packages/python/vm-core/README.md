@@ -56,10 +56,15 @@ Host-provided Python callables are registered via `vm.register_builtin()` or
 through the `BuiltinRegistry` directly.  `noop` and `assert_eq` are
 pre-registered.  The `call_builtin` instruction dispatches to these.
 
-### u8_wrap mode
+### Explicit 8-bit wrapping ops
 
-Pass `u8_wrap=True` to mask every arithmetic result with `& 0xFF`.  Required
-for Tetrad compatibility (8-bit register semantics).
+The plain arithmetic ops (`add`, `sub`, `mul`, `div`, `mod`, `neg`) are
+unbounded.  Compilers for 8-bit cells (Tetrad registers, Brainfuck cells)
+emit the `*_wrap` variants (`add_wrap`, `sub_wrap`, `mul_wrap`,
+`div_wrap`, `mod_wrap`, `neg_wrap`), which mask with `& 0xFF`
+unconditionally.  (The old `u8_wrap=True` VM flag was removed in P0
+#24466; the mask now lives in the emitted opcodes, so the JIT can
+lower them too.)
 
 ## Installation
 
@@ -108,7 +113,6 @@ VMCore(
     opcodes: dict | None = None,   # override / extend the standard opcode table
     builtins: BuiltinRegistry | None = None,
     profiler_enabled: bool = True,
-    u8_wrap: bool = False,
 )
 ```
 

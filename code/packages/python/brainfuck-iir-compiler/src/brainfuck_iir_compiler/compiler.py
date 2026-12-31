@@ -261,12 +261,14 @@ class _Compiler:
         """Compile ``+`` (delta=+1) or ``-`` (delta=-1).
 
         Sequence: load the cell, compute the new value, store back.  The
-        ``u8_wrap=True`` knob on ``VMCore`` handles the 0↔255 wraparound
-        automatically, so we don't need an explicit AND mask here.
+        explicit ``add_wrap`` / ``sub_wrap`` ops handle the 0↔255
+        wraparound (P0 #24466), so we don't need an AND mask here.
         """
         self._emit("load_mem", _VAL, [_PTR], type_hint="u8")
         self._emit("const", _IMM, [1], type_hint="u8")
-        op = "add" if delta > 0 else "sub"
+        # Explicit wrap ops (P0 #24466): the 8-bit cell wraps 0<->255.
+        # Pointer motion keeps the plain unbounded ops.
+        op = "add_wrap" if delta > 0 else "sub_wrap"
         self._emit(op, _VAL, [_VAL, _IMM], type_hint="u8")
         self._emit("store_mem", None, [_PTR, _VAL], type_hint="u8")
 

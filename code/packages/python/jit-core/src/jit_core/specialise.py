@@ -73,6 +73,22 @@ _BINARY_OPS: frozenset[str] = frozenset({
 # Unary ops that map to {op}_{type}.
 _UNARY_OPS: frozenset[str] = frozenset({"neg", "not"})
 
+# Explicit 8-bit wrap ops (P0 #24466) and the plain op they refine.
+# Lowered as the u8 op followed by AND 0xFF.  The mask is unconditional,
+# exactly like the interpreter's *_wrap handlers, so no type guards are
+# needed: the sequence is correct for inputs of any width.  mod_wrap is
+# deliberately absent — CIR has no mod lowering (like plain mod), so it
+# keeps the old deopt-to-interpreter behavior (see #24466 follow-up).
+_WRAP_BINARY: dict[str, str] = {
+    "add_wrap": "add",
+    "sub_wrap": "sub",
+    "mul_wrap": "mul",
+    "div_wrap": "div",
+}
+_WRAP_UNARY: dict[str, str] = {
+    "neg_wrap": "neg",
+}
+
 # Special (op, type) → CIR op overrides.
 # When the op is "call_runtime", the runtime name is prepended to srcs.
 _SPECIAL_OPS: dict[tuple[str, str], str] = {
@@ -153,6 +169,12 @@ def _translate(instr: IIRInstr, min_obs: int) -> list[CIRInstr]:
     if op in _BINARY_OPS:
         return _translate_binary(instr, min_obs)
 
+    # --- explicit 8-bit wrap ops: u8 op, then AND 0xFF ---
+    if op in _WRAP_BINARY:
+        return _translate_wrap(instr, _WRAP_BINARY[op])
+    if op in _WRAP_UNARY:
+        return _translate_wrap(instr, _WRAP_UNARY[op])
+
     # --- unary ops ---
     if op in _UNARY_OPS:
         return _translate_unary(instr, min_obs)
@@ -224,6 +246,24 @@ def _translate_binary(instr: IIRInstr, min_obs: int) -> list[CIRInstr]:
         type=spec_type,
     ))
     return result
+
+
+def _translate_wrap(instr: IIRInstr, base: str) -> list[CIRInstr]:
+    """Lower an explicit 8-bit wrap op: the u8 op, then AND 0xFF.
+
+    The mask is unconditional, matching the interpreter's ``*_wrap``
+    handlers, so the sequence is correct for inputs of any width and
+    needs no type guards.  Reading ``dest`` back as a source is the
+    established accumulator shape (``add_u8 _acc [_acc, 2]``); the
+    literal ``255`` loads into a scratch register in lowering.
+    """
+    first = CIRInstr(op=f"{base}_u8", dest=instr.dest, srcs=list(instr.srcs), type="u8")
+    if instr.dest is None:
+        return [first]
+    return [
+        first,
+        CIRInstr(op="and_u8", dest=instr.dest, srcs=[instr.dest, 255], type="u8"),
+    ]
 
 
 def _translate_unary(instr: IIRInstr, min_obs: int) -> list[CIRInstr]:

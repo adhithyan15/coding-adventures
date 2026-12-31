@@ -9,7 +9,8 @@ configures the VM the way that language expects.  For Brainfuck that
 means three things:
 
 1. **u8 wraparound** — Brainfuck cells are 8 bits; ``+`` on 255 yields 0.
-   ``VMCore(u8_wrap=True)`` does this automatically.
+   The compiler emits ``add_wrap`` / ``sub_wrap`` for cell updates, so no
+   VM flag is needed.
 2. **stdio builtins** — ``.`` and ``,`` compile to ``call_builtin
    "putchar"`` / ``"getchar"``.  The wrapper wires those names to per-run
    input and output buffers.
@@ -209,7 +210,6 @@ class BrainfuckVM:
             return None
 
         vm = VMCore(
-            u8_wrap=True,
             opcodes={
                 "load_mem": handle_load_mem,
                 "store_mem": handle_store_mem,

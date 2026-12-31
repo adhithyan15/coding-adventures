@@ -166,7 +166,7 @@ class TestBuildReport:
         module, sidecar = rt.compile_with_debug(SIMPLE_SRC, SOURCE_PATH)
         from vm_core import VMCore
         from tetrad_runtime.iir_translator import TETRAD_OPCODE_EXTENSIONS
-        vm = VMCore(u8_wrap=True, opcodes=TETRAD_OPCODE_EXTENSIONS)
+        vm = VMCore(opcodes=TETRAD_OPCODE_EXTENSIONS)
         vm.enable_coverage()
         vm.execute(module, fn=module.entry_point or "main")
         iir_cov = vm.coverage_data()
@@ -179,7 +179,7 @@ class TestBuildReport:
         module, sidecar = rt.compile_with_debug(SIMPLE_SRC, SOURCE_PATH)
         from vm_core import VMCore
         from tetrad_runtime.iir_translator import TETRAD_OPCODE_EXTENSIONS
-        vm = VMCore(u8_wrap=True, opcodes=TETRAD_OPCODE_EXTENSIONS)
+        vm = VMCore(opcodes=TETRAD_OPCODE_EXTENSIONS)
         vm.enable_coverage()
         vm.execute(module, fn=module.entry_point or "main")
         iir_cov = vm.coverage_data()

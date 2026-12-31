@@ -73,7 +73,7 @@ from tetrad_runtime import compile_to_iir
 
 module  = compile_to_iir("fn main() -> u8 { return 40 + 2; }")
 backend = WASMBackend()
-vm      = VMCore(opcodes={}, u8_wrap=True)
+vm      = VMCore(opcodes={})
 jit     = JITCore(vm, backend, min_observations=0)
 result  = jit.execute_with_jit(module)
 # result == 42

@@ -22,11 +22,13 @@ The standard opcode table covers every mnemonic in ``interpreter_ir.ALL_OPS``
 plus ``"const"``.  Languages may override individual handlers by passing a
 ``opcodes`` dict to VMCore — entries in that dict shadow the standard table.
 
-u8_wrap
--------
-When ``VMCore`` is constructed with ``u8_wrap=True`` (Tetrad mode), every
-arithmetic result is masked with ``& 0xFF`` before being stored.  This
-mask is applied by the arithmetic handlers, not the dispatch loop itself.
+Explicit 8-bit wrapping ops
+----------------------------
+``add_wrap`` / ``sub_wrap`` / ``mul_wrap`` / ``div_wrap`` / ``mod_wrap`` /
+``neg_wrap`` mask with ``& 0xFF`` unconditionally.  Compilers for 8-bit
+cells (Tetrad registers, Brainfuck cells) emit these; the plain
+arithmetic ops below are unbounded everywhere.  The mask lives in the
+arithmetic handlers, not the dispatch loop itself.
 """
 
 from __future__ import annotations
@@ -290,10 +292,6 @@ def _dispatch_one(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 # Standard opcode handlers
 # ---------------------------------------------------------------------------
 
-def _wrap(vm: VMCore, v: int) -> int:
-    return v & 0xFF if vm._u8_wrap else v
-
-
 # --- Constant ---
 
 def handle_const(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
@@ -308,7 +306,7 @@ def handle_const(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 def handle_add(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     a = frame.resolve(instr.srcs[0])
     b = frame.resolve(instr.srcs[1])
-    result = _wrap(vm, a + b)
+    result = a + b
     if instr.dest:
         frame.assign(instr.dest, result)
     return result
@@ -317,7 +315,7 @@ def handle_add(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 def handle_sub(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     a = frame.resolve(instr.srcs[0])
     b = frame.resolve(instr.srcs[1])
-    result = _wrap(vm, a - b)
+    result = a - b
     if instr.dest:
         frame.assign(instr.dest, result)
     return result
@@ -326,7 +324,7 @@ def handle_sub(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 def handle_mul(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     a = frame.resolve(instr.srcs[0])
     b = frame.resolve(instr.srcs[1])
-    result = _wrap(vm, a * b)
+    result = a * b
     if instr.dest:
         frame.assign(instr.dest, result)
     return result
@@ -335,7 +333,7 @@ def handle_mul(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 def handle_div(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     a = frame.resolve(instr.srcs[0])
     b = frame.resolve(instr.srcs[1])
-    result = _wrap(vm, a // b)
+    result = a // b
     if instr.dest:
         frame.assign(instr.dest, result)
     return result
@@ -344,7 +342,7 @@ def handle_div(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 def handle_mod(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     a = frame.resolve(instr.srcs[0])
     b = frame.resolve(instr.srcs[1])
-    result = _wrap(vm, a % b)
+    result = a % b
     if instr.dest:
         frame.assign(instr.dest, result)
     return result
@@ -352,7 +350,7 @@ def handle_mod(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 
 def handle_neg(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     a = frame.resolve(instr.srcs[0])
-    result = _wrap(vm, -a)
+    result = -a
     if instr.dest:
         frame.assign(instr.dest, result)
     return result
@@ -360,8 +358,8 @@ def handle_neg(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
 
 # --- Explicit 8-bit wrapping arithmetic (P0 #24466 slice 1) ---
 #
-# These mask unconditionally — unlike add/sub/..., which only mask when
-# the VM was built with ``u8_wrap=True``.  Compilers for 8-bit cells
+# These mask unconditionally, while the plain add/sub/... ops above are
+# unbounded everywhere.  Compilers for 8-bit cells
 # (Tetrad registers, Brainfuck cells) must emit these so the flag can
 # be removed; the plain ops then mean unbounded integers everywhere.
 
