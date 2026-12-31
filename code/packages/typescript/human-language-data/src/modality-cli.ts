@@ -51,14 +51,15 @@ import { assertRelativeManifestPath } from "./manifest-path.js";
 import { pathToFileURL } from "node:url";
 import {
   defaultCurriculumRoot,
+  forEachTrackLessonsAsync,
   loadLanguageRegistry,
   loadLessons,
-  loadLessonsAsync,
 } from "./loader.js";
 import {
   MODALITY_MANIFEST_DIR,
   buildModalityManifest,
   buildModalityManifestFromRows,
+  mergeModalityManifests,
   serializeModalityManifest,
   type ModalityManifest,
 } from "./modality-manifest.js";
@@ -519,8 +520,15 @@ export async function runModalityManifestAsync(
     return runModalityManifest(args, root, faultHooks);
   }
   try {
-    const lessons = await loadLessonsAsync(root);
-    const manifest = buildModalityManifest(lessons);
+    // Release each track's parsed lessons once its rows are derived. The
+    // independently read owner files still reconstruct the full manifest.
+    const tracks: ModalityManifest[] = [];
+    await forEachTrackLessonsAsync(root, (_language, lessons) => {
+      if (lessons.length !== 0) tracks.push(buildModalityManifest(lessons));
+    });
+    const manifest = tracks.length === 0
+      ? buildModalityManifest([])
+      : mergeModalityManifests(tracks);
     const languages = loadLanguageRegistry(root).languages.map((language) => language.id);
     assertModalityManifestLanguages(manifest, languages);
     const sourceIds = expectedLessonIds(manifest);
