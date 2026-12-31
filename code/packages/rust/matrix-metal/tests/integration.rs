@@ -170,6 +170,10 @@ fn tanh_f32_preserves_tiny_values_and_saturates_large_values_on_gpu() {
             input_words.extend([magnitude, magnitude | 0x8000_0000]);
         }
     }
+    for i in 0..=4096 {
+        let value = 10.0 * i as f32 / 4096.0;
+        input_words.extend([value.to_bits(), (-value).to_bits()]);
+    }
     let mut bits = 0x674b_92d3_u32;
     for _ in 0..16_384 {
         bits ^= bits << 13;

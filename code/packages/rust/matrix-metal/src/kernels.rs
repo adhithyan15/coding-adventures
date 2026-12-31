@@ -46,8 +46,29 @@ UNARY_F32(abs_f32,   fabs(x))
 UNARY_F32(sqrt_f32,  sqrt(x))
 UNARY_F32(exp_f32,   exp(x))
 UNARY_F32(log_f32,   log(x))
-UNARY_F32(tanh_f32,  tanh(x))
 UNARY_F32(recip_f32, 1.0f / x)
+
+// Use raw words at the extremes to preserve tiny values, signed zero and NaNs
+// regardless of the compiler's floating-point mode.
+kernel void tanh_f32(
+    device const uint* in [[buffer(0)]],
+    device uint* out [[buffer(1)]],
+    constant uint& n [[buffer(2)]],
+    uint gid [[thread_position_in_grid]]
+) {
+    if (gid >= n) return;
+    uint bits = in[gid];
+    uint magnitude = bits & 0x7fffffffu;
+    // These exact words are 2^-13 and 10. In the first interval tanh
+    // rounds to the input. In the outer interval it rounds to ±1.
+    if (magnitude <= 0x39000000u || magnitude > 0x7f800000u) {
+        out[gid] = bits;
+    } else if (magnitude >= 0x41200000u) {
+        out[gid] = (bits & 0x80000000u) | 0x3f800000u;
+    } else {
+        out[gid] = as_type<uint>(precise::tanh(as_type<float>(bits)));
+    }
+}
 
 // ──────────────── elementwise binary (F32) ────────────────
 
