@@ -29,7 +29,7 @@
 #![deny(clippy::arithmetic_side_effects)]
 
 use emu_core::{Device, UnitReq};
-use emu_dev_card::{CardReader, CardReaderState};
+use emu_dev_card::{CardPunch, CardReader, CardReaderState};
 use emu_host_card::{card_pump, CardPair};
 use emu_host_console::{ByteSink, ByteSource};
 use ibm704_simulator::{IBM704Error, IBM704Simulator};
@@ -153,6 +153,118 @@ pub fn read_cols<Src: ByteSource, Snk: ByteSink>(
         }
     }
     Ok((pair, src, snk, ReadReport::new(moved, ReadStatus::Complete)))
+}
+
+/// How a card write ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteStatus {
+    /// All requested words reached the punch window.
+    Complete,
+    /// The order needs more window than is free: nothing moved, the
+    /// driver must pump-drain first and retry with a fitting `k`
+    /// (EMU00 `card_write_full`, `tape_full`).
+    Full,
+}
+
+/// What one `WRITE_COLS` order did. Fields are private with getters,
+/// like every other value here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteReport {
+    /// Words split into the punch window.
+    words_moved: u16,
+    /// How the order ended.
+    status: WriteStatus,
+}
+
+impl WriteReport {
+    /// The report of one order.
+    pub const fn new(words_moved: u16, status: WriteStatus) -> WriteReport {
+        WriteReport {
+            words_moved,
+            status,
+        }
+    }
+
+    /// Words split into the punch window.
+    pub const fn words_moved(self) -> u16 {
+        self.words_moved
+    }
+
+    /// How the order ended.
+    pub const fn status(self) -> WriteStatus {
+        self.status
+    }
+}
+
+/// Split `words` simulator words at `addr` low-first into the punch
+/// window (`WRITE_COLS k` → `3k` column bytes in order).
+///
+/// Atomic batches: the whole order either fits the window's free room
+/// or nothing moves (`(0, Full)`). The adapter never drains mid-order —
+/// draining is the driver's job (`card_pump` between orders), which is
+/// what makes "moves nothing" true by construction rather than by
+/// rollback. The address range is probed before anything moves, so
+/// `Err` (out of range) changes nothing; the simulator is only read.
+/// A zero-word order completes vacuously.
+pub fn write_cols(
+    sim: &IBM704Simulator,
+    mut pair: CardPair,
+    addr: usize,
+    words: u16,
+) -> Result<(CardPair, WriteReport), IBM704Error> {
+    // Probe the whole range up front (same shape as `read_cols`): the
+    // last word must exist, so every word does. Zero words skip the
+    // probe — there is nothing to store.
+    if words > 0 {
+        sim.read_word(addr)?;
+        let last = addr
+            .checked_add(words.checked_sub(1).expect("words is nonzero") as usize)
+            .ok_or(IBM704Error::AddressOutOfRange {
+                address: addr,
+                capacity: 0,
+            })?;
+        sim.read_word(last)?;
+    }
+    // The batch size in bytes; saturating (words fits u16, so this
+    // never saturates in practice, and saturation fails closed).
+    let need = usize::from(words).saturating_mul(BYTES_PER_WORD as usize);
+    let free = emu_dev_card::CARD_WINDOW_BYTES
+        .saturating_sub(CardPunch::window_len(pair.punch()) as usize);
+    if need > free {
+        return Ok((pair, WriteReport::new(0, WriteStatus::Full)));
+    }
+    let mut moved: u16 = 0;
+    while moved < words {
+        let word = sim.read_word(
+            addr.checked_add(moved as usize)
+                .expect("range probed above"),
+        )?;
+        let cols = [
+            (word & 0xFFF) as u16,
+            ((word >> 12) & 0xFFF) as u16,
+            ((word >> 24) & 0xFFF) as u16,
+        ];
+        for c in cols {
+            // Low byte first; the room check above admits every store,
+            // so a refusal here means the check is broken — fail closed.
+            let (reply, next) =
+                CardPunch::access(pair.punch(), UnitReq::new(0, Some((c & 0xFF) as u8)), 0);
+            assert!(
+                reply.refused().is_none(),
+                "punch store refused after the room check"
+            );
+            pair = CardPair::new(pair.reader(), next);
+            let (reply, next) =
+                CardPunch::access(pair.punch(), UnitReq::new(0, Some((c >> 8) as u8)), 0);
+            assert!(
+                reply.refused().is_none(),
+                "punch store refused after the room check"
+            );
+            pair = CardPair::new(pair.reader(), next);
+        }
+        moved = moved.saturating_add(1);
+    }
+    Ok((pair, WriteReport::new(moved, WriteStatus::Complete)))
 }
 
 /// Take one window byte. The caller feeds until six bytes wait and takes
