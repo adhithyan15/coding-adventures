@@ -230,16 +230,16 @@ fn largest_descriptor_accounts_for_state_and_bounded_readout() {
             .sum::<u64>()
     };
     assert_eq!(zero.graph.ops.len(), 708);
-    assert_eq!(continued.forward.graph.ops.len(), 744);
+    assert_eq!(continued.forward.graph.ops.len(), 841);
     assert_eq!(
         continued.forward.graph.outputs.len(),
         zero.graph.outputs.len()
     );
     assert_eq!(
         continued.forward.graph.tensors.len(),
-        zero.graph.tensors.len() + 40
+        zero.graph.tensors.len() + 137
     );
-    assert_eq!(bytes(&continued.forward.graph), 5_999_136);
+    assert_eq!(bytes(&continued.forward.graph), 6_793_760);
     assert!(zero
         .graph
         .constants

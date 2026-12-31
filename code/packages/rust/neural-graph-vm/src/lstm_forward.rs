@@ -280,10 +280,11 @@ fn build_lstm_graph(
         gates.map(|gate| AffineGate::pack(&mut builder, width, &state_shape, gate));
     let zero = scalar(&mut builder, 0.0, &state_shape);
     let one = scalar(&mut builder, 1.0, &state_shape);
-    let tanh_limits = explicit_state.then(|| {
+    let continuation_limits = explicit_state.then(|| {
         [
             scalar(&mut builder, -TANH_SATURATION, &state_shape),
             scalar(&mut builder, TANH_SATURATION, &state_shape),
+            builder.neg(&one),
         ]
     });
     let [mut cell, mut hidden] = initial.unwrap_or_else(|| [zero.clone(), zero.clone()]);
@@ -301,21 +302,35 @@ fn build_lstm_graph(
         let read_logit = read.project(&mut builder, sample, &hidden);
         let expose = sigmoid(&mut builder, &read_logit, &zero, &one);
 
+        // The sigmoid is nonnegative. Its upper bound and the candidate's
+        // unit interval keep the two raw cell terms in their F32 envelopes.
+        let (write, retain, content) = if let Some([_, _, negative_one]) = &continuation_limits {
+            (
+                builder.min(&write, &one),
+                builder.min(&retain, &one),
+                clamp(&mut builder, &content, negative_one, &one),
+            )
+        } else {
+            (write, retain, content)
+        };
         let retained = builder.mul(&retain, &cell);
         let written = builder.mul(&write, &content);
         cell = builder.add(&retained, &written);
         // At ±10, tanh already rounds to ±1 in F32. Bound the readout
         // argument for backends whose tanh can overflow internally at large
         // arguments, and preserve the separate unsquashed recurrence.
-        let squashed = match &tanh_limits {
-            Some([lower, upper]) => {
-                let floored = builder.max(&cell, lower);
-                let limited = builder.min(&floored, upper);
-                builder.tanh(&limited)
-            }
-            None => builder.tanh(&cell),
+        let readout = match &continuation_limits {
+            Some([lower, upper, _]) => clamp(&mut builder, &cell, lower, upper),
+            None => cell.clone(),
         };
-        hidden = builder.mul(&expose, &squashed);
+        let squashed = builder.tanh(&readout);
+        let exposed = builder.mul(&expose, &squashed);
+        // A native tanh approximation can overshoot unity by one ULP.
+        // Keep the carried hidden words admissible at the next boundary.
+        hidden = match &continuation_limits {
+            Some([_, _, negative_one]) => clamp(&mut builder, &exposed, negative_one, &one),
+            None => exposed,
+        };
 
         // Save the real memory before the readout squashing.
         builder.output(&cell);
@@ -404,4 +419,9 @@ fn sigmoid(builder: &mut GraphBuilder, logit: &Tensor, zero: &Tensor, one: &Tens
     let exp = builder.exp(&negative_magnitude);
     let denominator = builder.add(one, &exp);
     builder.div(&numerator, &denominator)
+}
+
+fn clamp(builder: &mut GraphBuilder, value: &Tensor, lower: &Tensor, upper: &Tensor) -> Tensor {
+    let floored = builder.max(value, lower);
+    builder.min(&floored, upper)
 }
