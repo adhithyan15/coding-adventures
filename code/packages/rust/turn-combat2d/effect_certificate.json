@@ -1,0 +1,217 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/turn-combat2d",
+  "source_digest": "be2961ef1f1389b862f70c5192dc3e24d1e14393c315bcd83f53b0afaa831d91",
+  "manifest_digest": "01b358556e6b593ff2a0ad53728b7f24c65615094bf7e8040cf99552dc969fca",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_unit_count",
+      "signature": "pub const fn validate_unit_count(n: usize) -> Result<bool, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "validate_status_count",
+      "signature": "pub const fn validate_status_count(n: usize) -> Result<bool, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "validate_element",
+      "signature": "pub const fn validate_element(e: u8) -> Result<bool, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "validate_permille",
+      "signature": "pub const fn validate_permille(p: u32) -> Result<bool, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "validate_hp",
+      "signature": "pub const fn validate_hp(hp: u32, max_hp: u32) -> Result<bool, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "validate_snapshot_len",
+      "signature": "pub const fn validate_snapshot_len(n: usize) -> Result<bool, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "from_u8",
+      "signature": "pub const fn from_u8(raw: u8) -> Result<Self, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "as_u8",
+      "signature": "pub const fn as_u8(self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "from_u8",
+      "signature": "pub const fn from_u8(raw: u8) -> Result<Self, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "index",
+      "signature": "pub const fn index(self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "from_u8",
+      "signature": "pub const fn from_u8(raw: u8) -> Result<Self, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "as_u8",
+      "signature": "pub const fn as_u8(self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( id: u32, team: Team, element: Element, max_hp: u32, max_mp: u32, atk: u32, def: u32, spd: u32, ) -> Result<Self, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "is_alive",
+      "signature": "pub const fn is_alive(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "statuses",
+      "signature": "pub fn statuses(&self) -> &[StatusInstance]",
+      "effects": []
+    },
+    {
+      "name": "status_count",
+      "signature": "pub const fn status_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "has_status",
+      "signature": "pub fn has_status(&self, kind: StatusKind) -> bool",
+      "effects": []
+    },
+    {
+      "name": "set_element_resist",
+      "signature": "pub fn set_element_resist( &mut self, element: Element, permille: u16, ) -> Result<(), CombatError>",
+      "effects": []
+    },
+    {
+      "name": "effective_spd",
+      "signature": "pub fn effective_spd(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "effective_atk",
+      "signature": "pub fn effective_atk(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "effective_def",
+      "signature": "pub fn effective_def(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( mp_cost: u32, power_permille: u32, hit_permille: u16, crit_permille: u16, element: Element, is_heal: bool, ) -> Result<Self, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(rng_seed: u64) -> Self",
+      "effects": []
+    },
+    {
+      "name": "add_combatant",
+      "signature": "pub fn add_combatant(&mut self, unit: Combatant) -> Result<usize, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "unit_count",
+      "signature": "pub const fn unit_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "units",
+      "signature": "pub fn units(&self) -> &[Combatant]",
+      "effects": []
+    },
+    {
+      "name": "unit",
+      "signature": "pub fn unit(&self, idx: usize) -> Result<&Combatant, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "unit_mut",
+      "signature": "pub fn unit_mut(&mut self, idx: usize) -> Result<&mut Combatant, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "turn_count",
+      "signature": "pub const fn turn_count(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "rng_state",
+      "signature": "pub const fn rng_state(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "next_actor",
+      "signature": "pub fn next_actor(&self) -> Option<usize>",
+      "effects": []
+    },
+    {
+      "name": "advance_to_next_turn",
+      "signature": "pub fn advance_to_next_turn(&mut self) -> Result<usize, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "resolve_attack",
+      "signature": "pub fn resolve_attack( &mut self, attacker_idx: usize, target_idx: usize, ) -> Result<ActionOutcome, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "resolve_skill",
+      "signature": "pub fn resolve_skill( &mut self, caster_idx: usize, target_idx: usize, skill: &SkillSpec, ) -> Result<ActionOutcome, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "apply_status",
+      "signature": "pub fn apply_status( &mut self, target_idx: usize, kind: StatusKind, potency: u32, duration_turns: u16, ) -> Result<(), CombatError>",
+      "effects": []
+    },
+    {
+      "name": "tick_statuses",
+      "signature": "pub fn tick_statuses(&mut self, unit_idx: usize) -> Result<StatusTickReport, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "is_encounter_over",
+      "signature": "pub fn is_encounter_over(&self) -> Option<Team>",
+      "effects": []
+    },
+    {
+      "name": "encode_encounter",
+      "signature": "pub fn encode_encounter(state: &EncounterState, out: &mut [u8]) -> Result<usize, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "decode_encounter",
+      "signature": "pub fn decode_encounter(bytes: &[u8], out: &mut EncounterState) -> Result<(), CombatError>",
+      "effects": []
+    },
+    {
+      "name": "from_snapshot",
+      "signature": "pub fn from_snapshot(bytes: &[u8]) -> Result<EncounterState, CombatError>",
+      "effects": []
+    },
+    {
+      "name": "encounter_digest",
+      "signature": "pub fn encounter_digest(state: &EncounterState) -> [u8; 32]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

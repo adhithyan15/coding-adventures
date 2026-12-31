@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "turn-combat2d",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded integer combatant stats, skill specs, status effects, and GTC1 encounter snapshots"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure combat state transform: package implements deterministic pure-integer ATB turn scheduling, combat resolution, status tick decay, and GTC1 snapshot encoding/decoding using coding_adventures_sha256 only for snapshot integrity"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: units are capped at MAX_UNITS (16), statuses per unit at MAX_STATUSES_PER_UNIT (8), elements at MAX_ELEMENTS (8), ATB advancement steps at MAX_ATB_STEPS (10000), and snapshots at MAX_SNAPSHOT_BYTES (1954)"
+    }
+  }
+}

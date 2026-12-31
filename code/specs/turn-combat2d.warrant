@@ -1,0 +1,113 @@
+-- ITEM-48 -- TurnCombat2D: deterministic pure-integer 2D turn-based / ATB combat
+-- engine with fixed-capacity EncounterState, bounded status effects, and
+-- canonical GTC1 binary snapshot codec with SHA-256 integrity.
+--
+-- Warrant v0 specification for turn-combat2d.
+
+warrant turn_combat2d
+  error CombatError = UnitLimitExceeded | StatusLimitExceeded | InvalidUnitIndex | InvalidElement | InvalidTeam | InvalidStat | UnitDefeated | InsufficientMp | NoReadyActor | BufferTooSmall | InvalidSnapshotMagic | InvalidSnapshotLength | ChecksumMismatch | CorruptSnapshotData | ArithmeticOverflow
+
+  model valid_unit_count_model(n: Nat) -> Bool = n <= 16
+  model valid_status_count_model(n: Nat) -> Bool = n <= 8
+  model valid_element_model(e: Nat) -> Bool = e < 8
+  model valid_permille_model(p: Nat) -> Bool = p <= 10000
+  model valid_hp_model(hp: Nat, max_hp: Nat) -> Bool = max_hp >= 1 and hp <= max_hp
+  model valid_snapshot_len_model(n: Nat) -> Bool = n >= 50 and n <= 1954
+
+  op validate_unit_count(n: Nat) -> Result<Bool, CombatError>
+  op validate_status_count(n: Nat) -> Result<Bool, CombatError>
+  op validate_element(e: Nat) -> Result<Bool, CombatError>
+  op validate_permille(p: Nat) -> Result<Bool, CombatError>
+  op validate_hp(hp: Nat, max_hp: Nat) -> Result<Bool, CombatError>
+  op validate_snapshot_len(n: Nat) -> Result<Bool, CombatError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_unit_count:
+    n public
+  labels validate_status_count:
+    n public
+  labels validate_element:
+    e public
+  labels validate_permille:
+    p public
+  labels validate_hp:
+    hp public
+    max_hp public
+  labels validate_snapshot_len:
+    n public
+
+  input validate_unit_count.n:
+    hostile
+    ensures no_panic, terminates
+  input validate_status_count.n:
+    hostile
+    ensures no_panic, terminates
+  input validate_element.e:
+    hostile
+    ensures no_panic, terminates
+  input validate_permille.p:
+    hostile
+    ensures no_panic, terminates
+  input validate_hp.hp:
+    hostile
+    ensures no_panic, terminates
+  input validate_hp.max_hp:
+    hostile
+    ensures no_panic, terminates
+  input validate_snapshot_len.n:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_unit_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_status_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_element:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_permille:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_hp:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_snapshot_len:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example unit_count_ok:
+    validate_unit_count(16) == Ok(true)
+  example unit_count_over:
+    validate_unit_count(17) == Err(CombatError.UnitLimitExceeded)
+  example status_count_ok:
+    validate_status_count(8) == Ok(true)
+  example status_count_over:
+    validate_status_count(9) == Err(CombatError.StatusLimitExceeded)
+  example element_ok:
+    validate_element(7) == Ok(true)
+  example element_over:
+    validate_element(8) == Err(CombatError.InvalidElement)
+  example permille_ok:
+    validate_permille(10000) == Ok(true)
+  example permille_over:
+    validate_permille(10001) == Err(CombatError.InvalidStat)
+  example hp_ok:
+    validate_hp(50, 100) == Ok(true)
+  example hp_over:
+    validate_hp(101, 100) == Err(CombatError.InvalidStat)
+  example snapshot_min_ok:
+    validate_snapshot_len(50) == Ok(true)
+  example snapshot_short:
+    validate_snapshot_len(49) == Err(CombatError.InvalidSnapshotLength)

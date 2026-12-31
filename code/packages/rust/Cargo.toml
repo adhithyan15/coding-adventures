@@ -806,6 +806,7 @@ members = [
     "raycast-dda",
     "rigidbody-6dof",
     "bsp-portal25d",
+    "turn-combat2d",
     "raster3d-soft",
     "aero-flight-model",
     "render3d-gpu-bridge",
