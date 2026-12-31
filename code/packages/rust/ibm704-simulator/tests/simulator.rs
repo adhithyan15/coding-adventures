@@ -438,3 +438,30 @@ fn mq_transfers_cover_plus_and_clear_overflow_path() {
     simulator.step().unwrap();
     assert_eq!(simulator.get_state().pc, 4);
 }
+
+#[test]
+fn reset_clears_state_in_place_and_keeps_size() {
+    // VOS-D020: reset must be total (no expect path) and preserve the
+    // configured memory size.
+    let mut simulator = IBM704Simulator::with_memory_words(8).unwrap();
+    simulator.write_word(0, 0xFFFF_FFFF_FFFF_FFFF).unwrap();
+    simulator.write_word(7, 42).unwrap();
+    simulator.reset();
+    for addr in 0..8 {
+        assert_eq!(simulator.read_word(addr).unwrap(), 0);
+    }
+    // Size preserved: address 7 still addressable, 8 still out of range.
+    assert!(simulator.read_word(8).is_err());
+    let state = simulator.get_state();
+    assert_eq!(state.pc, 0);
+    assert!(!state.halted);
+    assert!(!state.overflow_trigger);
+    assert!(!state.divide_check_trigger);
+    assert_eq!(state.accumulator_magnitude, 0);
+    assert_eq!(state.mq, 0);
+    // Reset is idempotent and works after a run as well.
+    simulator.write_word(3, 7).unwrap();
+    simulator.reset();
+    simulator.reset();
+    assert_eq!(simulator.read_word(3).unwrap(), 0);
+}

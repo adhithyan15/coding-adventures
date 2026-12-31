@@ -497,21 +497,57 @@ fn execute(state: &mut Rv32IState, decoded: &DecodeResult, pc: u32) -> Result<()
             state.csr_mstatus |= MIE;
             state.pc = state.csr_mepc;
         }
-        "csrrw" | "csrrs" | "csrrc" => {
-            let address = field(decoded, "csr");
-            let old = read_csr(state, address, pc)?;
-            let source = state.registers[rs1];
-            let value = match decoded.mnemonic.as_str() {
-                "csrrw" => source,
-                "csrrs" => old | source,
-                "csrrc" => old & !source,
-                _ => unreachable!(),
-            };
-            write_csr(state, address, value, pc)?;
-            write_rd(state, rd, old);
+        // VOS-D020: one arm per CSR operation. The old shared arm
+        // re-matched the mnemonic with a `_ => unreachable!()` tail;
+        // the tail was dead (the outer pattern already constrains it)
+        // but any panic shape in guest-driven decode is a
+        // guest-reachable panic shape. Splitting removes it with no
+        // closure, no indirect call and no defensive arm.
+        "csrrw" => csr_op(state, decoded, pc, CsrOp::Write)?,
+        "csrrs" => csr_op(state, decoded, pc, CsrOp::Set)?,
+        "csrrc" => csr_op(state, decoded, pc, CsrOp::Clear)?,
+        // VOS-D020: `validate_decoded` rejects unknown mnemonics before
+        // `execute`, so this arm is defensive. It returns the same
+        // `UnknownInstruction` error instead of panicking, so a future
+        // caller that skips validation still fails closed.
+        _ => {
+            return Err(Rv32IError::UnknownInstruction {
+                raw: decoded.raw,
+                pc,
+            });
         }
-        _ => unreachable!("validated mnemonic"),
     }
+    Ok(())
+}
+
+/// The CSR operation the calling arm already matched.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CsrOp {
+    Write,
+    Set,
+    Clear,
+}
+
+/// One CSR read-modify-write for the matched operation. There is no
+/// second mnemonic match and no panic path.
+fn csr_op(
+    state: &mut Rv32IState,
+    decoded: &DecodeResult,
+    pc: u32,
+    op: CsrOp,
+) -> Result<(), Rv32IError> {
+    let address = field(decoded, "csr");
+    let rd = field(decoded, "rd");
+    let rs1 = field(decoded, "rs1") as usize;
+    let old = read_csr(state, address, pc)?;
+    let source = state.registers[rs1];
+    let value = match op {
+        CsrOp::Write => source,
+        CsrOp::Set => old | source,
+        CsrOp::Clear => old & !source,
+    };
+    write_csr(state, address, value, pc)?;
+    write_rd(state, rd, old);
     Ok(())
 }
 
@@ -595,4 +631,44 @@ fn write_u32(state: &mut Rv32IState, address: u32, value: u32) -> Result<(), Rv3
     let start = checked_range(address, 4, 4)?;
     state.memory[start..start + 4].copy_from_slice(&value.to_le_bytes());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn blank_state() -> Rv32IState {
+        Rv32IState {
+            registers: [0; 32],
+            pc: 0,
+            csr_mstatus: 0,
+            csr_mtvec: 0,
+            csr_mscratch: 0,
+            csr_mepc: 0,
+            csr_mcause: 0,
+            memory: vec![0; 65536],
+            halted: false,
+            loaded_origin: 0,
+            loaded_len: 0,
+        }
+    }
+
+    #[test]
+    fn unknown_mnemonic_fails_closed_without_panicking() {
+        // VOS-D020: `validate_decoded` rejects these before `execute`,
+        // so this arm is defensive. A hostile DecodeResult (as a future
+        // caller that skips validation could pass) must error, never
+        // panic.
+        let hostile = DecodeResult {
+            mnemonic: "UNKNOWN(0x00)".to_string(),
+            fields: HashMap::new(),
+            raw: 0,
+        };
+        let mut state = blank_state();
+        assert_eq!(
+            execute(&mut state, &hostile, 0),
+            Err(Rv32IError::UnknownInstruction { raw: 0, pc: 0 })
+        );
+    }
 }

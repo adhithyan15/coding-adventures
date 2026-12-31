@@ -200,8 +200,26 @@ impl IBM704Simulator {
     }
 
     pub fn reset(&mut self) {
-        let words = self.memory.len();
-        *self = Self::with_memory_words(words).expect("existing memory size is valid");
+        // VOS-D020: the old body rebuilt the simulator through
+        // `with_memory_words(words).expect(...)`. The expect was
+        // unreachable (the memory length is invariant), but `reset`
+        // runs on guest-driven simulators, so any panic shape in it is
+        // a guest-reachable panic shape. Resetting in place removes the
+        // path entirely and preserves the configured memory size.
+        self.memory.fill(0);
+        self.ac_sign = false;
+        self.ac_p = false;
+        self.ac_q = false;
+        self.ac_magnitude = 0;
+        self.mq = 0;
+        self.index_a = 0;
+        self.index_b = 0;
+        self.index_c = 0;
+        self.pc = 0;
+        self.halted = false;
+        self.overflow_trigger = false;
+        self.divide_check_trigger = false;
+        self.mq_overflow = false;
     }
 
     pub fn load(&mut self, program: &[u8], origin: usize) -> Result<usize, IBM704Error> {
