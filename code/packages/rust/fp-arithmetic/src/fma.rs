@@ -125,7 +125,7 @@ pub(crate) fn tiny_nonzero_sum(p: TinyTerm, c: TinyTerm, fmt: FloatFormat) -> Op
             return Some(make_zero(0, fmt));
         }
         let magnitude = difference.unsigned_abs();
-        if lsb + bit_length(magnitude) as i32 - 1 >= m {
+        if lsb + bit_length(magnitude) as i32 > m {
             return None;
         }
         let sign = u8::from(difference < 0);
