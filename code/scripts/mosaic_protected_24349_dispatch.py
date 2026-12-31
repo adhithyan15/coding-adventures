@@ -35,11 +35,14 @@ PROGRAMS = tuple(f"code/programs/rust/{name}" for name in (
 ))
 LOCKS = ("code/packages/rust/Cargo.lock", *(f"{program}/Cargo.lock" for program in PROGRAMS))
 MAX_INPUT = 2 * 1024 * 1024
-# Reviewed Cargo census before and after the audio-time-pitch workspace member.
-# Both profiles select the same five locks and exact crates.io archive inventory.
+# Reviewed Cargo censuses for the ADJ bounded-source dependency and the
+# audio-time-pitch workspace member, independently or together.
+# All profiles retain the exact five-lock crates.io archive inventory.
 APPROVED_INPUT_PROFILES = frozenset({
     (2105, "3498041245485886421a040e73fafcaae956ba19089b42d8a3ef2d78505f1bf1"),
     (2106, "9597e1f9d4ce611d73c771a213df4f0f1f497a2317f8933388e10a28d0a292f3"),
+    (2105, "02646f95ffffa9781c8d67a85d5da07bdbcb79a30d9c7698f3c15c044d3038ce"),
+    (2106, "983f03cdc57a3d4c2ed6e9fe55a500c6305ca9f5bfa043573a75a844a032ef2d"),
 })
 
 

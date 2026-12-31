@@ -89,17 +89,26 @@ class ProtectedDispatchTest(unittest.TestCase):
         manifest = f"100644 blob {BASE}".encode() + b"\tCargo.toml\0"
         lock = f"100644 blob {HEAD}".encode() + b"\tCargo.lock\0"
         extra = f"100644 blob {TREE}".encode() + b"\trust-toolchain.toml\0"
-        profiles = [(1, hashlib.sha256(manifest).hexdigest()), (2, hashlib.sha256(lock + manifest).hexdigest())]
+        changed_manifest = manifest.replace(BASE.encode(), MERGE.encode())
+        inventories = (manifest, lock + manifest, changed_manifest, lock + changed_manifest)
+        profiles = [
+            (len(dispatch.cargo_input_map(inventory)[0]), hashlib.sha256(inventory).hexdigest())
+            for inventory in inventories
+        ]
         snapshot = {"base": BASE, "merge": MERGE}
 
         with patch.object(dispatch, "APPROVED_INPUT_PROFILES", frozenset(profiles)):
-            for inventory, (_, expected) in zip((manifest, lock + manifest), profiles, strict=True):
+            for inventory, (_, expected) in zip(inventories, profiles, strict=True):
                 with patch.object(dispatch, "git", side_effect=(inventory + extra, inventory + extra)):
                     self.assertEqual(dispatch.approved_inputs(Path("/issuer"), Path("/subject"), snapshot), expected)
             for issuer, subject in (
                 (lock, lock),
                 (manifest, lock + manifest),
                 (lock + manifest, manifest),
+                (manifest, changed_manifest),
+                (changed_manifest, manifest),
+                (lock + changed_manifest, lock + manifest),
+                (lock + changed_manifest, changed_manifest),
                 (manifest + extra, manifest),
                 (manifest, manifest + extra),
             ):
