@@ -8,7 +8,8 @@ and adjacency-matrix storage.
 - `Graph` with `GraphRepr.adjacencyList` and `GraphRepr.adjacencyMatrix`
 - Weighted undirected edges, including self-loops
 - Graph, node, and edge property bags for metadata and future graph runtimes
-- `bfs`, `dfs`, `isConnected`, `connectedComponents`, and `hasCycle`
+- `bfs`, `dfs`, `isConnected`, `connectedComponents`, `hasCycle`, and
+  `isBipartite` (a read-only query across all components)
 - `shortestPath` and `minimumSpanningTree`
 
 ## Usage

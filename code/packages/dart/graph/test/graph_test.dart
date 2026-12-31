@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:coding_adventures_graph/graph.dart';
 import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
+import 'bipartite_test.dart';
+
 final representations = <GraphRepr>[
   GraphRepr.adjacencyList,
   GraphRepr.adjacencyMatrix,
@@ -345,5 +347,6 @@ Future<void> main(List<String> args) async {
     return const Pass();
   });
 
+  addBipartiteTests(suite);
   exitCode = await runMain(suite, args);
 }
