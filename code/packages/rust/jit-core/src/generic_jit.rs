@@ -125,6 +125,12 @@ pub(crate) mod opcode {
     pub const MUL_I64:      u8 = 0x12;
     pub const DIV_I64:      u8 = 0x13;
     pub const NEG_I64:      u8 = 0x14;
+    /// `SHL_I64 <dst> <a> <b>` — `regs[dst] = a.wrapping_shl(b as u32)`.
+    /// The raw op masks the amount mod 64 (x86-style); the only emitter
+    /// is the `int_shl_wrap` checked lowering, which traps out-of-range
+    /// amounts first, so in-range shifts are exact. Emitting it without
+    /// the amount check is malformed bytecode.
+    pub const SHL_I64:      u8 = 0x1C;
     /// `MASK_WIDTH <reg> <bits>` — mask `regs[reg]` to its low `bits` bits
     /// (`& ((1<<bits)-1)`).  Emitted right after a narrow-width arithmetic op
     /// (`add_u8`, `mul_u4`, …) so the compiled tier wraps mod-2ⁿ the same way
@@ -636,8 +642,11 @@ impl Backend for GenericCirJit {
                     regs[code[pc] as usize] = regs[code[pc + 1] as usize];
                     pc += 2;
                 }
-                opcode::ADD_I64 | opcode::SUB_I64
-                | opcode::MUL_I64 | opcode::DIV_I64 => {
+                opcode::ADD_I64
+                | opcode::SUB_I64
+                | opcode::MUL_I64
+                | opcode::DIV_I64
+                | opcode::SHL_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated arith");
                         return Value::Null;
@@ -650,6 +659,9 @@ impl Backend for GenericCirJit {
                         opcode::ADD_I64 => a.wrapping_add(b),
                         opcode::SUB_I64 => a.wrapping_sub(b),
                         opcode::MUL_I64 => a.wrapping_mul(b),
+                        // In-range only via the checked lowering; the mask
+                        // keeps stray amounts total instead of panicking.
+                        opcode::SHL_I64 => a.wrapping_shl(b as u32),
                         opcode::DIV_I64 => {
                             if b == 0 {
                                 self.set_error(DIV_BY_ZERO_MESSAGE);
@@ -1317,6 +1329,9 @@ fn compile_to_bytecode(
     let mut next_reg: u16 = 0;
     let mut label_pos: HashMap<String, usize> = HashMap::new();
     let mut fixups: Vec<(usize, String)> = Vec::new();
+    // Synthesized labels for checked lowerings (`__jit_synth_<n>_*`);
+    // the prefix cannot collide with specialise-emitted labels.
+    let mut synth_labels: u32 = 0;
 
     // Pre-bind the parameters to registers 0, 1, 2, … in declaration order.
     // Doing this before the instruction walk guarantees `run` can map
@@ -1640,10 +1655,10 @@ fn compile_to_bytecode(
         // LANG83 A1 wrap family. Same wrapping ALU ops as the suffixed
         // tier, but the width rides the CIR type, not the mnemonic. The
         // JIT never had vm-core's `u8_wrap` flag, so there is nothing to
-        // ignore: the mask is the whole semantics. `int_shl_wrap`
-        // refuses like every other shift — the JIT has no shift opcode,
-        // and fallback runs the interpreter, which traps out-of-range
-        // amounts there.
+        // ignore: the mask is the whole semantics. `int_shl_wrap` gets a
+        // checked lowering (amount check plus `Trap.Overflow`, then
+        // `SHL_I64` and the mask); unknown widths refuse so the
+        // interpreter takes over.
         if let Some(opc) = match op {
             "int_add_wrap" => Some(opcode::ADD_I64),
             "int_sub_wrap" => Some(opcode::SUB_I64),
@@ -1666,8 +1681,68 @@ fn compile_to_bytecode(
             emit_width_mask_ty(&mut code, didx, &instr.ty);
             continue;
         }
+        // Checked `int_shl_wrap`: trap `Trap.Overflow` unless
+        // `0 <= amount < N` (N from the CIR type), else shift and mask.
+        // Two jumps rather than an OR (the VM has no boolean OR op);
+        // an unknown width refuses so the interpreter — which fails
+        // closed on malformed hints — takes over.
         if op == "int_shl_wrap" {
-            return None;
+            let bits: i64 = match instr.ty.as_str() {
+                "u4" => 4,
+                "u8" => 8,
+                "u16" => 16,
+                "u32" | "i32" => 32,
+                "i64" | "u64" => 64,
+                _ => return None,
+            };
+            let dest = instr.dest.as_deref()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            let zero =
+                resolve_operand(&CIROperand::Int(0), &mut reg_map, &mut next_reg, &mut code)?;
+            let bound = resolve_operand(
+                &CIROperand::Int(bits),
+                &mut reg_map,
+                &mut next_reg,
+                &mut code,
+            )?;
+            let id = synth_labels;
+            synth_labels = synth_labels.saturating_add(1);
+            let trap_label = format!("__jit_synth_{id}_shl_trap");
+            let end_label = format!("__jit_synth_{id}_shl_end");
+            let bad_lo =
+                lookup_or_alloc_var(&format!("__jit_synth_{id}_lo"), &mut reg_map, &mut next_reg)?;
+            let bad_hi =
+                lookup_or_alloc_var(&format!("__jit_synth_{id}_hi"), &mut reg_map, &mut next_reg)?;
+            // bad_lo = (b < 0); if bad_lo, trap.
+            code.extend_from_slice(&[opcode::CMP_LT_I64, bad_lo, b, zero]);
+            code.push(opcode::JMP_IF_TRUE);
+            code.push(bad_lo);
+            let trap_fix_lo = code.len();
+            code.extend_from_slice(&[0u8, 0u8]);
+            fixups.push((trap_fix_lo, trap_label.clone()));
+            // bad_hi = (b >= N); if bad_hi, trap.
+            code.extend_from_slice(&[opcode::CMP_GE_I64, bad_hi, b, bound]);
+            code.push(opcode::JMP_IF_TRUE);
+            code.push(bad_hi);
+            let trap_fix_hi = code.len();
+            code.extend_from_slice(&[0u8, 0u8]);
+            fixups.push((trap_fix_hi, trap_label.clone()));
+            // In range: shift, mask, done.
+            code.extend_from_slice(&[opcode::SHL_I64, didx, a, b]);
+            emit_width_mask_ty(&mut code, didx, &instr.ty);
+            code.push(opcode::JMP);
+            let end_fix = code.len();
+            code.extend_from_slice(&[0u8, 0u8]);
+            fixups.push((end_fix, end_label.clone()));
+            // Trap arm: record `trap: Trap.Overflow`.
+            label_pos.insert(trap_label, code.len());
+            let overflow_id = interpreter_ir::exception_kind::trap_kind_id("Trap.Overflow")?;
+            code.push(opcode::TRAP);
+            code.extend_from_slice(&overflow_id.to_le_bytes());
+            label_pos.insert(end_label, code.len());
+            continue;
         }
 
         // LANG83 PR1b `trap "<kind>"`: the kind (an IIR `Operand::Str`, lifted
@@ -2077,15 +2152,86 @@ mod tests {
         assert_eq!(j.run(&bin, &[]).as_i64(), Some(255));
     }
 
-    /// `int_shl_wrap` refuses compilation like every other shift; the
-    /// fallback interpreter traps out-of-range amounts there.
+    fn run_trapping_wrap_shl(ty: &str, a: i64, b: i64) -> Result<i64, String> {
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+            CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(b)], "i64"),
+            CIRInstr::new("int_shl_wrap", Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], ty),
+            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+        ];
+        let j = jit_no_builtins();
+        let bin = j.compile(&cir).expect("shl wrap compiles");
+        let v = j.run(&bin, &[]);
+        let err = j.error.lock().unwrap().take();
+        match err {
+            Some(e) => Err(e),
+            None => Ok(v.as_i64().expect("i64 result")),
+        }
+    }
+
+    /// Checked `int_shl_wrap` shifts exactly in range and masks to the
+    /// CIR type's width — the same vectors the interpreter checks.
     #[test]
-    fn shl_wrap_refuses_compilation() {
+    fn shl_wrap_shifts_and_masks_in_range() {
+        assert_eq!(run_wrap_binop("int_shl_wrap", "u8", 1, 0), 1);
+        assert_eq!(run_wrap_binop("int_shl_wrap", "u8", 1, 7), 128);
+        assert_eq!(run_wrap_binop("int_shl_wrap", "u8", 0xFF, 1), 254);
+        assert_eq!(run_wrap_binop("int_shl_wrap", "u4", 1, 3), 8);
+        assert_eq!(run_wrap_binop("int_shl_wrap", "u16", 1, 15), 0x8000);
+        assert_eq!(
+            run_wrap_binop("int_shl_wrap", "u32", 1, 31),
+            0x8000_0000u32 as i64
+        );
+        assert_eq!(run_wrap_binop("int_shl_wrap", "i64", 1, 62), 1i64 << 62);
+        // Result bits past the width wrap off.
+        assert_eq!(run_wrap_binop("int_shl_wrap", "u8", 3, 7), 128);
+    }
+
+    /// Out-of-range amounts trap `Trap.Overflow`: negative, or at/above
+    /// the width — matching the interpreter tier exactly.
+    #[test]
+    fn shl_wrap_traps_out_of_range() {
+        assert_eq!(run_trapping_wrap_shl("u8", 1, 8), Err("trap: Trap.Overflow".into()));
+        assert_eq!(run_trapping_wrap_shl("u8", 1, -1), Err("trap: Trap.Overflow".into()));
+        assert_eq!(run_trapping_wrap_shl("u8", 1, 100), Err("trap: Trap.Overflow".into()));
+        assert_eq!(run_trapping_wrap_shl("u4", 1, 4), Err("trap: Trap.Overflow".into()));
+        assert_eq!(run_trapping_wrap_shl("i64", 1, 64), Err("trap: Trap.Overflow".into()));
+        assert_eq!(run_trapping_wrap_shl("u32", 1, 32), Err("trap: Trap.Overflow".into()));
+    }
+
+    /// Opcode bytes must be unique: a duplicate silently corrupts
+    /// dispatch (found when a new op reused `DIV_FLOOR_I64`'s byte and
+    /// floor-division tests failed with shift results). This test fails
+    /// the build if any two opcodes ever share a byte again.
+    #[test]
+    fn opcode_bytes_are_unique() {
+        use opcode::*;
+        let mut ops = [
+            CONST_I64, MOV, ADD_I64, SUB_I64, MUL_I64, DIV_I64, NEG_I64, SHL_I64,
+            MASK_WIDTH, CMP_EQ_I64, CMP_NE_I64, CMP_LT_I64, CMP_LE_I64, CMP_GT_I64,
+            CMP_GE_I64, JMP, JMP_IF_FALSE, JMP_IF_TRUE, LOAD_MEM, STORE_MEM,
+            CALL_BUILTIN, PARAM_F64, ADD_F64, SUB_F64, MUL_F64, DIV_F64, NEG_F64,
+            SIGNBIT_F64, I64_TO_F64, F64_TO_I64_TRUNC, F64_TO_I64_FLOOR, PARAM_I64,
+            CALL_BUILTIN_KINDS, PARAM_BOOL, CLASS_F64, DIGITS_F64, EXP10_F64,
+            RET_I64, RET_VOID, RET_BOOL, RET_F64, DIV_FLOOR_I64, MOD_FLOOR_I64,
+            ADD_OVF_I64, SUB_OVF_I64, MUL_OVF_I64, NEG_OVF_I64, TRAP,
+        ];
+        ops.sort_unstable();
+        for w in ops.windows(2) {
+            assert_ne!(w[0], w[1], "duplicate opcode byte 0x{:02X}", w[0]);
+        }
+    }
+
+    /// A non-integer width is malformed IR: refuse so the interpreter —
+    /// which fails closed there — takes over.
+    #[test]
+    fn shl_wrap_unknown_width_refuses_compilation() {
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
-            CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(7)], "i64"),
+            CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(0)], "i64"),
             CIRInstr::new("int_shl_wrap", Some("c"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "u8"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "f64"),
             CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
         ];
         assert!(jit_no_builtins().compile(&cir).is_none());
