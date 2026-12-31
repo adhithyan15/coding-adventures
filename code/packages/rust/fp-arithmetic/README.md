@@ -40,6 +40,13 @@ The adders stop left normalization at effective exponent 1. They round on
 that grid and then encode a subnormal with exponent field 0, preserving the
 fraction in least-subnormal units.
 
+## Multiplication underflow
+
+The direct and pipelined multipliers round a product below the smallest
+normal directly from its exact significand product. One ties-to-even
+round preserves the least-subnormal units and can carry into the smallest
+normal, while rounding below half a unit produces signed zero.
+
 ## Supported formats
 
 | Format | Bits | Exponent | Mantissa | Bias | Used by |

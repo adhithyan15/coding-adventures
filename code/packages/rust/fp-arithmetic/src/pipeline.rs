@@ -58,6 +58,7 @@
 
 use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero};
 use crate::fp_adder::align_significand;
+use crate::fp_multiplier::pack_subnormal_product;
 use crate::ieee754::{bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length};
 
 // =========================================================================
@@ -516,6 +517,10 @@ impl PipelinedFPMultiplier {
         let product = data.product;
         let product_leading = data.product_leading;
 
+        if result_exp <= 0 {
+            let result = pack_subnormal_product(product, product_leading, result_exp, result_sign, f);
+            return StageData { special: Some(result), ..Default::default() };
+        }
         let round_pos = product_leading as i32 - f.mantissa_bits as i32;
 
         let mut result_mant: u64;
@@ -549,14 +554,6 @@ impl PipelinedFPMultiplier {
         let max_exp = (1i32 << f.exponent_bits) - 1;
         if result_exp >= max_exp {
             return StageData { special: Some(make_inf(result_sign, f)), ..Default::default() };
-        }
-        if result_exp <= 0 {
-            if result_exp < -(f.mantissa_bits as i32) {
-                return StageData { special: Some(make_zero(result_sign, f)), ..Default::default() };
-            }
-            let shift = (1 - result_exp) as u32;
-            result_mant >>= shift;
-            result_exp = 0;
         }
         if result_exp > 0 {
             result_mant &= (1u64 << f.mantissa_bits) - 1;

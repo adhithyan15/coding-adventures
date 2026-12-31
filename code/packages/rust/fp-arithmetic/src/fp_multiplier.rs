@@ -54,8 +54,39 @@
 //!
 //! Check: 1.625 x 1.375 = 2.234375 correct!
 
-use crate::formats::{FloatBits, make_nan, make_inf, make_zero};
+use crate::formats::{FloatBits, FloatFormat, make_nan, make_inf, make_zero};
 use crate::ieee754::{bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length};
+
+/// Round a tiny finite product once, directly in units of the least subnormal.
+pub(crate) fn pack_subnormal_product(
+    product: u64,
+    leading: u32,
+    normalized_exp: i32,
+    sign: u8,
+    format: FloatFormat,
+) -> FloatBits {
+    // Include the distance from the normalized exponent to the exponent floor
+    // before rounding. The original product contains every discarded bit.
+    let shift = leading as i32 - format.mantissa_bits as i32 + 1 - normalized_exp;
+    debug_assert!(shift > 0);
+    let shift = shift as u32;
+    if shift > leading + 1 {
+        return make_zero(sign, format);
+    }
+    let halfway = 1u64 << (shift - 1);
+    let quotient = product >> shift;
+    let remainder = product & ((halfway << 1) - 1);
+    let round_up = remainder > halfway || (remainder == halfway && quotient & 1 != 0);
+    let rounded = quotient + u64::from(round_up);
+    let implicit = 1u64 << format.mantissa_bits;
+    let encoded_exponent = u64::from(rounded == implicit);
+    FloatBits {
+        sign,
+        exponent: int_to_bits_msb(encoded_exponent, format.exponent_bits),
+        mantissa: int_to_bits_msb(rounded & (implicit - 1), format.mantissa_bits),
+        fmt: format,
+    }
+}
 
 /// Multiplies two floating-point numbers using the IEEE 754 algorithm.
 ///
@@ -164,6 +195,9 @@ pub fn fp_mul(a: &FloatBits, b: &FloatBits) -> FloatBits {
     // ===================================================================
     // Step 5: Round to nearest even
     // ===================================================================
+    if result_exp <= 0 {
+        return pack_subnormal_product(product, leading_pos, result_exp, result_sign, fmt);
+    }
     let round_pos = leading_pos as i32 - fmt.mantissa_bits as i32;
 
     let mut result_mant: u64;
@@ -208,21 +242,12 @@ pub fn fp_mul(a: &FloatBits, b: &FloatBits) -> FloatBits {
     }
 
     // ===================================================================
-    // Step 6: Handle exponent overflow/underflow
+    // Step 6: Handle exponent overflow
     // ===================================================================
     let max_exp = (1i32 << fmt.exponent_bits) - 1;
 
     if result_exp >= max_exp {
         return make_inf(result_sign, fmt);
-    }
-
-    if result_exp <= 0 {
-        if result_exp < -(fmt.mantissa_bits as i32) {
-            return make_zero(result_sign, fmt);
-        }
-        let shift = (1 - result_exp) as u32;
-        result_mant >>= shift;
-        result_exp = 0;
     }
 
     // ===================================================================
