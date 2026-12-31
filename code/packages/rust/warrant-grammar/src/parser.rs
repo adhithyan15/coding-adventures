@@ -1208,6 +1208,7 @@ impl<'a> Pattern<'a> {
 
 struct Parser<'a> {
     tokens: &'a [LayoutToken<'a>],
+    width_probes: Vec<u32>,
     pos: usize,
     doc: &'a SourceDocument<'a>,
     limits: ParserLimits,
@@ -1241,6 +1242,7 @@ impl<'a> Parser<'a> {
 
         Ok(Self {
             tokens,
+            width_probes: Vec::new(),
             pos: 0,
             doc,
             limits,
@@ -1254,13 +1256,18 @@ impl<'a> Parser<'a> {
     }
 
     fn check_work(&mut self) -> Result<(), ParserError> {
-        self.work_done += 1;
-        if self.work_done > self.limits.max_parse_work {
+        self.charge_work(1)
+    }
+
+    fn charge_work(&mut self, steps: usize) -> Result<(), ParserError> {
+        if steps > self.limits.max_parse_work.saturating_sub(self.work_done) {
+            self.work_done = self.limits.max_parse_work + 1;
             return Err(ParserError::new(
                 ParserErrorKind::Work,
                 self.current_raw_span(),
             ));
         }
+        self.work_done += steps;
         Ok(())
     }
 
@@ -1491,29 +1498,44 @@ impl<'a> Parser<'a> {
     }
 
     fn is_widths_ahead(&mut self) -> Result<bool, ParserError> {
-        let mut i = self.pos + 1;
-        while i < self.tokens.len() {
-            self.check_work()?;
-            match self.tokens[i].kind {
-                LayoutTokenKind::Number(_) | LayoutTokenKind::Word(_) => {
-                    i += 1;
-                    if i < self.tokens.len()
-                        && matches!(self.tokens[i].kind, LayoutTokenKind::Symbol(","))
-                    {
-                        i += 1;
-                        continue;
-                    }
-                    if i < self.tokens.len()
-                        && matches!(self.tokens[i].kind, LayoutTokenKind::Symbol(">"))
-                    {
-                        return Ok(true);
-                    }
-                    return Ok(false);
+        if self.width_probes.is_empty() {
+            // Build once on the layout-admitted stream, after the header
+            // gates. A lookahead then reads one entry and charges exactly the
+            // number of steps the previous scan would have taken.
+            self.width_probes
+                .try_reserve_exact(self.tokens.len())
+                .map_err(|_| {
+                    ParserError::new(ParserErrorKind::Allocation, self.current_raw_span())
+                })?;
+            self.width_probes.resize(self.tokens.len(), 0);
+            let mut next = 0u32;
+            let mut after_next = 0u32;
+            let overflow = MAX_WORK_CEILING as u32 + 1;
+            for (at, token) in self.tokens.iter().enumerate().rev() {
+                if matches!(token.kind, LayoutTokenKind::Symbol("<")) {
+                    self.width_probes[at] = next;
                 }
-                _ => return Ok(false),
+                // The low bit records success; the remaining bits record
+                // charged steps. After a width and comma the scan resumes
+                // two tokens later. Even a malformed width spends one step.
+                let current = match (&token.kind, self.tokens.get(at + 1).map(|t| &t.kind)) {
+                    (
+                        LayoutTokenKind::Word(_) | LayoutTokenKind::Number(_),
+                        Some(LayoutTokenKind::Symbol(",")),
+                    ) => (((after_next >> 1) + 1).min(overflow) << 1) | (after_next & 1),
+                    (
+                        LayoutTokenKind::Word(_) | LayoutTokenKind::Number(_),
+                        Some(LayoutTokenKind::Symbol(">")),
+                    ) => 3,
+                    _ => 2,
+                };
+                after_next = next;
+                next = current;
             }
         }
-        Ok(false)
+        let entry = self.width_probes[self.pos];
+        self.charge_work((entry >> 1) as usize)?;
+        Ok(entry & 1 != 0)
     }
 
     fn expect_newline(&mut self) -> Result<(), ParserError> {
@@ -4191,4 +4213,54 @@ pub fn parse_hardware_document<'a>(
 ) -> Result<WarrantFile<'a>, ParserError> {
     let mut parser = Parser::new(tokens, doc, limits, true)?;
     parser.parse_file()
+}
+
+#[cfg(test)]
+mod width_probe_tests {
+    use super::*;
+    use crate::layout::{capture_layout, LayoutLimits};
+    use crate::source::SourceLimits;
+
+    #[test]
+    fn width_lookahead_keeps_its_verdict_position_charge_and_error_span() {
+        for (expression, accepted, steps) in [
+            ("x<U8, 3>", true, 2),
+            ("x<A,>", false, 2),
+            ("x<+ 3", false, 1),
+            ("x<A B>", false, 1),
+        ] {
+            let source = format!("warrant probe\r\n  claim example:\r\n    {expression}\r\n");
+            let doc = SourceDocument::admit(source.as_bytes(), SourceLimits::default()).unwrap();
+            let tokens = capture_layout(&doc, LayoutLimits::default()).unwrap();
+            let at = tokens
+                .iter()
+                .position(|token| token.kind == LayoutTokenKind::Symbol("<"))
+                .unwrap();
+            for available in 0..=steps + 1 {
+                let limits = ParserLimits {
+                    max_parse_work: available + 1,
+                    ..ParserLimits::default()
+                };
+                let mut parser = Parser::new(&tokens, &doc, limits, false).unwrap();
+                parser.pos = at;
+                parser.work_done = 1;
+                let span = parser.current_raw_span();
+                let result = parser.is_widths_ahead();
+                assert_eq!(parser.pos, at);
+                if available < steps {
+                    assert_eq!(result, Err(ParserError::new(ParserErrorKind::Work, span)));
+                    assert_eq!(parser.work_done, limits.max_parse_work + 1);
+                } else {
+                    assert_eq!(result, Ok(accepted));
+                    assert_eq!(parser.work_done, 1 + steps);
+                }
+            }
+
+            let mut parser =
+                Parser::new(&tokens[..=at], &doc, ParserLimits::default(), false).unwrap();
+            parser.pos = at;
+            assert_eq!(parser.is_widths_ahead(), Ok(false));
+            assert_eq!(parser.work_done, 0);
+        }
+    }
 }

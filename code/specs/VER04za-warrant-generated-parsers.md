@@ -98,6 +98,9 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
     generator defect, not a reason to raise the budget.
   - Constructs that look ahead without a fixed bound today (`is_widths_ahead`) are reworked to
     a bounded k without changing any verdict.
+    The Rust reference builds a width-suffix index over the admitted layout tokens on the first
+    width probe. Each probe then reads one entry and charges the recorded scan steps. Work
+    exhaustion is reported at the same original source span as the reference scan.
 - **No backtracking.** The generator checks that the grammar is LL(k) for a stated small k, and
   refuses to emit otherwise. It also refuses reachable rule cycles that can
   return to the same rule without consuming a token and repetitions whose
