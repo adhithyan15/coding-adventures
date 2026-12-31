@@ -15111,15 +15111,18 @@ fn run_vm(p: &Prog) -> Option<RunResult> {
 /// hide behind. Keyed by source; only listed programs are checked, every
 /// other row keeps the old value-only behaviour.
 const JIT_MUST_COMPILE: &[(&str, &[&str])] = &[
+    // P0 #24494, slice C1: leaf callees inline, so whole `main`s
+    // compile — the column no longer interprets any of these programs.
     (
         "fn f(a: u8, b: u8) -> u8 { return a & b; } fn main() -> u8 { return f(12, 10); }",
-        &["f"],
+        &["f", "main"],
     ),
     (
         "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { return f(255, 4); }",
-        &["f"],
+        &["f", "main"],
     ),
-    ("fn g() { } fn main() -> u8 { g(); return 7; }", &["g"]),
+    ("fn g() { } fn main() -> u8 { g(); return 7; }", &["g", "main"]),
+    ("fn g() { } fn main() -> u8 { g(); return 42; }", &["g", "main"]),
     (
         "fn main() -> u8 { let c: u8 = 0; for i: u8 in 0 .. 3 { c = c + 1; } return c; }",
         &["main"],
