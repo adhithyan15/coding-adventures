@@ -1,5 +1,6 @@
 use neural_framework::paged_state::{
-    Backing, Error, PageAddress, PagedState, Profile, PublicationError, Request, Update,
+    Backing, Error, GroupRequest, GroupedError, GroupedPagedState, PageAddress, PagedState,
+    Profile, PublicationError, Request, Update,
 };
 use std::{cell::RefCell, collections::BTreeMap, io, rc::Rc};
 
@@ -22,6 +23,7 @@ enum Fault {
     ReadPage,
     OversizedManifestCount,
     Stage,
+    StagePage(u16),
     RefusePublication,
     LoseBeforePublication,
     LoseAfterPublication,
@@ -80,7 +82,7 @@ impl Backing for Memory {
     fn stage_page(&mut self, address: PageAddress, bytes: &[u8]) -> io::Result<()> {
         let mut records = self.0.borrow_mut();
         records.stage_writes += 1;
-        if records.fault == Fault::Stage {
+        if records.fault == Fault::Stage || records.fault == Fault::StagePage(address.page()) {
             records
                 .pages
                 .insert(key(address), bytes[..bytes.len() / 2].to_vec());
@@ -581,8 +583,6 @@ fn typed_errors_expose_reference_and_io_failure_diagnostics() {
 
 #[test]
 fn grouped_updates_lend_previous_pages_until_the_complete_roster_commits() {
-    use neural_framework::paged_state::{GroupRequest, GroupedPagedState};
-
     let backing = Memory::default();
     let mut model = GroupedPagedState::initialize(backing.clone(), profile(), |page, w, state| {
         w[0] = f64::from(page) + 1.0;
@@ -623,4 +623,428 @@ fn grouped_updates_lend_previous_pages_until_the_complete_roster_commits() {
         Update::AlreadyCommitted
     );
     assert!(backing.0.borrow().page_reads.is_empty());
+}
+
+fn create_group(backing: Memory) -> GroupedPagedState<Memory> {
+    GroupedPagedState::initialize(backing, profile(), |page, weights, momentum| {
+        weights[0] = f64::from(page) + 1.0;
+        weights[1] = -0.0;
+        momentum[0] = 0.5;
+        Ok(())
+    })
+    .unwrap()
+}
+
+fn group_job(sequence: u64) -> GroupRequest {
+    GroupRequest {
+        sequence,
+        fingerprint: [sequence as u8; 32],
+    }
+}
+
+fn advance_group(
+    group: &mut neural_framework::paged_state::Group<'_, Memory>,
+) -> Result<(), GroupedError> {
+    for _ in 0..3 {
+        group.transform_next(|_, weights, momentum| {
+            weights[0] -= momentum[0];
+            momentum[0] += 0.5;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_torn_inactive_bank_and_a_caught_stage_error_preserve_the_previous_group() {
+    let backing = Memory::default();
+    let mut model = create_group(backing.clone());
+    let prior = backing.0.borrow().manifest.clone();
+    backing.0.borrow_mut().fault = Fault::StagePage(1);
+    let job = group_job(1);
+    assert!(matches!(
+        model.update_all(job, |group| {
+            group.transform_next(|_, w, _| {
+                w[0] = 75.0;
+                Ok(())
+            })?;
+            assert_eq!(group.with_previous_weights(0, |w| w[0])?, 1.0);
+            assert!(matches!(
+                group.transform_next(|_, w, _| {
+                    w[0] = 80.0;
+                    Ok(())
+                }),
+                Err(GroupedError::State(Error::Backing(_)))
+            ));
+            assert!(matches!(
+                group.with_previous_weights(2, |_| unreachable!()),
+                Err(GroupedError::Aborted)
+            ));
+            Ok(())
+        }),
+        Err(GroupedError::Aborted)
+    ));
+    let mut records = backing.0.borrow_mut();
+    assert_eq!(records.manifest, prior);
+    assert_eq!(records.pages[&(1, 1)].len(), 28);
+    // Correct length still does not make the orphan a receipt.
+    records.pages.insert((1, 1), vec![0xa5; 56]);
+    records.fault = Fault::None;
+    records.page_reads.clear();
+    drop(records);
+    assert_eq!(model.cursor().unwrap(), 0);
+    assert_eq!(
+        model.update_all(job, advance_group).unwrap(),
+        Update::Committed
+    );
+    assert_eq!(backing.0.borrow().page_reads, [(0, 56), (1, 56), (2, 56)]);
+    assert_eq!(model.with_weights(0, |w| w[0]).unwrap(), 0.5);
+    assert_eq!(model.with_weights(1, |w| w[0]).unwrap(), 1.5);
+}
+
+#[test]
+fn incomplete_excess_and_final_callback_refusals_never_publish() {
+    let backing = Memory::default();
+    let mut model = create_group(backing.clone());
+    let previous = backing.0.borrow().manifest.clone();
+    let job = group_job(1);
+    assert!(matches!(
+        model.update_all(job, |group| { group.transform_next(|_, _, _| Ok(())) }),
+        Err(GroupedError::Incomplete {
+            expected: 3,
+            staged: 1
+        })
+    ));
+
+    assert!(matches!(
+        model.update_all(job, |group| {
+            advance_group(group)?;
+            let excess = group.transform_next(|_, _, _| unreachable!()).unwrap_err();
+            assert!(matches!(excess, GroupedError::RosterComplete));
+            assert!(excess.to_string().contains("complete roster"));
+            Ok(())
+        }),
+        Err(GroupedError::Aborted)
+    ));
+
+    assert!(matches!(
+        model.update_all(job, |group| {
+            advance_group(group)?;
+            Err(Error::Callback("final validation refused").into())
+        }),
+        Err(GroupedError::State(Error::Callback(
+            "final validation refused"
+        )))
+    ));
+
+    assert_eq!(backing.0.borrow().manifest, previous);
+    assert_eq!(model.cursor().unwrap(), 0);
+    assert_eq!(
+        model.update_all(job, advance_group).unwrap(),
+        Update::Committed
+    );
+}
+
+#[test]
+fn numeric_failure_and_caught_callback_unwind_latch_the_group() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    let backing = Memory::default();
+    let mut model = create_group(backing.clone());
+    let prior = backing.0.borrow().manifest.clone();
+    let job = group_job(1);
+    assert!(matches!(
+        model.update_all(job, |group| {
+            let error = group
+                .transform_next(|_, _, m| {
+                    m[1] = f64::INFINITY;
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(matches!(error, GroupedError::State(Error::NonFinite)));
+            assert!(matches!(
+                group.transform_next(|_, _, _| unreachable!()),
+                Err(GroupedError::Aborted)
+            ));
+            Ok(())
+        }),
+        Err(GroupedError::Aborted)
+    ));
+    assert!(matches!(
+        model.update_all(job, |group| {
+            let caught = catch_unwind(AssertUnwindSafe(|| {
+                group.transform_next(|_, _, _| panic!("caught stage callback"))
+            }));
+            assert!(caught.is_err());
+            Ok(())
+        }),
+        Err(GroupedError::Aborted)
+    ));
+    assert!(matches!(
+        model.update_all(job, |group| {
+            advance_group(group)?;
+            let caught = catch_unwind(AssertUnwindSafe(|| {
+                group.with_previous_weights(0, |_| {
+                    panic!("caught previous weights callback");
+                })
+            }));
+            assert!(caught.is_err());
+            Ok(())
+        }),
+        Err(GroupedError::Aborted)
+    ));
+    assert_eq!(backing.0.borrow().manifest, prior);
+    assert_eq!(
+        model.update_all(job, advance_group).unwrap(),
+        Update::Committed
+    );
+}
+
+#[test]
+fn grouped_publication_refusal_and_both_uncertain_outcomes_have_exact_retry() {
+    let job = group_job(1);
+    for fault in [
+        Fault::RefusePublication,
+        Fault::LoseBeforePublication,
+        Fault::LoseAfterPublication,
+    ] {
+        let backing = Memory::default();
+        let mut model = create_group(backing.clone());
+        let prior = backing.0.borrow().manifest.clone();
+        backing.0.borrow_mut().fault = fault;
+        let result = model.update_all(job, advance_group);
+        if fault == Fault::RefusePublication {
+            assert!(matches!(
+                result,
+                Err(GroupedError::State(Error::PublicationRefused(_)))
+            ));
+            assert_eq!(model.cursor().unwrap(), 0);
+            assert_eq!(backing.0.borrow().manifest, prior);
+            backing.0.borrow_mut().fault = Fault::None;
+            assert_eq!(
+                model.update_all(job, advance_group).unwrap(),
+                Update::Committed
+            );
+        } else {
+            assert!(matches!(
+                result,
+                Err(GroupedError::State(Error::PublicationUncertain(_)))
+            ));
+            let reads = backing.0.borrow().page_reads.len();
+            assert!(matches!(
+                model.cursor(),
+                Err(GroupedError::State(Error::NeedsReopen))
+            ));
+            assert!(matches!(
+                model.with_weights(0, |_| unreachable!()),
+                Err(GroupedError::State(Error::NeedsReopen))
+            ));
+            assert!(matches!(
+                model.update_all(job, |_| unreachable!()),
+                Err(GroupedError::State(Error::NeedsReopen))
+            ));
+            assert_eq!(backing.0.borrow().page_reads.len(), reads);
+            drop(model);
+
+            backing.0.borrow_mut().fault = Fault::None;
+            model = GroupedPagedState::open(backing.clone(), profile()).unwrap();
+            if fault == Fault::LoseAfterPublication {
+                assert_eq!(model.cursor().unwrap(), 1);
+                assert_eq!(
+                    model.update_all(job, |_| unreachable!()).unwrap(),
+                    Update::AlreadyCommitted
+                );
+                assert_eq!(backing.0.borrow().page_reads.len(), reads);
+            } else {
+                assert_eq!(model.cursor().unwrap(), 0);
+                assert_eq!(
+                    model.update_all(job, advance_group).unwrap(),
+                    Update::Committed
+                );
+            }
+        }
+        assert_eq!(model.cursor().unwrap(), 1);
+        assert_eq!(model.with_weights(1, |w| w[0]).unwrap(), 1.5);
+        backing.0.borrow_mut().page_reads.clear();
+        for wrong in [
+            group_job(0),
+            group_job(3),
+            GroupRequest {
+                fingerprint: [8; 32],
+                ..job
+            },
+        ] {
+            assert!(matches!(
+                model.update_all(wrong, |_| unreachable!()),
+                Err(GroupedError::State(Error::Sequence))
+            ));
+        }
+        assert!(backing.0.borrow().page_reads.is_empty());
+    }
+}
+
+fn rehash_manifest(bytes: &mut [u8]) {
+    let payload_bytes = bytes.len() - 32;
+    let digest = coding_adventures_sha256::sha256(&bytes[..payload_bytes]);
+    bytes[payload_bytes..].copy_from_slice(&digest);
+}
+
+#[test]
+fn v1_and_v2_require_separate_modes_and_reuse_the_same_page_format() {
+    fn fill(page: u16, w: &mut [f64], m: &mut [f64]) -> Result<(), &'static str> {
+        w[0] = f64::from(page) + 1.0;
+        w[1] = -0.0;
+        m[1] = f64::from_bits(1);
+        Ok(())
+    }
+    let single = Memory::default();
+    let grouped = Memory::default();
+    drop(PagedState::initialize(single.clone(), profile(), fill).unwrap());
+    let mut model = GroupedPagedState::initialize(grouped.clone(), profile(), fill).unwrap();
+    assert_eq!(single.0.borrow().pages, grouped.0.borrow().pages);
+    let single_raw = single.0.borrow().manifest.clone().unwrap();
+    let group_raw = grouped.0.borrow().manifest.clone().unwrap();
+    assert_eq!(single_raw.len(), group_raw.len());
+    assert_eq!(&single_raw[8..10], &[1, 0]);
+    assert_eq!(&group_raw[8..10], &[2, 0]);
+    assert_eq!(&single_raw[10..338], &group_raw[10..338]);
+    assert!(matches!(
+        GroupedPagedState::open(single, profile()),
+        Err(GroupedError::State(Error::InvalidManifest))
+    ));
+    assert!(matches!(
+        PagedState::open(grouped.clone(), profile()),
+        Err(Error::InvalidManifest)
+    ));
+    model.update_all(group_job(1), advance_group).unwrap();
+    let committed = grouped.0.borrow().manifest.clone().unwrap();
+    assert_eq!(&committed[88..90], &65_534u16.to_le_bytes());
+    for row in committed[122..338].chunks_exact(72) {
+        assert_eq!(&row[..8], &1u64.to_le_bytes());
+    }
+    drop(model);
+    for offset in [8, 16, 88, 122, 194, 266] {
+        let mut invalid = committed.clone();
+        invalid[offset] ^= 1;
+        rehash_manifest(&mut invalid);
+        grouped.0.borrow_mut().manifest = Some(invalid);
+        assert!(matches!(
+            GroupedPagedState::open(grouped.clone(), profile()),
+            Err(GroupedError::State(Error::InvalidManifest))
+        ));
+    }
+
+    // The grouped revision invariant allows the maximum cursor even when
+    // the sum of three revisions would overflow the V1 reporting range.
+    let mut limit = committed;
+    limit[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+    for offset in [122, 194, 266] {
+        limit[offset..offset + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+    }
+    rehash_manifest(&mut limit);
+    grouped.0.borrow_mut().manifest = Some(limit);
+    grouped.0.borrow_mut().page_reads.clear();
+    let mut model = GroupedPagedState::open(grouped.clone(), profile()).unwrap();
+    assert_eq!(model.cursor().unwrap(), u64::MAX);
+    assert_eq!(
+        model
+            .update_all(
+                GroupRequest {
+                    sequence: u64::MAX,
+                    fingerprint: [1; 32]
+                },
+                |_| unreachable!()
+            )
+            .unwrap(),
+        Update::AlreadyCommitted
+    );
+    assert!(matches!(
+        model.update_all(group_job(0), |_| unreachable!()),
+        Err(GroupedError::State(Error::Sequence))
+    ));
+    assert!(grouped.0.borrow().page_reads.is_empty());
+}
+
+#[test]
+fn generated_grouped_updates_match_an_eager_dyadic_reference() {
+    for schedule in 0..64 {
+        let backing = Memory::default();
+        let mut model = create_group(backing.clone());
+        let mut expected = [1.0_f64, 2.0, 3.0];
+        let mut momentum = [0.5; 3];
+        for sequence in 1..=8 {
+            let job = group_job(sequence);
+            let previous = expected;
+            let slope = ((schedule * 7 + sequence * 3) % 9) as f64 / 8.0;
+            for page in 0..3 {
+                momentum[page] = (momentum[page] + slope * (page + 1) as f64) / 2.0;
+                expected[page] -= momentum[page] / 4.0;
+            }
+            assert_eq!(
+                model
+                    .update_all(job, |group| {
+                        for _ in 0..3 {
+                            group.transform_next(|page, w, m| {
+                                m[0] = m[0] * 0.5 + slope * (f64::from(page) + 1.0) * 0.5;
+                                w[0] -= m[0] * 0.25;
+                                Ok(())
+                            })?;
+                            assert_eq!(
+                                group.with_previous_weights(0, |w| w[0].to_bits())?,
+                                previous[0].to_bits()
+                            );
+                        }
+                        Ok(())
+                    })
+                    .unwrap(),
+                Update::Committed
+            );
+            drop(model);
+            model = GroupedPagedState::open(backing.clone(), profile()).unwrap();
+            assert_eq!(model.cursor().unwrap(), sequence);
+            assert_eq!(
+                model.update_all(job, |_| unreachable!()).unwrap(),
+                Update::AlreadyCommitted
+            );
+            for (page, w) in expected.iter().enumerate() {
+                assert_eq!(
+                    model
+                        .with_weights(page as u16, |values| values[0].to_bits())
+                        .unwrap(),
+                    w.to_bits()
+                );
+            }
+        }
+        assert_eq!(backing.0.borrow().pages.len(), 6);
+    }
+}
+
+#[test]
+fn grouped_diagnostics_expose_shape_and_backing_failures() {
+    use std::error::Error as _;
+    let error = GroupedError::Incomplete {
+        expected: 2,
+        staged: 1,
+    };
+    assert_eq!(error.to_string(), "group staged 1 of 2 pages");
+    assert!(error.source().is_none());
+    let error = GroupedError::Aborted;
+    assert_eq!(error.to_string(), "group has aborted");
+    let error = GroupedError::from(Error::Backing(injected()));
+    assert!(error.to_string().contains("injected fault"));
+    assert!(error.source().is_some());
+
+    let backing = Memory::default();
+    let mut model = create_group(backing.clone());
+    assert!(matches!(
+        model.update_all(group_job(1), |group| {
+            assert!(matches!(
+                group.with_previous_weights(3, |_| unreachable!()),
+                Err(GroupedError::State(Error::PageIndex))
+            ));
+            Ok(())
+        }),
+        Err(GroupedError::Aborted)
+    ));
+    assert_eq!(model.cursor().unwrap(), 0);
 }

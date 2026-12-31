@@ -54,6 +54,13 @@ request fingerprint. The [paged-state spec](../../../specs/NN38a-rust-paged-stat
 defines record extents, working-set limits, publication outcomes, and how an
 application can assemble a Unix file backing.
 
+Use `paged_state::GroupedPagedState` for a V2 store where one update changes
+every page. The grouped callback stages the pages in order and can reread
+previous-generation weights between stages. The store publishes after the
+complete roster and the final callback both succeed. The
+[NN38b grouped-state spec](../../../specs/NN38b-rust-grouped-paged-state.md)
+defines version selection, failure recovery, and the caller's output boundary.
+
 From this package, in the real Rust workspace:
 
 ```sh

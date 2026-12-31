@@ -1,8 +1,14 @@
 //! Versioned, selected-page weights and optimizer state for bounded models.
 
 mod format;
+mod grouped;
 
-use format::{decode_page, encode_page, Manifest, PageRecord, HEADER_BYTES, MANIFEST_MAX_BYTES};
+pub use grouped::{Group, GroupRequest, GroupedError, GroupedPagedState};
+
+use format::{
+    decode_page, encode_page, Manifest, ManifestFormat, PageRecord, HEADER_BYTES,
+    MANIFEST_MAX_BYTES,
+};
 use std::{error, fmt, io};
 
 /// Largest number of independently versioned pages in one store.
@@ -175,15 +181,24 @@ pub struct PagedState<B> {
 impl<B: Backing> PagedState<B> {
     /// Create a store by filling one initially zeroed page at a time.
     pub fn initialize(
+        backing: B,
+        profile: Profile,
+        fill: impl FnMut(u16, &mut [f64], &mut [f64]) -> Result<(), &'static str>,
+    ) -> Result<Self, Error> {
+        Self::initialize_format(backing, profile, ManifestFormat::Selected, fill)
+    }
+
+    fn initialize_format(
         mut backing: B,
         profile: Profile,
+        format: ManifestFormat,
         mut fill: impl FnMut(u16, &mut [f64], &mut [f64]) -> Result<(), &'static str>,
     ) -> Result<Self, Error> {
         profile.validate()?;
         if manifest_bytes(&mut backing)?.is_some() {
             return Err(Error::AlreadyInitialized);
         }
-        let mut manifest = Manifest::empty(profile);
+        let mut manifest = Manifest::empty(profile, format);
         let mut bytes = vec![0; profile.page_bytes()];
         let mut weights = vec![0.0; profile.width()];
         let mut optimizer = vec![0.0; profile.width()];
@@ -209,10 +224,18 @@ impl<B: Backing> PagedState<B> {
     }
 
     /// Open and validate the manifest. Pages are verified when selected.
-    pub fn open(mut backing: B, profile: Profile) -> Result<Self, Error> {
+    pub fn open(backing: B, profile: Profile) -> Result<Self, Error> {
+        Self::open_format(backing, profile, ManifestFormat::Selected)
+    }
+
+    fn open_format(
+        mut backing: B,
+        profile: Profile,
+        format: ManifestFormat,
+    ) -> Result<Self, Error> {
         profile.validate()?;
         let bytes = manifest_bytes(&mut backing)?.ok_or(Error::MissingManifest)?;
-        let manifest = Manifest::decode(&bytes)?;
+        let manifest = Manifest::decode(&bytes, format)?;
         if manifest.profile != profile {
             return Err(Error::ProfileMismatch);
         }
@@ -236,10 +259,11 @@ impl<B: Backing> PagedState<B> {
         use_weights: impl FnOnce(&[f64]) -> T,
     ) -> Result<T, Error> {
         self.check_session()?;
-        let (address, record) = self.page(page)?;
-        let bytes = self.read_page(address, self.manifest.profile.weights_bytes())?;
-        let (weights, _) = decode_page(address, self.manifest.profile, record, &bytes, false)?;
-        Ok(use_weights(&weights))
+        Ok(use_weights(&read_weights(
+            &mut self.backing,
+            &self.manifest,
+            page,
+        )?))
     }
 
     /// Run the update on the selected page, or acknowledge an exact duplicate
@@ -250,30 +274,22 @@ impl<B: Backing> PagedState<B> {
         apply: impl FnOnce(&mut [f64], &mut [f64]) -> Result<(), &'static str>,
     ) -> Result<Update, Error> {
         self.check_session()?;
-        if self.manifest.last == Some(request) {
+        let identity = request.into();
+        if self.manifest.last == Some(identity) {
             return Ok(Update::AlreadyCommitted);
         }
         if self.manifest.sequence().checked_add(1) != Some(request.sequence) {
             return Err(Error::Sequence);
         }
-        let (address, record) = self.page(request.page)?;
-        let mut bytes = self.read_page(address, self.manifest.profile.page_bytes())?;
-        let (mut weights, mut optimizer) =
-            decode_page(address, self.manifest.profile, record, &bytes, true)?;
-        apply(&mut weights, &mut optimizer).map_err(Error::Callback)?;
-        let revision = address.revision.checked_add(1).ok_or(Error::Sequence)?;
-        let next = PageAddress {
-            revision,
-            ..address
-        };
-        let record = encode_page(next, &weights, &optimizer, &mut bytes)?;
-        self.backing
-            .stage_page(next, &bytes)
-            .map_err(Error::Backing)?;
+        let record = stage_update(&mut self.backing, &self.manifest, request.page, apply)?;
 
         let mut candidate = self.manifest.clone();
-        candidate.last = Some(request);
+        candidate.last = Some(identity);
         candidate.pages[usize::from(request.page)] = record;
+        self.publish(candidate)
+    }
+
+    fn publish(&mut self, candidate: Manifest) -> Result<Update, Error> {
         match self.backing.publish_manifest(&candidate.encode()) {
             Ok(()) => {
                 self.manifest = candidate;
@@ -286,29 +302,6 @@ impl<B: Backing> PagedState<B> {
         }
     }
 
-    fn page(&self, page: u16) -> Result<(PageAddress, PageRecord), Error> {
-        let record = *self
-            .manifest
-            .pages
-            .get(usize::from(page))
-            .ok_or(Error::PageIndex)?;
-        Ok((
-            PageAddress {
-                page,
-                revision: record.revision,
-            },
-            record,
-        ))
-    }
-
-    fn read_page(&mut self, address: PageAddress, length: usize) -> Result<Vec<u8>, Error> {
-        let mut bytes = vec![0; length];
-        self.backing
-            .read_page(address, self.manifest.profile.page_bytes(), &mut bytes)
-            .map_err(Error::Backing)?;
-        Ok(bytes)
-    }
-
     fn check_session(&self) -> Result<(), Error> {
         if self.uncertain {
             Err(Error::NeedsReopen)
@@ -316,6 +309,66 @@ impl<B: Backing> PagedState<B> {
             Ok(())
         }
     }
+}
+
+fn read_weights(
+    backing: &mut impl Backing,
+    manifest: &Manifest,
+    page: u16,
+) -> Result<Vec<f64>, Error> {
+    let (address, record) = page_record(manifest, page)?;
+    let profile = manifest.profile;
+    let bytes = read_page(backing, profile, address, profile.weights_bytes())?;
+    let (weights, _) = decode_page(address, profile, record, &bytes, false)?;
+    Ok(weights)
+}
+
+fn stage_update(
+    backing: &mut impl Backing,
+    manifest: &Manifest,
+    page: u16,
+    apply: impl FnOnce(&mut [f64], &mut [f64]) -> Result<(), &'static str>,
+) -> Result<PageRecord, Error> {
+    let (address, record) = page_record(manifest, page)?;
+    let profile = manifest.profile;
+    let mut bytes = read_page(backing, profile, address, profile.page_bytes())?;
+    let (mut weights, mut optimizer) = decode_page(address, profile, record, &bytes, true)?;
+    apply(&mut weights, &mut optimizer).map_err(Error::Callback)?;
+    let revision = address.revision.checked_add(1).ok_or(Error::Sequence)?;
+    let next = PageAddress {
+        revision,
+        ..address
+    };
+    let record = encode_page(next, &weights, &optimizer, &mut bytes)?;
+    backing.stage_page(next, &bytes).map_err(Error::Backing)?;
+    Ok(record)
+}
+
+fn page_record(manifest: &Manifest, page: u16) -> Result<(PageAddress, PageRecord), Error> {
+    let record = *manifest
+        .pages
+        .get(usize::from(page))
+        .ok_or(Error::PageIndex)?;
+    Ok((
+        PageAddress {
+            page,
+            revision: record.revision,
+        },
+        record,
+    ))
+}
+
+fn read_page(
+    backing: &mut impl Backing,
+    profile: Profile,
+    address: PageAddress,
+    length: usize,
+) -> Result<Vec<u8>, Error> {
+    let mut bytes = vec![0; length];
+    backing
+        .read_page(address, profile.page_bytes(), &mut bytes)
+        .map_err(Error::Backing)?;
+    Ok(bytes)
 }
 
 fn publication_error(error: PublicationError) -> Error {
