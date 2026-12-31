@@ -1,0 +1,12 @@
+[package]
+name = "emu-dev-card"
+version = "0.1.0"
+edition = "2021"
+description = "Punched-card reader for the verified-OS IBM 704 rung (VOS-008): 80-column card device over the emu-core bus"
+
+[lib]
+name = "emu_dev_card"
+path = "src/lib.rs"
+
+[dependencies]
+emu-core = { path = "../emu-core" }
