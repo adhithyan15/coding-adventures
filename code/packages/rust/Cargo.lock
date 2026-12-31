@@ -933,6 +933,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "beam-simulator"
+version = "0.1.0"
+dependencies = [
+ "ir-to-beam",
+]
+
+[[package]]
 name = "bezier2d"
 version = "0.1.0"
 dependencies = [
@@ -9752,6 +9759,7 @@ dependencies = [
  "arm1-encoder",
  "armv7-backend",
  "armv7-encoder",
+ "beam-simulator",
  "bounded-source-file",
  "brainfuck-iir-compiler",
  "cli-builder",

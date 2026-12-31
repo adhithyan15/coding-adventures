@@ -106,6 +106,9 @@ intel8080-simulator = { path = "../intel8080-simulator" }
 # the computed result (LANG77 / McCarthy L3b-3a-2). Keeps wasm verification
 # zero-external-dep.
 wasm-runtime = { path = "../wasm-runtime" }
+# Validates every .beam the BEAM tests emit (envelope, chunks, main/0
+# export) before — and even without — real erl execution.
+beam-simulator = { path = "../beam-simulator" }
 # The host-interface + value types the runtime resolves imports against. The
 # LANG-MATRIX harness implements a tiny `HostInterface` to satisfy the generic
 # `env.__print_i64` stdout import an I/O language (Dartmouth BASIC) emits, so

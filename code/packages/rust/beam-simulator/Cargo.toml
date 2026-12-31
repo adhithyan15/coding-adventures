@@ -1,0 +1,11 @@
+[package]
+name = "beam-simulator"
+version = "0.1.0"
+edition = "2021"
+description = "BEAM (.beam) image validator — a validating, recording, fault-injectable harness for the Erlang VM target (execution stays on real erl)"
+license = "MIT"
+
+[dependencies]
+
+[dev-dependencies]
+ir-to-beam = { path = "../ir-to-beam" }

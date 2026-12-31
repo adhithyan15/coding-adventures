@@ -82,6 +82,7 @@ members = [
     "barcode-layout-1d",
     "barcode-1d",
     "bignum-core",
+    "beam-simulator",
     "lean-kernel",
     "pif-writer",
     "pif-prelude",
