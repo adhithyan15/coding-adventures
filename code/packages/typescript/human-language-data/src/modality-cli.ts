@@ -69,7 +69,7 @@ import {
   readModalityManifestOwners,
   readModalityManifestOwnersWithSourcesAsync,
 } from "./modality-shards.js";
-import { narrationLessonIdentityIndex } from "./generated-hash-shards.js";
+import { narrationLessonIdentityIndex, narrationLessonIdentityIndexBatch } from "./generated-hash-shards.js";
 import type { ModalityOptions } from "./modality.js";
 import type { ParsedLesson } from "./parse.js";
 
@@ -532,7 +532,9 @@ export async function runModalityManifestAsync(
     const languages = loadLanguageRegistry(root).languages.map((language) => language.id);
     assertModalityManifestLanguages(manifest, languages);
     const sourceIds = expectedLessonIds(manifest);
-    const narrationIds = narrationLessonIdentityIndex(root, languages);
+    // Validate the independent narration owners with the same bounded batch
+    // used by async manifest consumers.
+    const narrationIds = narrationLessonIdentityIndexBatch(root, languages);
     const outputs = generatedModalityOutputsFromManifest(manifest);
     const { manifest: loaded, sourceTexts } = await readModalityManifestOwnersWithSourcesAsync(root, {
       expectedLanguages: languages,
