@@ -591,6 +591,37 @@ local function has_cycle(graph)
     return false
 end
 
+-- A two-coloring exists exactly when every edge crosses between colors.
+-- A new queue for each component also handles isolated vertices.  Keep labels
+-- as table keys: false, 0, and "" are three different vertices in Lua.
+local function is_bipartite(graph)
+    local color = {}
+    for _, start in ipairs(graph:nodes()) do
+        if color[start] == nil then
+            color[start] = false
+            local queue = { start }
+            local head = 1
+            while head <= #queue do
+                local node = queue[head]
+                head = head + 1
+                local neighbors, err = graph:neighbors(node)
+                if neighbors == nil then
+                    return nil, err
+                end
+                for _, neighbor in ipairs(neighbors) do
+                    if color[neighbor] == nil then
+                        color[neighbor] = not color[node]
+                        queue[#queue + 1] = neighbor
+                    elseif color[neighbor] == color[node] then
+                        return false
+                    end
+                end
+            end
+        end
+    end
+    return true
+end
+
 local function shortest_path(graph, start, goal)
     if not graph:has_node(start) then
         return nil, NodeNotFoundError(start)
@@ -735,6 +766,7 @@ local graph = {
     is_connected = is_connected,
     connected_components = connected_components,
     has_cycle = has_cycle,
+    is_bipartite = is_bipartite,
     shortest_path = shortest_path,
     minimum_spanning_tree = minimum_spanning_tree,
 }
