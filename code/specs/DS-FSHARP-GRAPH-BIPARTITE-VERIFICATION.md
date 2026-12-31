@@ -1,0 +1,19 @@
+# F# Graph bipartite query and bounded verification
+
+Issue: [#24464](https://github.com/adhithyan15/coding-adventures/issues/24464).
+Base: `main@55be222c5aac4c3d18286be45d292f74ed72a3221`.
+Source pins: `code/packages/fsharp/graph/Graph.fs@4f3bede737a3623b1077fc0ced66ac83695aba3a`, `GraphTests.fs@36a8ae7d84767c075bb38394151bb6a3ff748109`, `BUILD` and `BUILD_windows@e29d058547f8addbc69fb9faf1fb46dc25dbce8b`, `CHANGELOG.md@27f0fd473ecc57c1870fa5dcf0340de8c99ab10f` (611 bytes). The base exposes `GraphAlgorithms.hasCycle` but no bipartite query.
+
+## Contract
+
+Add `GraphAlgorithms.isBipartite (graph: Graph<'T>)` for either `GraphRepr` as a read-only Boolean query. Traverse every component with an explicit queue and head cursor. Assign a color as each node is enqueued, and use `EqualityComparer<'T>.Default` through F# hash containers so labels have the same equality semantics as the existing graph. An empty graph, isolates, paths and even cycles are bipartite. A self-loop or an odd cycle in any component is not. A zero-weight edge is still an edge. Use `Nodes()` and `Neighbors()` without changing the public storage API or coercing labels to strings. Missing-neighbor errors retain the existing `Neighbors` exception behavior. Neighbor sorting in the list representation and row scans in the matrix representation must be reflected in complexity claims; do not claim unconditional O(V+E).
+
+## Verification
+
+Run both package `BUILD` recipes with a pinned .NET SDK; report toolchain version, test counts and measured coverage. Test both representations and isolated/disconnected components, zero-weight edges, self-loops, odd/even cycles, removal and re-addition, equality-sensitive labels, and read-only node/edge/property observations. Keep an independent test-owned edge-pair model, enumerate all 1,099 undirected edge subsets with loops for vertex counts zero through four, and compare the public result with exhaustive color assignments. Seed and log add/remove mutation histories so a failure replays; inject a fabricated wrong Boolean and show the same acceptance predicate rejects it. Use deep list and bounded matrix paths to exercise iterative traversal. Compile and run an outside-source consumer against a copied package or assembly. A SAT solver may cross-check the finite color model, but such a check is not an unbounded proof of the F# implementation. Distinguish unit, model/property, replayable fuzz, SAT, coverage, and hosted CI evidence.
+
+## Documentation and release boundary
+
+Before implementation, migrate the 611-byte monolithic changelog with `doc-shard-cli` into ranked `CHANGELOG.d` shards in its own reviewed commit. Verify byte-for-byte historical rendering, register the exact plan path, remove only the stale CI-S20 monolith baseline entry, add the path-specific small-document floor and the Books workflow append-only shard glob and tracked-monolith argument, then add a separate ranked feature shard. Audit ranks against main, open PRs and warehouse refs. Update the package README and compare its instructions with the actual consumer result.
+
+On the exact feature and receipt trees, run the compiled doc-shard check and full relevant Vitest suite, CI-S20 and policy units, source-input boundary check, corpus validation and focused prerequisite integration where selected. Run validated normal Go plans and inspect all 33 special flags, including optional Dart, Java and Kotlin build-tool ports. Check both merge orders with the queued shared doc-shard guard, corpus fix and any selector prerequisite, without mutating those branches. Obtain independent exact-tree and security review, then use CI-S19 warehouse upload and one `queue-request v1` to #23732. Hosted CI, native Windows execution, all graph sizes, and thread safety remain outside this item's local evidence.
