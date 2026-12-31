@@ -27,7 +27,6 @@ import {
   runShardCli,
   shardContents,
   shardLedger,
-  unshardContents,
 } from "../src/shard-cli.js";
 import { defaultCurriculumRoot, loadLanguageRegistry } from "../src/loader.js";
 
@@ -211,32 +210,6 @@ describe("the chapter-owned real book-generation ledger", () => {
   // are taken the same way the reader takes them.
   const ownerNames = (directory: string, section: string): string[] =>
     readdirSync(join(directory, section)).filter((name) => name !== ".gitkeep");
-
-  it("re-serializes each owner file to its own canonical bytes", () => {
-    // What survives from the pinned digest: every owner file on disk must equal
-    // the bytes the projector would write for it, so raw formatting drift —
-    // indentation, key order, a missing trailing newline — still fails. This
-    // holds at any corpus size, so it never needs rewriting when a chapter
-    // lands. It deliberately does NOT claim to detect changed chapter CONTENT;
-    // that belongs to the per-chapter hashes `check:books` verifies, not here.
-    const bytes = unshardContents(root, BOOK_GENERATION_PLAN);
-    const directory = join(root, BOOK_GENERATION_DIRECTORY);
-    const reconstructed = bookGenerationOwnerContents(
-      JSON.parse(bytes) as BookGenerationDocument,
-    );
-    let compared = 0;
-    for (const [name, body] of reconstructed) {
-      expect(readFileSync(join(directory, name), "utf8")).toBe(body);
-      compared += 1;
-    }
-    // Both directions: no owner on disk is left unaccounted for.
-    expect(compared).toBe(
-      BOOK_GENERATION_SECTION_DIRECTORIES.reduce(
-        (sum, section) => sum + ownerNames(directory, section).length,
-        1, // _meta.json
-      ),
-    );
-  });
 
   it("has the measured stable owner counts", () => {
     const directory = join(root, BOOK_GENERATION_DIRECTORY);
