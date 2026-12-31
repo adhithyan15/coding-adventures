@@ -127,20 +127,59 @@ ENTRY_SUFFIXES = {
     "types": (".d.ts", ".d.mts"),
 }
 EXPORT_CONDITIONS = ("types", "import")
+PACKED_SUFFIXES = (".js", ".mjs", ".d.ts", ".d.mts", ".json", ".md")
+WINDOWS_SHORT_NAME = re.compile(r"[^ .~]{1,6}~[0-9]+(?:\.[^ .]{1,3})?")
 
 
-def _canonical_module_path(path: str) -> bool:
+def _canonical_archive_path(path: str) -> bool:
     return all(
         part
         and not part.startswith(" ")
         and not part.endswith((".", " "))
         and WINDOWS_DEVICE.fullmatch(part.split(".", 1)[0].rstrip(" ")) is None
         and not any(
-            ord(char) < 32 or 127 <= ord(char) < 160 or char in '\\:<>"|?*%#'
+            ord(char) < 32 or 127 <= ord(char) < 160 or char in '\\:<>"|?*'
             for char in part
         )
         for part in path.split("/")
     )
+
+
+def _canonical_module_path(path: str) -> bool:
+    return "%" not in path and "#" not in path and _canonical_archive_path(path)
+
+
+def check_npm_artifact_layout(packed_files: Mapping[str, bytes]) -> None:
+    """Admit package-relative regular members for the VER31f §5.2 layout.
+
+    The bounded archive reader has already checked the package/ root, link
+    types, duplicate names, and file-versus-directory conflicts. Check the
+    layout across all files before any one target is used by a resolver.
+    """
+    if "package.json" not in packed_files:
+        raise InlineManifestError("F8b: packed root manifest is missing")
+
+    paths: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for member in packed_files:
+        if not _canonical_archive_path(member):
+            raise InlineManifestError("F8b: packed member has a noncanonical path")
+        parts = tuple(member.split("/"))
+        key = tuple(_extraction_key(part) for part in parts)
+        if "node_modules" in key:
+            raise InlineManifestError("F8b: packed paths must not name node_modules")
+        if "package.json" in key and member != "package.json":
+            raise InlineManifestError("F8b: only the root package manifest is allowed")
+        if parts[-1] != "LICENSE" and not member.endswith(PACKED_SUFFIXES):
+            raise InlineManifestError("F8b: packed file type is outside the release profile")
+        if any(
+            len(part.split(".", 1)[0]) <= 8 and WINDOWS_SHORT_NAME.fullmatch(part)
+            for part in parts
+        ):
+            raise InlineManifestError("F8b: packed member uses a Windows short-name spelling")
+        for end in range(1, len(parts) + 1):
+            prefix = parts[:end]
+            if paths.setdefault(key[:end], prefix) != prefix:
+                raise InlineManifestError("F8b: packed paths alias during extraction")
 
 
 def checked_npm_entry_points(
