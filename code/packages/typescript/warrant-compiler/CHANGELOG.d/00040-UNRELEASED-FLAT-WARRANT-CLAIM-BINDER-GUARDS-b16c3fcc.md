@@ -1,3 +1,5 @@
+## [Unreleased] - flat Warrant claim binder guards
+
 ### Fixed
 
 - Parsed claims with multiple binder refinements expose one `all` expression
