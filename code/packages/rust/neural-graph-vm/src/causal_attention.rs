@@ -51,6 +51,15 @@ pub struct BatchedCausalAttentionGraph {
     pub contexts: TensorId,
 }
 
+/// Native causal attention with the existing probabilities exposed for readback.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchedCausalAttentionWithProbabilitiesGraph {
+    /// Input bindings and the graph whose outputs are context, then probabilities.
+    pub forward: BatchedCausalAttentionGraph,
+    /// Row-major F32 `[batch, query, key]` probabilities used to form the context.
+    pub probabilities: TensorId,
+}
+
 /// Invalid shape, mask, input, or generated graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CausalAttentionError {
@@ -136,6 +145,41 @@ pub fn build_batched_causal_attention(
     shape: CausalAttentionShape,
     valid_lengths: &[u32],
 ) -> Result<BatchedCausalAttentionGraph, CausalAttentionError> {
+    lower_batched_causal_attention(shape, valid_lengths, false).map(|(forward, _)| forward)
+}
+
+/// Lower causal attention with context and probability readback, in that order.
+///
+/// The probability binding aliases the existing normalized weights. Masked keys
+/// and padded queries have bitwise positive-zero probabilities. Input shapes,
+/// numeric admission, and the context calculation match
+/// [`build_batched_causal_attention`].
+///
+/// ```
+/// use neural_graph_vm::causal_attention::{
+///     build_batched_causal_attention_with_probabilities, CausalAttentionShape,
+/// };
+/// let shape = CausalAttentionShape { batch: 1, tokens: 2, query_key_width: 1, value_width: 1 };
+/// let result = build_batched_causal_attention_with_probabilities(shape, &[2]).unwrap();
+/// assert_eq!(result.forward.graph.outputs, [result.forward.contexts, result.probabilities]);
+/// ```
+pub fn build_batched_causal_attention_with_probabilities(
+    shape: CausalAttentionShape,
+    valid_lengths: &[u32],
+) -> Result<BatchedCausalAttentionWithProbabilitiesGraph, CausalAttentionError> {
+    lower_batched_causal_attention(shape, valid_lengths, true).map(|(forward, probabilities)| {
+        BatchedCausalAttentionWithProbabilitiesGraph {
+            forward,
+            probabilities,
+        }
+    })
+}
+
+fn lower_batched_causal_attention(
+    shape: CausalAttentionShape,
+    valid_lengths: &[u32],
+    output_probabilities: bool,
+) -> Result<(BatchedCausalAttentionGraph, TensorId), CausalAttentionError> {
     shape.validate()?;
     let CausalAttentionShape {
         batch,
@@ -176,15 +220,21 @@ pub fn build_batched_causal_attention(
     let contexts = weighted_context(&mut builder, &values, &weights, &mask, &eligible, shape);
 
     builder.output(&contexts);
-    Ok(BatchedCausalAttentionGraph {
-        graph: builder
-            .build()
-            .map_err(CausalAttentionError::InvalidGraph)?,
-        queries: queries.id,
-        keys: keys.id,
-        values: values.id,
-        contexts: contexts.id,
-    })
+    if output_probabilities {
+        builder.output(&weights);
+    }
+    Ok((
+        BatchedCausalAttentionGraph {
+            graph: builder
+                .build()
+                .map_err(CausalAttentionError::InvalidGraph)?,
+            queries: queries.id,
+            keys: keys.id,
+            values: values.id,
+            contexts: contexts.id,
+        },
+        weights.id,
+    ))
 }
 
 fn f32_bytes(values: &[f32]) -> Vec<u8> {
