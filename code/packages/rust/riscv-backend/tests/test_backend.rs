@@ -2921,6 +2921,101 @@ fn compile_and_run_i64(cir: &[CIRInstr]) -> i64 {
 }
 
 #[test]
+fn checked_mul_computes_otherwise() {
+    assert_eq!(compile_and_run(&ovf_case("i64_mul_ovf", 6, 7)), 42);
+    assert_eq!(compile_and_run(&ovf_case("i64_mul_ovf", 0, i64::MIN)), 0);
+    assert_eq!(compile_and_run(&ovf_case("i64_mul_ovf", -1, -1)), 1);
+    assert_eq!(compile_and_run(&ovf_case("i64_mul_ovf", -5, 3)), -15);
+    assert_eq!(compile_and_run(&ovf_case("i64_mul_ovf", i64::MAX, 1)), -1);
+    assert_eq!(
+        compile_and_run_i64(&ovf_case("i64_mul_ovf", i64::MIN, 1)),
+        i64::MIN
+    );
+    // A word-sized MIN32 times -1 fits: no trap, wide result.
+    assert_eq!(
+        compile_and_run_i64(&ovf_case("i64_mul_ovf", i64::from(i32::MIN), -1)),
+        1 << 31
+    );
+}
+
+#[test]
+fn checked_mul_traps_on_overflow() {
+    for (a, b) in [
+        (i64::MIN, -1),
+        (1 << 32, 1 << 31),
+        (i64::MAX, 2),
+        (i64::MIN, 2),
+        (-1, i64::MIN),
+        (i64::MIN, i64::MIN),
+    ] {
+        assert_eq!(
+            compile_and_trap(&ovf_case("i64_mul_ovf", a, b)),
+            "Trap.Overflow",
+            "{a} * {b}"
+        );
+    }
+}
+
+/// Every `i64_mul_ovf` case must agree with the host `i128` oracle on
+/// both the value and whether it traps: powers-of-two grids catch
+/// boundary limbs, xorshift64* fills the middle deterministically.
+#[test]
+fn checked_mul_agrees_with_host_i128() {
+    let mut cases = vec![
+        (0, 0),
+        (0, 5),
+        (1, 1),
+        (-1, -1),
+        (i64::MIN, -1),
+        (i64::MIN, 1),
+        (i64::MIN, 0),
+        (i64::MAX, 1),
+        (i64::MAX, -1),
+        (i64::MAX, i64::MAX),
+        (i64::MIN, i64::MIN),
+    ];
+    for i in [0, 1, 2, 31, 32, 33, 62, 63] {
+        for j in [0, 1, 2, 31, 32, 33, 62, 63] {
+            for (sa, sb) in [(1i128, 1i128), (1, -1), (-1, 1), (-1, -1)] {
+                cases.push(((sa * (1i128 << i)) as i64, (sb * (1i128 << j)) as i64));
+            }
+        }
+    }
+    let mut state: u64 = 0x1234_5678_9ABC_DEF1;
+    for _ in 0..200 {
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
+            state
+        };
+        let wide = next() as i64;
+        let narrow = (next() % 201) as i64 - 100;
+        let (a, b) = if next() % 2 == 0 { (wide, narrow) } else { (narrow, wide) };
+        cases.push((a, b));
+    }
+    for (a, b) in cases {
+        let expected = (a as i128) * (b as i128);
+        let fits = expected >= i64::MIN as i128 && expected <= i64::MAX as i128;
+        let binary = compile(&ctx("main", &[], "i32"), &ovf_case("i64_mul_ovf", a, b))
+            .expect("lowering");
+        match run_binary(&binary, &[]) {
+            Ok(run) => {
+                assert!(fits, "false trap on {a} * {b}");
+                let got = ((run.return_value_high as i64) << 32) | (run.return_value as u32 as i64);
+                assert_eq!(got, expected as i64, "wrong product on {a} * {b}");
+            }
+            Err(BackendError::Trap { kind }) => {
+                assert_eq!(kind, "Trap.Overflow", "wrong trap on {a} * {b}");
+                assert!(!fits, "missed overflow on {a} * {b}");
+            }
+            Err(other) => panic!("unexpected backend error on {a} * {b}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn checked_neg_traps_only_on_min() {
     assert_eq!(compile_and_trap(&neg_case(i64::MIN)), "Trap.Overflow");
 }

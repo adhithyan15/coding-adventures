@@ -1041,12 +1041,11 @@ impl Lowerer {
         }
 
         // Checked integer ops trap `Trap.Overflow` instead of wrapping.
-        // `i64_mul_ovf` is not here yet: it needs a 64-bit multiply
-        // overflow check, a separate design (see #24454).
         match op {
             "i64_add_ovf" => return self.lower_checked_add(instr, op),
             "i64_sub_ovf" => return self.lower_checked_sub(instr, op),
             "i64_neg_ovf" => return self.lower_checked_neg(instr, op),
+            "i64_mul_ovf" => return self.lower_checked_mul(instr, op),
             _ => {}
         }
 
@@ -2648,6 +2647,280 @@ impl Lowerer {
             .push(encode_sltu(SCRATCH_REGISTER, lhs_lo, rhs.low()));
         self.words.push(encode_sub(hi, hi, SCRATCH_REGISTER));
         self.emit_signed_overflow_check(lhs, rhs, hi, false);
+        Ok(())
+    }
+
+    /// Add the product in `DIVISION_DIVISOR_HIGH_REGISTER` into the
+    /// running 64-bit total in (`DIVISION_LHS_SIGN_REGISTER`,
+    /// `DIVISION_QUOTIENT_SIGN_REGISTER`), carrying through
+    /// `DIVISION_DIVISOR_NONZERO_REGISTER`.
+    fn acc_add_product(&mut self) {
+        self.words.push(encode_add(
+            DIVISION_LHS_SIGN_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
+        ));
+        self.words.push(encode_sltu(
+            DIVISION_DIVISOR_NONZERO_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
+        ));
+        self.words.push(encode_add(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_DIVISOR_NONZERO_REGISTER,
+        ));
+    }
+
+    /// `i64_mul_ovf`: seven exact 32-bit limb products prove the high 64
+    /// bits, corrected for operand signs, then the high must equal the
+    /// sign extension of the wrapped low 64 or the guest traps.
+    ///
+    /// Each limb product is exact (`mul`/`mulhu`); the partials
+    /// accumulate with carry chains into the true unsigned high, and
+    /// subtracting the full operand (as a 64-bit pattern) once per
+    /// negative operand converts it to the signed high: with
+    /// `A_s = A_u - a*2^64` the signed and unsigned products differ by
+    /// exactly `(a*B + b*A)*2^64`. No division, no edge cases, no
+    /// allocation: limbs come from the operand registers (words are
+    /// sign-extended inline) and every temporary is a fixed register
+    /// the allocator never hands out.
+    fn lower_checked_mul(&mut self, instr: &CIRInstr, op: &str) -> Result<(), BackendError> {
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
+            unreachable!("dest_pair always returns a pair")
+        };
+        let lhs = self.wide_var_location(instr, 0, op)?;
+        let rhs = self.wide_var_location(instr, 1, op)?;
+        let (a_lo, a_hi) = match lhs {
+            ValueLocation::Pair { lo, hi } => (lo, hi),
+            ValueLocation::Word(register) => {
+                self.words.push(encode_srai(
+                    DIVISION_TEMP_REGISTER,
+                    register,
+                    31,
+                ));
+                (register, DIVISION_TEMP_REGISTER)
+            }
+            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
+                unreachable!("wide lowering must materialize a spill slot")
+            }
+        };
+        let (b_lo, b_hi) = match rhs {
+            ValueLocation::Pair { lo, hi } => (lo, hi),
+            ValueLocation::Word(register) => {
+                self.words.push(encode_srai(
+                    DIVISION_DIVISOR_LOW_REGISTER,
+                    register,
+                    31,
+                ));
+                (register, DIVISION_DIVISOR_LOW_REGISTER)
+            }
+            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
+                unreachable!("wide lowering must materialize a spill slot")
+            }
+        };
+        // The wrapped low 64: the `lower_wide_mul` body with the true
+        // highs used directly (they are already materialized above).
+        self.words.push(encode_addi(DIVISION_COUNTER_REGISTER, b_lo, 0));
+        let rhs_lo = DIVISION_COUNTER_REGISTER;
+        self.words.push(encode_mul(lo, a_lo, rhs_lo));
+        self.words.push(encode_mulhu(hi, a_lo, rhs_lo));
+        self.words
+            .push(encode_mul(SCRATCH_REGISTER, a_lo, b_hi));
+        self.words.push(encode_add(hi, hi, SCRATCH_REGISTER));
+        self.words
+            .push(encode_mul(SCRATCH_REGISTER, a_hi, rhs_lo));
+        self.words.push(encode_add(hi, hi, SCRATCH_REGISTER));
+        // True-high accumulation in (R23, R24) = (acc_lo, acc_hi).
+        self.words.push(encode_addi(DIVISION_LHS_SIGN_REGISTER, X0_ZERO, 0));
+        self.words.push(encode_addi(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            X0_ZERO,
+            0,
+        ));
+        // S = p0h + p1l + p2l; its carry C1 survives in acc_hi.
+        self.words.push(encode_mulhu(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_lo,
+            b_lo,
+        ));
+        self.acc_add_product();
+        self.words.push(encode_mul(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_lo,
+            b_hi,
+        ));
+        self.acc_add_product();
+        self.words.push(encode_mul(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_hi,
+            b_lo,
+        ));
+        self.acc_add_product();
+        // Hold C1 across the accumulator reset.
+        self.words.push(encode_addi(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            0,
+        ));
+        self.words.push(encode_addi(DIVISION_LHS_SIGN_REGISTER, X0_ZERO, 0));
+        self.words.push(encode_addi(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            X0_ZERO,
+            0,
+        ));
+        self.acc_add_product();
+        // H += p1h + p2h + p3l, then H_hi += p3h. The final addition
+        // cannot carry out of 32 bits: the exact identity
+        // `H_u = M + p3h*2^32 < 2^64` (the unsigned product fits 128
+        // bits) forces `acc_hi + p3h <= 0xFFFFFFFF`, so no trap path
+        // is needed here.
+        self.words.push(encode_mulhu(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_lo,
+            b_hi,
+        ));
+        self.acc_add_product();
+        self.words.push(encode_mulhu(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_hi,
+            b_lo,
+        ));
+        self.acc_add_product();
+        self.words.push(encode_mul(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_hi,
+            b_hi,
+        ));
+        self.acc_add_product();
+        let ovf_trap = self.internal_label("mul_overflow");
+        self.words.push(encode_mulhu(
+            DIVISION_DIVISOR_HIGH_REGISTER,
+            a_hi,
+            b_hi,
+        ));
+        self.words.push(encode_add(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_DIVISOR_HIGH_REGISTER,
+        ));
+        // Signed correction: with `A_s = A_u - a*2^64` the signed and
+        // unsigned products differ by `(a*B + b*A)*2^64`, so H -= B
+        // for a < 0 and H -= A for b < 0 (the subtracted operand is
+        // the *other* one).
+        let skip_a = self.internal_label("mul_skip_a");
+        self.words
+            .push(encode_srli(SECOND_SCRATCH_REGISTER, a_hi, 31));
+        self.record_named_branch(
+            skip_a.clone(),
+            BranchKind::EqZero {
+                rs1: SECOND_SCRATCH_REGISTER,
+            },
+        );
+        self.words.push(encode_sltu(
+            SECOND_SCRATCH_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            b_lo,
+        ));
+        self.words.push(encode_sub(
+            DIVISION_LHS_SIGN_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            b_lo,
+        ));
+        self.words.push(encode_sub(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            b_hi,
+        ));
+        self.words.push(encode_sub(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            SECOND_SCRATCH_REGISTER,
+        ));
+        self.mark_label(skip_a);
+        let skip_b = self.internal_label("mul_skip_b");
+        self.words
+            .push(encode_srli(SECOND_SCRATCH_REGISTER, b_hi, 31));
+        self.record_named_branch(
+            skip_b.clone(),
+            BranchKind::EqZero {
+                rs1: SECOND_SCRATCH_REGISTER,
+            },
+        );
+        self.words.push(encode_sltu(
+            SECOND_SCRATCH_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            a_lo,
+        ));
+        self.words.push(encode_sub(
+            DIVISION_LHS_SIGN_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            a_lo,
+        ));
+        self.words.push(encode_sub(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            a_hi,
+        ));
+        self.words.push(encode_sub(
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            SECOND_SCRATCH_REGISTER,
+        ));
+        self.mark_label(skip_b);
+        // The high must equal the sign extension of the wrapped low 64.
+        // Both passing paths jump over the trap to `ok`; the trap
+        // itself halts, so falling into the next lowering from `ok` is
+        // safe while falling into the trap from `ok` would not be.
+        let check_ones = self.internal_label("mul_check_ones");
+        let ok = self.internal_label("mul_no_overflow");
+        self.words
+            .push(encode_srli(SECOND_SCRATCH_REGISTER, hi, 31));
+        self.record_named_branch(
+            check_ones.clone(),
+            BranchKind::NeZero {
+                rs1: SECOND_SCRATCH_REGISTER,
+            },
+        );
+        self.words.push(encode_or(
+            SCRATCH_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+        ));
+        self.record_named_branch(
+            ovf_trap.clone(),
+            BranchKind::NeZero {
+                rs1: SCRATCH_REGISTER,
+            },
+        );
+        self.record_named_branch(ok.clone(), BranchKind::Jump);
+        self.mark_label(check_ones);
+        self.words.push(encode_xori(
+            SCRATCH_REGISTER,
+            DIVISION_LHS_SIGN_REGISTER,
+            -1,
+        ));
+        self.record_named_branch(
+            ovf_trap.clone(),
+            BranchKind::NeZero {
+                rs1: SCRATCH_REGISTER,
+            },
+        );
+        self.words.push(encode_xori(
+            SCRATCH_REGISTER,
+            DIVISION_QUOTIENT_SIGN_REGISTER,
+            -1,
+        ));
+        self.record_named_branch(
+            ovf_trap.clone(),
+            BranchKind::NeZero {
+                rs1: SCRATCH_REGISTER,
+            },
+        );
+        self.record_named_branch(ok.clone(), BranchKind::Jump);
+        self.mark_label(ovf_trap);
+        self.emit_trap(TRAP_OVERFLOW_ID);
+        self.mark_label(ok);
         Ok(())
     }
 
