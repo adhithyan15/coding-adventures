@@ -240,6 +240,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
   // Four version sections, minus one, so a lost shard still fails.
   "code/programs/typescript/engram-electron/CHANGELOG.md": 3,
+  // The two historical Perl graph sections are sharded before #24457.
+  "code/packages/perl/graph/CHANGELOG.md": 1,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,

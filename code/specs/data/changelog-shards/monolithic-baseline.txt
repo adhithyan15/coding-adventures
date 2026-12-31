@@ -2592,7 +2592,6 @@ code/packages/perl/gfm-parser
 code/packages/perl/gpu-core
 code/packages/perl/gradient-descent
 code/packages/perl/grammar-tools
-code/packages/perl/graph
 code/packages/perl/hamurabi
 code/packages/perl/hash-functions
 code/packages/perl/hash-map
