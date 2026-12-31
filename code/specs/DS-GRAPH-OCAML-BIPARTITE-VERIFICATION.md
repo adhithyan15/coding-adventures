@@ -103,5 +103,25 @@ and the separate corpus validator again passed 210 cases/328 files.
 Fresh main `71ba903ce685527d7b3f8a399dbe7e423e440eea` has no scoped OCaml,
 doc-shard, gate, registry, or receipt path overlap, and merges cleanly with
 the feature tree to `35b5a0a062ec241cfd68ae7788d91f9fa37c1687`.
-Current-main release checks, hosted CI, exact remote preflight, and queue
-admission remain pending.
+At that stage, current-main release checks, hosted CI, exact remote
+preflight, and queue admission remained pending.
+
+### Current-main release addendum
+
+The reviewed feature commit is `8557d8627813fb98897e7e031435228ffee9cf59`
+(tree `6df6406f2ba34ab9283d740dafc50f5a1d87c723`). The independently
+reviewed merge commit `84c8eb2479fbe804cafe911a47a278779ad2510a`
+has parents feature and main `71ba903ce685527d7b3f8a399dbe7e423e440eea`,
+tree `7dece451c6f447e6fab1ae1e2eaa0e3930d4c1f0`. Its six inherited
+Rust EDSAC/VER31F paths have no OCaml graph, registry, or receipt overlap;
+the feature source/test/shard blobs are unchanged.
+
+On that exact merged tree, compiled doc-shard `--check`, CI-S20 with no new
+violations, source-input boundary sync, and corpus validation of 210/328
+passed. The validated normal plan versus main selected 12 affected packages
+(JSON SHA-256 `af1174cf033835d8025f3c9eec56acb4ee05892c64a9575f2d48fd4fd615b34c`):
+OCaml capability, human-language corpus, and the shared Python contracts
+step are the only selected special jobs. Optional build-tool ports remain
+false. The package BUILD and copied consumer results above remain tied to
+identical source blobs. This is local evidence; hosted CI and remote
+preflight are pending.
