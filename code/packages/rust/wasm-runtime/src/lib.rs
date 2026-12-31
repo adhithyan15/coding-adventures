@@ -46,6 +46,8 @@ use wasm_types::{
 use wasm_validator::{validate, ValidatedModule, ValidationError};
 use virtual_machine::VMError;
 
+pub mod fake;
+
 const WASI_ESUCCESS: i32 = 0;
 const WASI_EBADF: i32 = 8;
 const WASI_EINVAL: i32 = 28;

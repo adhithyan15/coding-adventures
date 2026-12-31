@@ -20,6 +20,14 @@ const WASM_HEADER: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 fn assert_wellformed(bytes: &[u8], what: &str) {
     assert!(bytes.len() > 16, "{what}: wasm too short ({} bytes)", bytes.len());
     assert_eq!(&bytes[..8], &WASM_HEADER, "{what}: missing wasm magic/version header");
+    // Every image the backend emits goes through the validating fake: a
+    // malformed module fails here, loudly, before any execution.
+    let fake = wasm_runtime::fake::FakeWasm::new();
+    fake.load(bytes)
+        .unwrap_or_else(|e| panic!("{what}: fake refused backend output: {e}"));
+    let record = fake.recorded();
+    assert_eq!(record.loads.len(), 1, "{what}: one load recorded");
+    assert_eq!(record.validated, vec![true], "{what}: load validated");
 }
 
 struct CapturePrintStr {
