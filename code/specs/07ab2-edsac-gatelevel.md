@@ -158,9 +158,10 @@ all 32 tape codes `c` in 0–31 with `(address, base)` values `(100, 0x34560)`,
 word is `base + (31 - c)`. Restore a complete literal frame at SCR 1022 with a
 two-word loaded extent: both memory[1022] and memory[1023] hold the short I
 order `0x8000 + 2*address`, the tape is `[c]` at cursor zero, and destination
-memory contains that initial word. Seed every other memory cell and every
-register, output, last-output, and lifecycle field with legal nonzero sentinels;
-the independent frame constructor records their exact values.
+memory contains that initial word. Seed all memory cells and the nonzero
+register and peripheral fields with legal sentinels; set the cursor to zero,
+halted to false, and the loaded extent to 1022/2. The independent frame
+constructor records every field exactly.
 
 First call `run(2)`. The first I can consume the only tape code, but the second
 I exhausts the tape. The run must return `InputExhausted` and roll back to the
@@ -182,9 +183,12 @@ from `c` in every case, the negative control for a leaked refill write is
 discriminating.
 
 Use the same full-frame/result comparator for the 96 paired cases and named
-wrong-frame controls: a leaked cursor after the first successful I, a leaked
-destination write after run rollback, the wrong exhaustion-versus-overflow
-error priority, and a dropped even-cell sandwich bit at address 100. Report
+wrong-frame controls: a consumed cursor after a failed terminal I, a leaked
+destination write after run rollback, a leaked refill write after terminal
+overflow, the wrong exhaustion-versus-overflow error priority, and a dropped
+even-cell sandwich bit at address 100. Mutate one field at a time so each
+control localizes its own fault. The refill code differs from `c` in every
+case, so a terminal write leak is visible in the destination cell. Report
 counts per engine: 96 successful first steps, 96 `run(2)` input-exhaustion
 errors, 96 direct-step input-exhaustion errors, and 96 terminal sequence
 overflows. These are finite lifecycle and rollback checks in the public
