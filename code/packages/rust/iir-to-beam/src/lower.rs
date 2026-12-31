@@ -1957,6 +1957,64 @@ pub fn lower_iir_to_beam(
         // peek two instructions ahead.  We use an explicit index loop rather
         // than a for-each so we can skip forward by 2 after consuming the
         // field_stores.
+        //
+        // ── P0 #24488: reachability pre-pass ───────────────────────────
+        //
+        // A `ret`, `ret_void`, `trap` (`erlang:error/1` never returns), or
+        // emitted `jmp` ends the block; a `label` reopens it. A `jmp`
+        // sitting in dead code (the merge jump after a returned branch)
+        // would emit `{jump,{f,N}}` at a target that resolves to the bare
+        // `{label,N}` just before the code end, which the OTP loader
+        // rejects ("invalid opcode"). The dead jump is skipped the way
+        // iir-to-llvm and the JVM/CLR backends skip it; the trailing
+        // label needs no close because `{label,N}` is itself a real
+        // instruction. (The alloc fusion below only consumes
+        // alloc+field_store runs, so absolute indices stay aligned.)
+        // Indices of branches in dead code. Skipped at emission: a dead
+        // branch would reference a label that may itself be dropped
+        // below, and a dead unconditional jump to the trailing label is
+        // exactly the loader rejection this fixes.
+        let mut dead_br: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        // Destinations of live branches, by IIR label name. A skipped dead
+        // `jmp` registers nothing; a dead conditional's target is not live
+        // through it.
+        let mut targeted: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Fall-through liveness from before the last-processed label
+        // reopened the block. Read only when the final instruction is a
+        // label, so the last write wins.
+        let mut trailing_fallthrough = true;
+        {
+            let mut reachable = true;
+            for (idx, ins) in func.instructions.iter().enumerate() {
+                match ins.op.as_str() {
+                    "ret" | "ret_void" | "trap" => reachable = false,
+                    "jmp" => {
+                        if !reachable {
+                            dead_br.insert(idx);
+                        } else {
+                            if let Some(Operand::Var(name)) = ins.srcs.first() {
+                                targeted.insert(name.clone());
+                            }
+                            reachable = false;
+                        }
+                    }
+                    "jmp_if_true" | "jmp_if_false" => {
+                        if reachable {
+                            if let Some(Operand::Var(name)) = ins.srcs.last() {
+                                targeted.insert(name.clone());
+                            }
+                        } else {
+                            dead_br.insert(idx);
+                        }
+                    }
+                    "label" => {
+                        trailing_fallthrough = reachable;
+                        reachable = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mut instr_idx = 0;
         while instr_idx < func.instructions.len() {
             let instr = &func.instructions[instr_idx];
@@ -4239,6 +4297,15 @@ pub fn lower_iir_to_beam(
                 // {label, {u,N}}.
                 "label" => {
                     if let Some(Operand::Var(name)) = instr.srcs.first() {
+                        // A dead trailing label (no live edge in, nothing
+                        // after) is dropped: a bare `{label,N}` just before
+                        // the code end is what the OTP loader rejects
+                        // ("invalid opcode"). A live label — or any label
+                        // with code after it — still emits.
+                        let is_last = instr_idx - 1 == func.instructions.len() - 1;
+                        if is_last && !trailing_fallthrough && !targeted.contains(name) {
+                            continue;
+                        }
                         let lbl = resolve_label!(name);
                         instrs.push(BEAMInstruction::new(
                             OP_LABEL, vec![BEAMOperand::u(lbl as u64)],
@@ -4248,8 +4315,14 @@ pub fn lower_iir_to_beam(
 
                 // ── jmp ─────────────────────────────────────────────────────
                 //
-                // Unconditional jump: `{jump, {f,Label}}`.
+                // Unconditional jump: `{jump, {f,Label}}`. A jump in dead
+                // code (P0 #24488, recorded in `dead_br`) is skipped:
+                // emitting it would point the loader at the bare trailing
+                // label ("invalid opcode").
                 "jmp" => {
+                    if dead_br.contains(&(instr_idx - 1)) {
+                        continue;
+                    }
                     if let Some(Operand::Var(name)) = instr.srcs.first() {
                         let lbl = resolve_label!(name);
                         instrs.push(BEAMInstruction::new(
@@ -4268,10 +4341,16 @@ pub fn lower_iir_to_beam(
                 //
                 // `is_eq_exact {f,Fail} A B` semantics:
                 //   - If A == B: test passes, fall through (cond==0 → FALSE → don't branch)
+                // A conditional in dead code (P0 #24488, recorded in
+                // `dead_br`) is skipped like a dead `jmp`: it would
+                // reference a label that may itself be dropped below.
                 //   - If A != B: test fails, jump to Fail (cond!=0 → TRUE → take branch)
                 //
                 // This is correct: jump to target only when cond != 0.
                 "jmp_if_true" => {
+                    if dead_br.contains(&(instr_idx - 1)) {
+                        continue;
+                    }
                     let cond_reg = operand_reg!(get_src!(instr, 0));
                     let target_name = match instr.srcs.last() {
                         Some(Operand::Var(name)) if instr.srcs.len() >= 2 => name.as_str(),
@@ -4306,6 +4385,9 @@ pub fn lower_iir_to_beam(
                 //
                 // This is correct: jump to target only when cond == 0.
                 "jmp_if_false" => {
+                    if dead_br.contains(&(instr_idx - 1)) {
+                        continue;
+                    }
                     let cond_reg = operand_reg!(get_src!(instr, 0));
                     let target_name = match instr.srcs.last() {
                         Some(Operand::Var(name)) if instr.srcs.len() >= 2 => name.as_str(),
@@ -5914,6 +5996,35 @@ pub fn lower_iir_to_beam(
                     return Err(IIRBeamError::UnsupportedOp {
                         function: fn_name.clone(),
                         op: other.to_string(),
+                    });
+                }
+            }
+        }
+
+        // ── P0 #24488: close a live trailing label ──────────────────────
+        //
+        // If the final instruction is a label with a live incoming edge
+        // (fall-through or a live branch), control arrives at the end of
+        // the code. A `void` function closes with the same teardown the
+        // `ret_void` arm emits; a value function is missing a return on
+        // some path — malformed IIR that fails here, not as a loader
+        // rejection at run time. (A dead trailing label was already
+        // dropped by the `label` arm above.)
+        if let Some(last) = func.instructions.last().filter(|i| i.op == "label") {
+            let live = trailing_fallthrough
+                || matches!(last.srcs.first(), Some(Operand::Var(name)) if targeted.contains(name));
+            if live {
+                if func.return_type == "void" {
+                    if n_yregs > 0 {
+                        instrs.push(BEAMInstruction::new(OP_DEALLOCATE, vec![
+                            BEAMOperand::u(n_yregs as u64),
+                        ]));
+                    }
+                    instrs.push(BEAMInstruction::new(OP_RETURN, vec![]));
+                } else {
+                    return Err(IIRBeamError::InvalidOperand {
+                        function: fn_name.clone(),
+                        detail: "trailing label is reachable but the function promises a return (missing return)".into(),
                     });
                 }
             }

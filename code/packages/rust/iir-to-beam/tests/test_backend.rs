@@ -6076,3 +6076,153 @@ fn test_conv_range_real_erl_narrowing_out_of_range_raises_typed_trap() {
         assert_eq!(stdout.trim(), want, "{name}");
     }
 }
+
+// ===========================================================================
+// P0 #24488 — both-branches-return (`if` with `return` in each arm)
+// ===========================================================================
+//
+// The frontend emits a dead `jmp` after the first `ret` plus a trailing
+// merge `label` with no successor. The backend used to emit the dead
+// jump, which `erl` refuses to evaluate; now the dead jump is skipped
+// and the trailing label is closed, so the function verifies and runs:
+// `main()` returns 1. Same shape as the JVM (#24486) and CLR (#24487)
+// hardenings.
+#[test]
+fn both_branches_return_verifies_and_runs() {
+    use iir_to_beam::encode_beam;
+
+    if !erl_available() {
+        return;
+    }
+
+    // main(): if 1 { return 1; } else { return 2; } — the constant
+    // condition keeps the shape hand-built and type-trivial (i64).
+    let m = make_module_fn(
+        "main",
+        vec![],
+        "i64",
+        vec![
+            IIRInstr::new("const", Some("c".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new(
+                "jmp_if_false",
+                None,
+                vec![Operand::Var("c".into()), Operand::Var("L0".into())],
+                "void",
+            ),
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
+            IIRInstr::new("jmp", None, vec![Operand::Var("L1".into())], "void"),
+            IIRInstr::new("label", None, vec![Operand::Var("L0".into())], "void"),
+            IIRInstr::new("const", Some("b".into()), vec![Operand::Int(2)], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "i64"),
+            IIRInstr::new("label", None, vec![Operand::Var("L1".into())], "void"),
+        ],
+    );
+
+    let errs = validate_for_beam(&m);
+    assert!(
+        errs.is_empty(),
+        "both-branches module must pass validation: {errs:?}"
+    );
+
+    let beam_cfg = IIRBeamConfig::new("iir_both_branches_test");
+    let beam_mod = lower_iir_to_beam(&m, &beam_cfg).unwrap();
+    let bytes = encode_beam(&beam_mod);
+
+    let tmp =
+        std::env::temp_dir().join(format!("iir_to_beam_both_branches_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+    let beam_path = tmp.join("iir_both_branches_test.beam");
+    std::fs::write(&beam_path, &bytes).expect("write .beam");
+
+    let output = std::process::Command::new("erl")
+        .arg("-noshell")
+        .arg("-pa")
+        .arg(tmp.to_str().expect("tmp path is UTF-8"))
+        .arg("-eval")
+        .arg("io:format(\"~w~n\",[iir_both_branches_test:main()]),halt(0).")
+        .output()
+        .expect("spawn erl");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "erl exited non-zero; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        stdout.trim(),
+        "1",
+        "expected erl output \"1\", got {:?}",
+        stdout.trim()
+    );
+}
+
+// A conditional sitting in dead code must not pin the trailing label:
+// `ret` is followed by a dead `jmp_if_false` to the trailing merge
+// label. Both are skipped/dropped, so the module loads and `main()`
+// returns 1. Without the dead-conditional skip, the emitted test would
+// reference a label that is never emitted ("invalid opcode").
+#[test]
+fn dead_conditional_does_not_pin_trailing_label() {
+    use iir_to_beam::encode_beam;
+
+    if !erl_available() {
+        return;
+    }
+
+    let m = make_module_fn(
+        "main",
+        vec![],
+        "i64",
+        vec![
+            IIRInstr::new("const", Some("c".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
+            IIRInstr::new(
+                "jmp_if_false",
+                None,
+                vec![Operand::Var("c".into()), Operand::Var("L1".into())],
+                "void",
+            ),
+            IIRInstr::new("label", None, vec![Operand::Var("L1".into())], "void"),
+        ],
+    );
+
+    let errs = validate_for_beam(&m);
+    assert!(
+        errs.is_empty(),
+        "dead-conditional module must pass validation: {errs:?}"
+    );
+
+    let beam_cfg = IIRBeamConfig::new("iir_dead_cond_test");
+    let beam_mod = lower_iir_to_beam(&m, &beam_cfg).unwrap();
+    let bytes = encode_beam(&beam_mod);
+
+    let tmp = std::env::temp_dir().join(format!("iir_to_beam_dead_cond_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+    let beam_path = tmp.join("iir_dead_cond_test.beam");
+    std::fs::write(&beam_path, &bytes).expect("write .beam");
+
+    let output = std::process::Command::new("erl")
+        .arg("-noshell")
+        .arg("-pa")
+        .arg(tmp.to_str().expect("tmp path is UTF-8"))
+        .arg("-eval")
+        .arg("io:format(\"~w~n\",[iir_dead_cond_test:main()]),halt(0).")
+        .output()
+        .expect("spawn erl");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "erl exited non-zero; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        stdout.trim(),
+        "1",
+        "expected erl output \"1\", got {:?}",
+        stdout.trim()
+    );
+}
