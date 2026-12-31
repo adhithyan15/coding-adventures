@@ -871,10 +871,14 @@ impl Lowerer {
             .strip_prefix("int_")
             .and_then(|s| s.strip_suffix("_wrap"))
         {
-            if family == "shl" {
+            // Only the interpreter-defined wrap families lower; anything
+            // else (including `shl`, whose amount trap has no RV32
+            // equivalent) refuses with the original op preserved, so a
+            // hostile `int_ret_wrap` can never rewrite to `ret_*`.
+            if !matches!(family, "add" | "sub" | "mul" | "neg") {
                 return Err(BackendError::UnsupportedOp(instr.op.clone()));
             }
-            if matches!(instr.ty.as_str(), "f32" | "f64") {
+            if is_floating_point_type(instr.ty.as_str()) {
                 return Err(BackendError::UnsupportedOp(instr.op.clone()));
             }
             owned_op = format!("{family}_{}", instr.ty);

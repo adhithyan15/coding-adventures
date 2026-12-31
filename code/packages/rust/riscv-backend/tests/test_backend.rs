@@ -2867,6 +2867,25 @@ fn wrap_shl_refuses_without_trap_equivalent() {
 }
 
 #[test]
+fn wrap_unknown_family_refuses_without_rewriting() {
+    // A hostile `int_ret_wrap` must not rewrite to `ret_*` (early
+    // return), `int_const_wrap` to const materialization, or `int_div_wrap`
+    // to a div the interpreter never defines: only the four lowerable A1
+    // families lower (`shl` refuses: no RV32 amount trap), everything else
+    // fails closed with the original op.
+    for op in ["int_ret_wrap", "int_const_wrap", "int_div_wrap", "int_mov_wrap"] {
+        let cir = [ci(
+            op,
+            Some("c"),
+            vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+            "u8",
+        )];
+        let err = compile(&ctx("main", &[], "i32"), &cir).expect_err("unknown wrap family");
+        assert!(matches!(err, BackendError::UnsupportedOp(got) if got == op));
+    }
+}
+
+#[test]
 fn wrap_over_float_refuses_as_malformed() {
     let cir = [ci(
         "int_add_wrap",
