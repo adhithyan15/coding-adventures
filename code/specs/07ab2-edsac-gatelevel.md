@@ -165,7 +165,8 @@ constructor records every field exactly.
 
 First call `run(2)`. The first I can consume the only tape code, but the second
 I exhausts the tape. The run must return `InputExhausted` and roll back to the
-entire entry frame. On a fresh copy, one direct `step()` must succeed with the
+entire entry frame. From that reinstated entry frame, one direct `step()` must
+succeed with the
 literal trace `1022 → 1023`, raw I order, address, short length, mnemonic `I`,
 description `I <address>F`, and I/O code `c`. Its full post-frame has
 memory[address] equal to `base + c`, cursor one, SCR 1023, and the fetched raw
