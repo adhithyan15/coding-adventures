@@ -177,6 +177,14 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
+  // Reviewed graph migrations (#24451): each must retain its measured shards.
+  "code/packages/csharp/graph/CHANGELOG.md": 2,
+  "code/packages/ruby/graph/CHANGELOG.md": 2,
+  "code/packages/kotlin/graph/CHANGELOG.md": 2,
+  "code/packages/c/graph/CHANGELOG.md": 1,
+  "code/packages/dart/graph/CHANGELOG.md": 2,
+  "code/packages/ocaml/graph/CHANGELOG.md": 1,
+  "code/packages/elixir/graph/CHANGELOG.md": 0,
   // The gate-level package has three preserved historical sections.
   "code/packages/rust/x86-64-gatelevel/CHANGELOG.md": 2,
   // Chief of Staff / Vault package changelogs below the usual floor: each must
