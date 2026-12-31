@@ -75,15 +75,17 @@ impl PumpReport {
 }
 
 /// Move host input into the device, then device output to the host.
-/// Feeding stops at the first dry source or the first full device (the
-/// untaken bytes stay in the source: nothing is lost); draining always
-/// runs, so one pump both fills and empties.
+/// Feeding stops at the first dry source, the first full device (the
+/// untaken bytes stay in the source: nothing is lost), or the first
+/// refused feed; draining always runs — even past a refusal — so no
+/// pump ever strands device output while reporting no movement.
 pub fn pump<Src: ByteSource, Snk: ByteSink>(
     mut state: ConsoleState,
     mut src: Src,
     mut snk: Snk,
 ) -> (ConsoleState, Src, Snk, PumpReport) {
     let mut fed: u16 = 0;
+    let mut refused = false;
     // At most one full input FIFO per pump; the room check keeps every
     // feed admissible, so the refusal arm below is defensive.
     for _ in 0..CONSOLE_IN_BYTES {
@@ -100,9 +102,23 @@ pub fn pump<Src: ByteSource, Snk: ByteSink>(
         if admitted {
             fed = fed.saturating_add(1);
         } else {
-            return (state, src, snk, PumpReport::new(fed, 0, true));
+            refused = true;
+            break;
         }
     }
+    let (cleared, next_snk, drained) = drain_into(state, snk);
+    (
+        cleared,
+        src,
+        next_snk,
+        PumpReport::new(fed, drained, refused),
+    )
+}
+
+/// Drain the device output window into the sink: the shared tail of
+/// every pump exit, including the defensive refusal arm, so output is
+/// never stranded behind a refused feed.
+fn drain_into<Snk: ByteSink>(state: ConsoleState, mut snk: Snk) -> (ConsoleState, Snk, u16) {
     let (bytes, len, cleared) = ConsoleDevice::drain(state);
     // SH6/SH8 require this shape; clippy's iterator suggestion is banned.
     #[allow(clippy::needless_range_loop)]
@@ -111,7 +127,7 @@ pub fn pump<Src: ByteSource, Snk: ByteSink>(
             snk = snk.push_byte(bytes[i]);
         }
     }
-    (cleared, src, snk, PumpReport::new(fed, len, false))
+    (cleared, snk, len)
 }
 
 /// Scripted input for tests: a fixed byte string with a read position.
