@@ -86,3 +86,26 @@ queued C#, Ruby, and Kotlin graph changelog registrations, with both entries
 retained in each `DOC_SHARD_PLANS` result. Final staged-tree security review,
 exact CI-S19 warehouse scan/preflight, remote verification, and queue posting
 remain required. The designated parent is the sole queue-request poster.
+
+## Refreshed release tree
+
+Feature commit `6d6ac08ab91f9c4868ac693d0d602acf47944154` was merged with
+`main@fe8cd587d8ae21adabeec1e3f4491a3fee0d76bf` as merge commit
+`144a0fb71f049b03b2a0bae4249c411eba31f4e4` (tree
+`4e9fe6b1ce313aed66976cee9992869f11c7b9ed`). The sole overlapping file
+was the monolithic-baseline registry: main removed `rust/executor-protocol`
+and this branch removed `dart/graph`; both deletions survive the clean merge.
+The Dart source, tests, rank shard, and doc-shard CLI registration retain the
+independently reviewed blobs. This was checked against the actual staged
+merge tree before its commit.
+
+On the exact merged tree, the compiled doc-shard check, CI-S20 policy,
+source-input boundary, and corpus validation passed. CI-S20 reported no new
+violations (log SHA-256 prefix `ce502461`); corpus remained 210/328. The
+validated normal plan against merged `main@fe8cd587` has JSON SHA-256
+`1ea6a57c850ff26b2cc88a6a5174ccd906a3c5ae170591ab6a0eceed360657ec`,
+11 affected packages, and only `human-language-corpus` among 33 special jobs.
+Optional Dart and other build-tool ports remain false. Package BUILD/model
+and installed-consumer evidence is source-bound to byte-identical Dart blobs;
+it was not rerun for inherited Rust and TypeScript main changes. Exact-head
+CI-S19/security/remote preflight and coordinator queue handoff remain pending.
