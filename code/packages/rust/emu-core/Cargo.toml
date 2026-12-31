@@ -1,0 +1,9 @@
+[package]
+name = "emu-core"
+version = "0.1.0"
+edition = "2021"
+description = "Emulator core of the verified-OS program (VOS-005, EMU00): section 4.0 vocabulary, bus map and validator use, bus access, device trait with static dispatch, RAM device"
+
+[lib]
+name = "emu_core"
+path = "src/lib.rs"
