@@ -5,8 +5,9 @@ FP16, or BF16 `a * b + c` on the least-subnormal grid when the exact
 magnitude is strictly below the smallest normal number. This applies to
 finite canonical operands with nonzero multiplicands and addend. It
 includes exact cancellation and an exactly tiny result that rounds into
-the smallest normal. Existing special values, zero-addend behavior,
-other layouts, and the normal-result path keep their current semantics.
+the smallest normal. The bounds assume well-formed decoded canonical
+words. Existing special values, zero-addend behavior, other layouts,
+and the normal-result path keep their current semantics.
 
 ## Two alignment windows
 

@@ -80,8 +80,11 @@ fn split_quantum(value: u64, exponent: i32) -> (u64, std::cmp::Ordering, bool) {
     )
 }
 
-/// One unsigned significand with a sign and a bit position measured in
-/// least-subnormal units. Each input here came from a finite canonical word.
+/// One decoded nonzero significand with a sign and a bit position measured
+/// in least-subnormal units. Callers supply well-formed finite binary32,
+/// binary16, or bfloat16 words with one common format. The 49-bit alignment
+/// bound uses these decoded operand widths; this helper does not validate
+/// arbitrary raw bit vectors.
 #[derive(Clone, Copy)]
 pub(crate) struct TinyTerm {
     pub significand: u64,

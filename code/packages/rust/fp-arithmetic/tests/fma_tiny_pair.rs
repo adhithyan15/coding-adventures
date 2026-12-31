@@ -171,6 +171,7 @@ fn nonzero_addends_keep_the_fractional_product_until_the_quantum_round() {
         assert_paths(format, half + 1, 1, 1, 2);
         assert_paths(format, half, 1, 2, 2);
         assert_paths(format, half | sign, 1, min_normal, min_normal);
+        assert_paths(format, half, 1, min_normal | sign, min_normal | sign);
         assert_paths(format, half, 1, min_normal - 1, min_normal);
         assert_paths(format, half | sign, 1, 1 | sign, 2 | sign);
     }
@@ -220,5 +221,27 @@ fn nonzero_tiny_route_preserves_noncanonical_formats_and_pipeline_cadence() {
             pipeline.tick();
             assert_eq!(pipeline.results, direct[..tick.saturating_sub(5) as usize]);
         }
+    }
+}
+
+#[test]
+fn twice_smallest_normal_requires_close_cancellation_to_enter_the_tiny_path() {
+    for format in [FP32, FP16, BF16] {
+        let two = ((format.bias + 1) as u32) << format.mantissa_bits;
+        let sign = 1 << (format.total_bits - 1);
+        let min_normal = 1 << format.mantissa_bits;
+        // Highest bits differ by one. At the exact normal boundary the old
+        // path is retained, while the adjacent subtractand leaves one quantum.
+        assert_paths(format, two, min_normal, min_normal | sign, min_normal);
+        assert_paths(format, two, min_normal, (2 * min_normal - 1) | sign, 1);
+        // Highest bits differ by two. Even the greatest such subtractand
+        // leaves a normal result and cannot take the tiny path.
+        assert_paths(
+            format,
+            two,
+            min_normal,
+            (min_normal - 1) | sign,
+            min_normal + 1,
+        );
     }
 }
