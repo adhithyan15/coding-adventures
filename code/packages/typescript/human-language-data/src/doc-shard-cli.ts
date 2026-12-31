@@ -972,6 +972,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/dart/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/iir-to-jvm-class-file/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
