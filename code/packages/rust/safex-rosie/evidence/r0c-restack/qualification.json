@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "profile": "Rosie R0c bounded ASCII classes and fixed literal sequences",
+  "published_feature_head": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+  "published_parent_head": "d777877c5ee49acaede61c5730f8ca555dc98a60",
+  "actual_parent_squash": "ae34c8555040969bb5e67f3783f371c8214f1f41",
+  "integrated_main": "9857662fe4b713f91722b895ace96b5605c09168",
+  "source_bindings": {
+    "code/packages/rust/safex-rosie/src": "b0b7fa0595a3b514210bfe376158e393d30a0ada",
+    "code/packages/rust/safex-rosie/tests": "502859b75db6b01326e1922fbacdcf6f4d82fe13",
+    "code/packages/rust/safex-rosie/fixtures": "4491863d29214b8c140b2428d54e4b0dde40e0b6",
+    "code/grammars/rosie": "364e4e5366a4f2e4a27698e5200efa17a87b19fa",
+    "code/packages/rust/safex-rosie/Cargo.toml": "e6eaaf03d211af3d11368b1f9706d9494c9ffc35",
+    "code/packages/rust/safex-rosie/BUILD": "b6f8bb0c68e46ed9d606f4852fd076b42dcd6d9e",
+    "code/packages/rust/safex-rosie/BUILD_windows": "b6f8bb0c68e46ed9d606f4852fd076b42dcd6d9e",
+    "code/packages/rust/safex-vm": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+    "code/packages/rust/grammar-tools": "9b7e63c8e36f4413e822dd399f191ca6da4bffc9",
+    "code/packages/rust/lexer": "fc467462e1d0909fa3d36e536c8ef7539c733e90",
+    "code/packages/rust/parser": "9b0103a0346587290773d2d88358e655b55391fa",
+    "code/packages/rust/state-machine": "0afbc9781b1f0825d04010c28f260b0ba183d4a2",
+    "code/packages/rust/graph": "9bf80efb5e28e2d510725cb7804819fccd1045ab",
+    "code/packages/rust/directed-graph": "3f340e225746553f9114c1031c9e8e81d9f92547",
+    "code/packages/rust/sha256": "d57d9aa22b96abca76bc6cab9c82684090b4f139",
+    "code/packages/rust/zeroize": "b8da82646abe76fd4a061b29e6fd60b034191ded",
+    "code/packages/rust/test-bootstrap": "635f6179c6ae8f5a7dd1b9acd88336637b3f971b"
+  },
+  "qualification": {
+    "BUILD": {
+      "exit": 0,
+      "unit_tests": 20,
+      "integration_tests": 9,
+      "doctests": 2,
+      "total_tests": 31
+    },
+    "format": "package-only check passed",
+    "clippy": "all targets, warnings denied, passed",
+    "shipping_library": "check passed",
+    "direct_capability": {
+      "files": 7,
+      "bytes": 67911,
+      "unanalyzed_dependency_gaps": 4
+    },
+    "dependency_inventory": {
+      "approved_names": 71,
+      "manifests": 1898,
+      "exception_scope": "existing safex-lang test-only regex-syntax exception unchanged"
+    },
+    "CI_S17": {
+      "result": "passed",
+      "inherited_allowlisted_findings": 7
+    },
+    "mutation_policy": {
+      "result": "passed",
+      "scanned_files": 15,
+      "findings": 0
+    },
+    "lessons": "passed"
+  },
+  "historical_preservation": {
+    "identities_verified": 51,
+    "fresh_native_test_binaries_verified": 6,
+    "source_dependency_identities_verified": 17
+  },
+  "limits": [
+    "Functional package qualification only; no new coverage or performance measurement.",
+    "Historical coverage and native/profile identities retain their original source/run binding.",
+    "Four dependency capability gaps remain; no transitive certificate.",
+    "Windows command parity was inspected but Windows checks were not executed.",
+    "The initial sparse workspace discovery attempt failed before dependency compilation; the corrected complete BUILD is the recorded pass."
+  ],
+  "private_records": "Raw local logs, workspace paths, connector envelopes, transport receipts, and lease snapshots remain private and are not public artifacts."
+}

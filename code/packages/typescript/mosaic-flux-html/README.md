@@ -85,7 +85,7 @@ Each helper returns an unsubscribe function for cleanup.
 
 The recommended pattern is to sanitise upstream — either in the reducer that updates the state slot, in a memoised selector, or by routing all URL-bearing state through a dedicated `sanitisedUrl(raw)` helper. The Mosaic codegen (UI33r-E-html phase) will refuse to wire any state slot whose declared type is `text` to a security-sensitive attribute without an explicit `sanitise: ...` annotation in the `.mll`; for hand-written hosts, this contract is yours to uphold.
 
-`bindText` uses `textContent` (never `innerHTML`), so any string is safe. `bindClass` uses `classList`, also safe. `bindStyle` sets CSS property values directly; browsers and jsdom strip `javascript:` from style URLs, but malicious CSS can still cause cosmetic damage. Treat style values as untrusted by default.
+`bindText` uses `textContent` (never `innerHTML`), so any string is safe. `bindClass` uses `classList`, also safe. `bindStyle` sets CSS property values directly; browsers strip `javascript:` from style URLs, but malicious CSS can still cause cosmetic damage. Treat style values as untrusted by default.
 
 ## Status
 
@@ -94,7 +94,12 @@ v0.1.0. Initial release.
 ## Testing
 
 ```bash
-npm test
+(cd ../test-bootstrap && npm ci && npm run build)
+npm ci && npm test
 ```
 
-Coverage thresholds: 80% lines / branches / functions / statements. jsdom environment.
+Node's test runner with `@coding-adventures/test-bootstrap`. Coverage gate: 95% lines, branches and functions, over every file in `src/`. Tests run without a DOM: the DOM helpers receive fake elements from `tests/fake-dom.ts`.
+
+## Injected host services
+
+`devToolsMiddleware(options, host)`, `composeMiddleware(middleware, log)` and `loggerMiddleware(sink)` take the ambient facilities they use as an optional last argument; the defaults are `globalThis` and `console`.

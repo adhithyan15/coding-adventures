@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { verifiedLetterFont } from "../../../src/scriptdata";
 import { DUCTUS, penLifts, type Point } from "../../../src/strokes";
 import { entry } from "../../../src/strokes/tamil/U-B93.ts";

@@ -539,7 +539,7 @@ fn render_arguments(
     let mut out: Vec<String> = Vec::new();
     for (query, gov) in arguments {
         let dag = &gov.dag;
-        out.push(format!("Argument for {}:", query));
+        out.push(format!("Argument for {}:", argument_text(query)));
         if !dag.has_proof() {
             // Distinguish "the search ran and found nothing" (evidence of
             // absence) from "the search gave up" (a statement about budget, not
@@ -615,10 +615,12 @@ fn govern_suffix(
                 .find(|a| &a.term == by)
                 .and_then(|a| a.context.clone());
             let ctx = match (&ans.context, &by_context) {
-                (Some(lo), Some(hi)) => format!(" ({} outranks {})", hi, lo),
+                (Some(lo), Some(hi)) => {
+                    format!(" ({} outranks {})", argument_text(hi), argument_text(lo))
+                }
                 _ => String::new(),
             };
-            format!("  [WITHDRAWN — defeated by {}{}]", by, ctx)
+            format!("  [WITHDRAWN — defeated by {}{}]", argument_text(by), ctx)
         }
     }
 }
@@ -637,6 +639,14 @@ fn resolve_deep(term: &logic_core::Term, subst: &logic_core::Substitution) -> lo
     }
 }
 
+fn argument_text(value: impl std::fmt::Display) -> String {
+    if adj_lang_cli::sensitive_input() {
+        "[redacted]".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
 /// One line of an argument's SLD proof, addressed by its depth (P6) and carrying
 /// its own citation (P2). A **rule** step is the CONNECTIVE that licensed a
 /// conclusion — rendered `conclusion <= inference [warrant]`; a **fact** step is
@@ -651,7 +661,7 @@ fn render_arg_step(
 ) -> String {
     let ind = "  ".repeat(st.depth + 1);
     // Show the goal fully bound under the proof's answer substitution.
-    let goal = resolve_deep(&st.goal, bindings);
+    let goal = argument_text(resolve_deep(&st.goal, bindings));
     match &st.origin {
         // A fact is a premise: the grounds, carrying its own citation.
         DerivationOrigin::FromFact(id) => {
@@ -670,7 +680,7 @@ fn render_arg_step(
         // Negation-as-failure quotes nothing: what licensed the step is the
         // absence of any proof for the negated goal (§E.5).
         DerivationOrigin::FromNegation { goal: neg } => {
-            format!("{ind}{}  [negation: no proof exists for {}]", goal, neg)
+            format!("{ind}{}  [negation: no proof exists for {}]", goal, argument_text(neg))
         }
         // Likelihood-ratio aggregation steps (prior / contribution / interaction /
         // predicate) are produced by `lr_aggregate`, never by the SLD
@@ -990,6 +1000,9 @@ fn fmt_prov(p: &Provenance) -> String {
 /// function, and every one prints untrusted text where a visible escape is
 /// right).
 fn cite_text(text: &str) -> String {
+    if adj_lang_cli::sensitive_input() {
+        return "[redacted]".to_string();
+    }
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

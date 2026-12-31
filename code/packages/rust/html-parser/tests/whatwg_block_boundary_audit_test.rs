@@ -1,7 +1,7 @@
 mod common;
 
-use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use common::is_expected_failure;
+use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -197,7 +197,6 @@ const BLOCK_BOUNDARY_CROSS_AXIS_CASES: &[BlockBoundaryCrossAxisCase] = &[
 const POST_PARSE_REPAIR_EVIDENCE: &[(&str, &str)] = &[
     ("tricky01-dat-5", "block-formatting-boundary"),
     ("tricky01-dat-6", "block-table-boundary"),
-    ("tricky01-dat-8", "block-table-boundary"),
     ("tricky01-dat-9", "block-text-mode-boundary"),
 ];
 

@@ -1,0 +1,1 @@
+- `effect_certificate.json` regenerated.

@@ -1,0 +1,26 @@
+# Verilator -Wall warnings this design is allowed to have: "CODE file 'signal'".
+# Anything else, or any of these going missing, fails the lint vote.
+# The list is derived from the HNLF netlist by ingotg1-verilog-votes, not from a run.
+#
+# Reasons (every entry is an unread net; none changes behaviour):
+#   ena       Tiny Tapeout's enable input; the design has no use for it (spec section 5).
+#   uio_in@N  the bidirectional input bus: only bit 6, hold, is read (spec section 5, O9).
+#   #N        the output of a dead cell: logic the netlist builder emits that nothing
+#             reads (a decoder product term with no control line, a counter carry-out).
+#             Yosys opt_clean deletes them.
+UNUSEDSIGNAL tt_um_ingot_g1.v '#1033'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#188'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#189'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#190'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#191'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#192'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#193'
+UNUSEDSIGNAL tt_um_ingot_g1.v '#985'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'ena'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@0'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@1'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@2'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@3'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@4'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@5'
+UNUSEDSIGNAL tt_um_ingot_g1.v 'uio_in@7'

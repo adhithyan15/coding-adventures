@@ -1,0 +1,408 @@
+# Ingot-4 ISA conformance vectors: control flow (JCN, JUN) and HLT.
+# Hand-written from PF46 4.2 rows 10, 11, 14 and the JCN truth table; PF46 6.1 and PF46d 4.3
+# for the target arithmetic.  Defaults: width 12, instruction at pc=0x100.  The JCN operand
+# byte is 0x55 throughout, so a taken jump from pc=0x100 lands on 0x155:
+#   target = {page of the NEXT instruction, 0x55} = {(0x100 + 2) >> 8, 0x55} = 0x155.
+#
+# JCN condition field C = C3 C2 C1 C0:  taken = C3 XOR ( C2&(ACC==0) | C1&(CY==1) | C0&TEST )
+# The 4004 oracles tie TEST low, so every vector with TEST=1 lists `model net` (PF46 4.2): the
+# netlist has a TEST pin and is driven with it.
+
+# ------------------------------------------------------------ JCN, one test bit at a time
+# ACC == 0 is the NOR of all four accumulator bits: one vector per single high bit, so a
+# condition that looked at fewer than four bits would be seen (the properties sweep all 16).
+vector JCN.acc-zero-not-taken-acc8
+  spec     PF46 4.2 truth table: C=0100, ACC=8 (only bit 3 set) is nonzero, so it falls through
+  rom      14 55
+  before   pc=0x100 acc=8
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-not-taken-acc4
+  spec     PF46 4.2 truth table: C=0100, ACC=4 (only bit 2 set) is nonzero, so it falls through
+  rom      14 55
+  before   pc=0x100 acc=4
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.acc-nonzero-taken-acc8
+  spec     PF46 4.2 truth table: C=1100, ACC=8 is nonzero, so the inverted zero test jumps
+  rom      1C 55
+  before   pc=0x100 acc=8
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-nonzero-taken-acc4
+  spec     PF46 4.2 truth table: C=1100, ACC=4 is nonzero, so the inverted zero test jumps
+  rom      1C 55
+  before   pc=0x100 acc=4
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-taken
+  spec     PF46 4.2 truth table: C=0100 (0x4), jump when ACC == 0
+  rom      14 55
+  before   pc=0x100
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-not-taken
+  spec     PF46 4.2 truth table: C=0100, ACC != 0 falls through to pc + 2
+  rom      14 55
+  before   pc=0x100 acc=3
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.acc-nonzero-taken
+  spec     PF46 4.2 truth table: C=1100 (0xC), ACC == 0 inverted = ACC != 0
+  rom      1C 55
+  before   pc=0x100 acc=3
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-nonzero-not-taken
+  spec     PF46 4.2 truth table: C=1100 with ACC == 0
+  rom      1C 55
+  before   pc=0x100
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.carry-taken
+  spec     PF46 4.2 truth table: C=0010 (0x2), jump when CY == 1
+  rom      12 55
+  before   pc=0x100 cy=1
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.carry-not-taken
+  spec     PF46 4.2 truth table: C=0010 with CY == 0
+  rom      12 55
+  before   pc=0x100
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.carry-inverted-taken
+  spec     PF46 4.2 truth table: C=1010 (0xA), CY == 1 inverted: taken when CY == 0
+  rom      1A 55
+  before   pc=0x100
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.carry-inverted-not-taken
+  spec     PF46 4.2 truth table: C=1010 with CY == 1
+  rom      1A 55
+  before   pc=0x100 cy=1
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.test-asserted-taken
+  spec     PF46 4.2 TEST polarity: active high, TEST=1 makes C0 true (C=0001)
+  rom      11 55
+  before   pc=0x100 test=1
+  after    pc=0x155
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
+
+vector JCN.test-low-not-taken
+  spec     PF46 4.2 TEST polarity: active high, so TEST=0 leaves C=0001 false
+  rom      11 55
+  before   pc=0x100
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.test-inverted-with-test-low-taken
+  spec     PF46 4.2 truth table: C=1001 = TEST inverted; TEST=0 -> taken
+  rom      19 55
+  before   pc=0x100
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.test-inverted-with-test-high-not-taken
+  spec     PF46 4.2 truth table: C=1001 with TEST=1
+  rom      19 55
+  before   pc=0x100 test=1
+  after    pc=0x102
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
+
+# ------------------------------------------------------------ combinations
+vector JCN.no-condition-never-taken
+  spec     PF46 4.2 truth table: C=0000 selects no test: OR of nothing = 0, no inversion
+  rom      10 55
+  before   pc=0x100 cy=1
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.no-condition-ignores-test-high
+  spec     PF46 4.2 truth table: C=0000 selects no test, so TEST=1 does not matter either
+  rom      10 55
+  before   pc=0x100 test=1 cy=1
+  after    pc=0x102
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
+
+vector JCN.always-taken
+  spec     PF46 4.2 truth table: C=1000: OR of nothing = 0, inverted = 1, so always taken
+  rom      18 55
+  before   pc=0x100 acc=3
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-or-carry-taken-by-carry
+  spec     PF46 4.2 truth table: C=0110, "OR of the selected tests"
+  rom      16 55
+  before   pc=0x100 acc=3 cy=1
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-or-carry-taken-by-acc
+  spec     PF46 4.2 truth table: C=0110
+  rom      16 55
+  before   pc=0x100 cy=0
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.acc-zero-or-carry-neither
+  spec     PF46 4.2 truth table: C=0110, ACC != 0 and CY == 0
+  rom      16 55
+  before   pc=0x100 acc=3
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.not-acc-zero-or-carry-taken
+  spec     PF46 4.2 truth table: C=1110: inverted OR; ACC != 0 and CY == 0 gives OR=0, taken
+  rom      1E 55
+  before   pc=0x100 acc=3
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.not-acc-zero-or-carry-acc-zero
+  spec     PF46 4.2 truth table: C=1110 with ACC == 0 (OR=1, inverted: not taken)
+  rom      1E 55
+  before   pc=0x100
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.not-acc-zero-or-carry-carry
+  spec     PF46 4.2 truth table: C=1110 with CY == 1 (OR=1, inverted: not taken)
+  rom      1E 55
+  before   pc=0x100 acc=3 cy=1
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.all-three-selected-taken-by-test
+  spec     PF46 4.2 truth table: C=0111 = acc==0 | cy | TEST; only TEST true
+  rom      17 55
+  before   pc=0x100 acc=3 test=1
+  after    pc=0x155
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
+
+vector JCN.all-three-selected-none-true
+  spec     PF46 4.2 truth table: C=0111 with ACC != 0, CY == 0, TEST == 0
+  rom      17 55
+  before   pc=0x100 acc=3
+  after    pc=0x102
+  consumed 2
+  clocks   2
+
+vector JCN.all-three-inverted-none-true-taken
+  spec     PF46 4.2 truth table: C=1111; OR=0 so inverted taken
+  rom      1F 55
+  before   pc=0x100 acc=3
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.all-three-inverted-test-high-not-taken
+  spec     PF46 4.2 truth table: C=1111 with TEST=1 (OR=1, inverted: not taken)
+  rom      1F 55
+  before   pc=0x100 acc=3 test=1
+  after    pc=0x102
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      the 4004 oracles hard-wire TEST low and refuse TEST=1 (PF46 4.2); the netlist drives its TEST pin and votes
+
+vector JCN.preserves-acc-carry-registers
+  spec     PF46 4.2 row 10: JCN only changes PC
+  rom      14 55
+  before   pc=0x100 cy=1 r7=9
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+# ------------------------------------------------------------ JCN target page
+vector JCN.target-page-is-the-next-instructions-page
+  spec     PF46 4.2 row 10 and 6.1: page = (address of JCN + 2) & 0xF00; JCN at 0x0FE, next instr at 0x100, page 1
+  rom      14 55
+  before   pc=0x0FE
+  after    pc=0x155
+  consumed 2
+  clocks   2
+
+vector JCN.target-page-second-page-end
+  spec     PF46 4.2 row 10 and 6.1: JCN at 0x1FF, next instr at 0x201, page 2
+  rom      14 55
+  before   pc=0x1FF
+  after    pc=0x255
+  consumed 2
+  clocks   2
+
+vector JCN.not-taken-wraps-pc-at-top-of-rom
+  spec     PF46 5 and PF46d 2 (addresses are W bits and wrap): JCN at 0xFFE falls through to 0x1000 mod 2^12 = 0
+  rom      14 55
+  before   pc=0xFFE acc=3
+  after    pc=0
+  consumed 2
+  clocks   2
+
+vector JCN.taken-at-top-of-rom-uses-page-zero
+  spec     PF46 6.1: page = PC[W-1:8] of the advanced PC; PC = 0x1000 mod 2^12 = 0, page 0
+  rom      14 55
+  before   pc=0xFFE
+  after    pc=0x055
+  consumed 2
+  clocks   2
+
+vector JCN.w8-target-is-the-operand-byte
+  spec     PF46 7.2 and PF46d 4.3: at W=8 the JCN page field is empty, the target is the operand byte alone
+  width    8
+  rom      14 55
+  before   pc=0xF0
+  after    pc=0x55
+  consumed 2
+  clocks   2
+
+vector JCN.w8-not-taken-wraps
+  spec     PF46d 2: addresses are W bits and wrap; JCN at 0xFE, not taken, falls to 0x100 mod 256 = 0
+  width    8
+  rom      14 55
+  before   pc=0xFE acc=3
+  after    pc=0x00
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+# ---------------------------------------------------------------- JUN  (PF46 4.2 row 11)
+# JUN A12 : PC <- A12   (0100 AAAA | AAAA AAAA)
+
+vector JUN.basic
+  spec     PF46 4.2 row 11
+  rom      41 23
+  before   pc=0x100
+  after    pc=0x123
+  consumed 2
+  clocks   2
+
+vector JUN.to-zero
+  spec     PF46 4.2 row 11
+  rom      40 00
+  before   pc=0x100
+  after    pc=0
+  consumed 2
+  clocks   2
+
+vector JUN.highest-address
+  spec     PF46 4.2 row 11: 12-bit target
+  rom      4F FF
+  before   pc=0x100
+  after    pc=0xFFF
+  consumed 2
+  clocks   2
+
+vector JUN.changes-only-pc
+  spec     PF46 4.2 row 11: nothing but PC is mentioned (stack untouched: only JMS pushes)
+  rom      4A BC
+  before   pc=0x100 acc=5 cy=1 r3=2 sp=1 s0=0x111
+  after    pc=0xABC
+  consumed 2
+  clocks   2
+
+vector JUN.w8-drops-high-address-bits
+  spec     PF46d 11 D6: at W=8 the target is the operand byte alone, bits above W are dropped
+  width    8
+  rom      41 23
+  before   pc=0x80
+  after    pc=0x23
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector JUN.w8-highest
+  spec     PF46d 11 D6
+  width    8
+  rom      4F FF
+  before   pc=0x80
+  after    pc=0xFF
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector JUN.from-reset
+  spec     PF46 5 (reset PC=0) and 4.2 row 11
+  rom      40 10
+  before   pc=0
+  after    pc=0x010
+  consumed 2
+  clocks   2
+
+# ---------------------------------------------------------------- HLT  (PF46 4.2 row 14)
+# HLT : halted <- 1 ; PC advances past the HLT byte like any 1-byte instruction
+
+vector HLT.sets-halted-and-advances-pc
+  spec     PF46 4.2 row 14: PC advances past the HLT byte; both oracles end at HLT address + 1
+  rom      01
+  before   pc=0x100
+  after    pc=0x101 halted=1
+  consumed 1
+  clocks   1
+
+vector HLT.keeps-the-rest-of-the-state
+  spec     PF46 4.2 row 14
+  rom      01
+  before   pc=0x100 acc=5 cy=1 r2=3 sp=1 s0=0x111
+  after    pc=0x101 halted=1
+  consumed 1
+  clocks   1
+
+vector HLT.at-address-two
+  spec     PF46d 5: HLT at address 2 leaves PC = 3
+  rom      01
+  before   pc=2
+  after    pc=3 halted=1
+  consumed 1
+  clocks   1

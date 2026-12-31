@@ -347,6 +347,33 @@ fn adj_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Mask a temporary root with `ROOT` in CLI output.
+///
+/// JSON output doubles every backslash (`esc`, serde), so on Windows the raw
+/// root (`C:\…\a`) never literally appears in JSON text — only its escaped
+/// spelling (`C:\\…\\a`) does. Mask the escaped spelling first (it cannot
+/// occur in raw non-JSON text), then the raw root.
+fn mask_root(output: &str, root: &Path) -> String {
+    let raw = root.to_string_lossy();
+    let escaped = raw.replace('\\', "\\\\");
+    output.replace(&*escaped, "ROOT").replace(&*raw, "ROOT")
+}
+
+#[test]
+fn the_root_masker_covers_json_escaped_windows_roots() {
+    let win = Path::new(r"C:\Users\runner\T\tmp.abc\a");
+    let json = r#"{"source":"C:\\Users\\runner\\T\\tmp.abc\\a\\p.adj","locator":null}"#;
+    assert_eq!(
+        mask_root(json, win),
+        r#"{"source":"ROOT\\p.adj","locator":null}"#,
+    );
+    // Raw non-JSON text (the `--explain` trail) carries the root undoubled.
+    let text = r"error C:\Users\runner\T\tmp.abc\a\p.adj: boom";
+    assert_eq!(mask_root(text, win), "error ROOT\\p.adj: boom");
+    // Output without the root is untouched.
+    assert_eq!(mask_root("{\"ok\":true}", win), "{\"ok\":true}");
+}
+
 /// Run every program of `relative` under `original` and under `stripped` with
 /// `runner`, and return the ones whose outcomes differ.
 ///
@@ -367,10 +394,8 @@ fn differing<'a>(
                     let mut found = Vec::new();
                     while let Some(path) = relative.get(next.fetch_add(1, Ordering::Relaxed)) {
                         // Temporary roots appear in some error messages.
-                        let one =
-                            runner(original, path).replace(&*original.to_string_lossy(), "ROOT");
-                        let two =
-                            runner(stripped, path).replace(&*stripped.to_string_lossy(), "ROOT");
+                        let one = mask_root(&runner(original, path), original);
+                        let two = mask_root(&runner(stripped, path), stripped);
                         if one != two {
                             found.push(path.as_path());
                         }

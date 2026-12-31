@@ -78,7 +78,7 @@ use chief_of_staff_net_fetch::{
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineBindingStore, PipelineId};
 use chief_of_staff_process_supervisor::{
     DurableHostLaunchBindings, HostProgram, MonotonicClock, ProcessHostSupervisor,
-    ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource,
+    ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -386,6 +386,19 @@ fn signed_reference_package(home: &TestHome) -> (HostRegistration, PackageKeyrin
     (registration, keyring)
 }
 
+/// Start a host and keep asking until it is launched or refused. `start` only
+/// hands the package to a preparation thread; the reconciler makes the launch
+/// with later calls, and this stands in for it (issue 22681).
+fn launch(supervisor: &mut ProcessHostSupervisor, registration: &HostRegistration) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    supervisor.start(registration).unwrap();
+    while supervisor.is_preparing(registration.host_name()) {
+        assert!(Instant::now() < deadline, "the package was never prepared");
+        thread::sleep(Duration::from_millis(2));
+        supervisor.start(registration).unwrap();
+    }
+}
+
 #[test]
 fn the_weather_reference_agent_answers_from_a_real_net_fetch() {
     let home = TestHome::new();
@@ -589,6 +602,7 @@ ollama_models = [
         Arc::new(DurableHostLaunchBindings::new(Arc::clone(&backend))),
         Arc::new(generate_identity_keypair()),
         clock,
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher)
@@ -598,7 +612,7 @@ ollama_models = [
         DurableReceiver::open(backend.as_ref(), output_channel, report_sink, sink_receiver)
             .unwrap();
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration);
     let deadline = Instant::now() + Duration::from_secs(10);
     let report = loop {
         let observation = supervisor.inspect(&registration).unwrap();

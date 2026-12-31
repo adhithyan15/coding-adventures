@@ -135,14 +135,32 @@ Supported CSS filter kinds: `blur`, `drop_shadow`, `brightness`, `contrast`,
 
 ## API
 
-### `createCanvasVM(): PaintVM<CanvasRenderingContext2D>`
+### `createCanvasVM(host?: CanvasHost): PaintVM<CanvasRenderingContext2D>`
 
-Returns a VM with all 10 instruction handlers registered.
+Returns a VM with all 11 instruction handlers registered.
+
+`CanvasHost` holds the three constructors that cannot be reached through the
+context: `Path2D`, `ImageData` and `OffscreenCanvas`. It defaults to
+`globalThis`, which is right in a browser or web worker. A server-side Canvas
+library or a test passes its own. A host that lacks a member raises a
+`ReferenceError` when an instruction needs it (`export()` raises
+`ExportNotSupportedError` without `OffscreenCanvas`).
 
 ### `resolveFill(fill: string, ctx: CanvasRenderingContext2D): string | CanvasGradient`
 
 Resolves a `"url(#id)"` fill reference to a `CanvasGradient` from the
 registry. Pass-through for plain CSS colors.
+
+## Testing
+
+```bash
+(cd ../test-bootstrap && npm ci && npm run build)
+bash BUILD
+```
+
+Node's test runner with `@coding-adventures/test-bootstrap`; no DOM is needed
+because the context and the `CanvasHost` are fakes. Coverage gate: 95% lines,
+branches and functions.
 
 ## Related packages
 

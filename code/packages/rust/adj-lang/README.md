@@ -175,6 +175,9 @@ dictionary meningitis_vocab {
 - `define <name> : finding values [v…]` registers a finding functor whose value
   argument is drawn from a **closed** domain (so "observed normal" is
   distinguishable from "not yet observed").
+- `define <name> : relation from <entity> to <entity>` declares a relation.
+  Queries in that dictionary's scope use relational recall even with every
+  argument fixed.
 - `surface "…", "…"` lists the prose forms a decomposer may map onto the term —
   documentation for the warm pipeline, *not* engine-semantic.
 - A `define` is legal bare or inside a `dictionary { … }` block.
@@ -219,6 +222,9 @@ observe csf_glucose(low)
   exactly as if written at top level. The name is for reuse / addressing.
 - `use <dictionary>` (inside a rulebook or at top level) binds a declared
   dictionary as the vocabulary that scope's clauses are checked against.
+- A named scope with relation declarations checks `relate` facts against those
+  declarations. A misspelled predicate raises `LowerError::UndefinedTerm` with
+  `expected: "relation"`.
 - **Enforcement is scoped by `use`.** When any `use` appears, a top-level
   `use D` checks the top-level clauses against `D`, and each rulebook is checked
   against its own `use` (falling back to a top-level one). A scope with no `use`

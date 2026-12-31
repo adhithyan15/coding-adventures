@@ -28,13 +28,43 @@ export interface DevToolsOptions {
   storeName?: string;
 }
 
+/** The slice of a WebSocket the fallback sink uses. */
+export interface DevToolsSocket {
+  readonly readyState: number;
+  addEventListener(type: "open" | "error", listener: () => void): void;
+  send(data: string): void;
+}
+
+/**
+ * The ambient facilities the middleware may use, each optional.
+ *
+ * The application boundary gets the real ones by default (`globalThis`
+ * has exactly these names). Tests pass an object of fakes, so no global
+ * is ever replaced:
+ *
+ *   window      → preferred channel (a browser extension listens)
+ *   WebSocket   → opt-in fallback, only when there is no window
+ *   performance → high-resolution clock, else Date.now()
+ */
+export interface DevToolsHost {
+  readonly window?: {
+    postMessage?: (message: unknown, targetOrigin: string) => void;
+  };
+  readonly WebSocket?: new (url: string) => DevToolsSocket;
+  readonly performance?: { now?: () => number };
+}
+
+/** WebSocket.OPEN, fixed by the WebSocket standard. */
+const SOCKET_OPEN = 1;
+
 export function devToolsMiddleware<State>(
   options: DevToolsOptions = {},
+  host: DevToolsHost = globalThis as unknown as DevToolsHost,
 ): Middleware<State> {
-  const sink = makeSink<State>(options);
+  const sink = makeSink<State>(options, host);
   const storeName = options.storeName ?? "default";
   return (action, prevState, nextState) => {
-    const t0 = now();
+    const t0 = now(host);
     const event: ActionEvent<State> = {
       kind: "action",
       ts: Date.now(),
@@ -42,7 +72,7 @@ export function devToolsMiddleware<State>(
       actionPayload: extractPayload(action),
       prevState,
       nextState,
-      durationUs: Math.round((now() - t0) * 1000),
+      durationUs: Math.round((now(host) - t0) * 1000),
     };
     sink.publish({ ...event, storeName } as ActionEvent<State> & {
       storeName: string;
@@ -54,20 +84,30 @@ interface Sink<State> {
   publish(event: DevToolsEvent<State> & { storeName: string }): void;
 }
 
-function makeSink<State>(options: DevToolsOptions): Sink<State> {
-  if (typeof window !== "undefined" && typeof window.postMessage === "function") {
-    return new PostMessageSink<State>();
+function makeSink<State>(
+  options: DevToolsOptions,
+  host: DevToolsHost,
+): Sink<State> {
+  const target = host.window;
+  if (target !== undefined && typeof target.postMessage === "function") {
+    return new PostMessageSink<State>(target);
   }
-  if (options.ws && typeof globalThis.WebSocket !== "undefined") {
-    return new WebSocketSink<State>("ws://localhost:9229");
+  if (options.ws && host.WebSocket !== undefined) {
+    return new WebSocketSink<State>(host.WebSocket, "ws://localhost:9229");
   }
   return new NoopSink<State>();
 }
 
 class PostMessageSink<State> implements Sink<State> {
+  readonly #target: NonNullable<DevToolsHost["window"]>;
+
+  constructor(target: NonNullable<DevToolsHost["window"]>) {
+    this.#target = target;
+  }
+
   publish(event: DevToolsEvent<State> & { storeName: string }): void {
     try {
-      window.postMessage(
+      this.#target.postMessage?.(
         { source: "mosaic-flux-devtools", payload: event },
         "*",
       );
@@ -78,12 +118,12 @@ class PostMessageSink<State> implements Sink<State> {
 }
 
 class WebSocketSink<State> implements Sink<State> {
-  #ws: WebSocket | null = null;
+  #ws: DevToolsSocket | null = null;
   #queue: Array<DevToolsEvent<State> & { storeName: string }> = [];
 
-  constructor(url: string) {
+  constructor(Socket: new (url: string) => DevToolsSocket, url: string) {
     try {
-      this.#ws = new WebSocket(url);
+      this.#ws = new Socket(url);
       this.#ws.addEventListener("open", () => {
         for (const event of this.#queue) {
           this.#sendNow(event);
@@ -99,7 +139,7 @@ class WebSocketSink<State> implements Sink<State> {
   }
 
   publish(event: DevToolsEvent<State> & { storeName: string }): void {
-    if (this.#ws?.readyState === WebSocket.OPEN) {
+    if (this.#ws?.readyState === SOCKET_OPEN) {
       this.#sendNow(event);
     } else {
       this.#queue.push(event);
@@ -130,9 +170,6 @@ function extractPayload(action: MosaicAction<unknown>): Record<string, unknown> 
   return payload;
 }
 
-function now(): number {
-  if (typeof performance !== "undefined" && typeof performance.now === "function") {
-    return performance.now();
-  }
-  return Date.now();
+function now(host: DevToolsHost): number {
+  return host.performance?.now?.() ?? Date.now();
 }

@@ -870,6 +870,8 @@ pub enum LoweredAction {
 pub struct LoweredProgram {
     pub kb: KnowledgeBase,
     pub queries: Vec<CoreTerm>,
+    /// Whether each query's dictionary declares its functor as a relation.
+    relation_queries: Vec<bool>,
     /// The RANGE / BRACKET lookups the program declared (ADJ-TABLES RS-5c),
     /// resolved to relation + column indices + exact query value. Empty for a
     /// program with no `? lookup … mode range …`. Run by the CLI's range tactic.
@@ -901,6 +903,13 @@ pub struct LoweredProgram {
     pub computation_bindings: Vec<Option<ComputationBinding>>,
 }
 
+impl LoweredProgram {
+    /// The query's original scope supplies its type even for a ground goal.
+    pub fn query_declares_relation(&self, index: usize) -> bool {
+        self.relation_queries.get(index).copied().unwrap_or(false)
+    }
+}
+
 /// Lower an [`ast::Program`] to a populated KB + queries + constraint system.
 pub fn lower(program: &Program) -> Result<LoweredProgram, LowerError> {
     lower_with_binding_origins(program, None)
@@ -914,6 +923,7 @@ pub(crate) fn lower_with_binding_origins(
     // Every rule added to `kb`, kept for the static checks at the end.
     let mut rule_shapes: Vec<crate::safety::RuleShape> = Vec::new();
     let mut queries = Vec::new();
+    let mut query_sources = Vec::new();
     let mut constraints = ConstraintSystem::default();
     let mut dictionary: Vec<Define> = Vec::new();
     let mut formula_abstentions = Vec::new();
@@ -1333,6 +1343,7 @@ pub(crate) fn lower_with_binding_origins(
                     // semantics). A ground hypothesis query lowers as before.
                     let mut vars = HashMap::new();
                     queries.push(lower_term_scoped(conclusion, &mut vars));
+                    query_sources.push(conclusion);
                 }
             }
             Statement::RangeLookup {
@@ -1973,6 +1984,9 @@ pub(crate) fn lower_with_binding_origins(
     //   M1 (no `use` anywhere): a declared dictionary (≥1 `define`) checks the
     //   WHOLE program against the union of all defines. Backward-compatible —
     //   programs with neither `use` nor `define` are entirely unchecked.
+    // Use AST identities here because identical terms in different scopes
+    // can have different declarations. Only ordered flags leave the lowerer.
+    let mut declared_relations = HashSet::new();
     if program_contains_use(&program.statements) {
         let named_dicts: std::collections::HashMap<&str, &[Define]> = program
             .statements
@@ -2001,7 +2015,14 @@ pub(crate) fn lower_with_binding_origins(
                 .statements
                 .iter()
                 .filter(|s| !matches!(s, Statement::Rulebook { .. }));
-            enforce_vocabulary(top_clauses, defs, &formulas, &symbolics)?;
+            enforce_vocabulary(
+                top_clauses,
+                defs,
+                true,
+                &formulas,
+                &symbolics,
+                &mut declared_relations,
+            )?;
         }
         // Each rulebook is its own scope (its `use`, else the top-level `use`).
         for s in &program.statements {
@@ -2010,13 +2031,31 @@ pub(crate) fn lower_with_binding_origins(
                     let defs = resolve(d)?;
                     let mut clauses: Vec<&Statement> = Vec::new();
                     flatten_clauses(statements, &mut clauses)?;
-                    enforce_vocabulary(clauses, defs, &formulas, &symbolics)?;
+                    enforce_vocabulary(
+                        clauses,
+                        defs,
+                        true,
+                        &formulas,
+                        &symbolics,
+                        &mut declared_relations,
+                    )?;
                 }
             }
         }
     } else if !dictionary.is_empty() {
-        enforce_vocabulary(flat.iter().copied(), &dictionary, &formulas, &symbolics)?;
+        enforce_vocabulary(
+            flat.iter().copied(),
+            &dictionary,
+            false,
+            &formulas,
+            &symbolics,
+            &mut declared_relations,
+        )?;
     }
+    let relation_queries = query_sources
+        .into_iter()
+        .map(|source| declared_relations.contains(&std::ptr::from_ref(source)))
+        .collect();
 
     if binding_origins.is_some_and(|origins| binding_cursor != origins.len()) {
         return Err(LowerError::BindingOriginMismatch {
@@ -2037,6 +2076,7 @@ pub(crate) fn lower_with_binding_origins(
     Ok(LoweredProgram {
         kb,
         queries,
+        relation_queries,
         range_lookups,
         state_machines,
         constraints,
@@ -2128,20 +2168,25 @@ fn first_use(statements: &[Statement]) -> Option<&str> {
     })
 }
 
-/// Verify every hypothesis/finding term used by `statements` is `define`d in
-/// `dictionary` and any finding value is in its declared domain. See [`lower`]
-/// for the M1 (whole-program) vs M2 (per-`use`-scope) call sites.
+/// Verify vocabulary references and finding value domains. A named scope
+/// with relation declarations also checks the predicates of asserted facts.
 fn enforce_vocabulary<'a>(
     statements: impl IntoIterator<Item = &'a Statement>,
     dictionary: &[Define],
+    named_scope: bool,
     formulas: &HashMap<&str, &FormulaDef>,
     symbolics: &HashMap<&str, &SymbolicDef>,
+    declared_relations: &mut HashSet<*const AstTerm>,
 ) -> Result<(), LowerError> {
     use std::collections::HashMap;
     let dict: HashMap<&str, &DefineKind> = dictionary
         .iter()
         .map(|d| (d.name.as_str(), &d.kind))
         .collect();
+    let check_relation_facts = named_scope
+        && dict
+            .values()
+            .any(|kind| matches!(kind, DefineKind::Relation { .. }));
 
     let check_hypothesis = |t: &AstTerm| -> Result<(), LowerError> {
         let (functor, _) = term_functor_value(t);
@@ -2180,7 +2225,7 @@ fn enforce_vocabulary<'a>(
     // Relational recall is the single-hop special case of the differential, so the
     // vocabulary check accepts either rather than forcing every query to be a
     // hypothesis.
-    let check_query = |t: &AstTerm| -> Result<(), LowerError> {
+    let check_query = |t: &AstTerm| -> Result<bool, LowerError> {
         let (functor, _) = term_functor_value(t);
         // A FORMULA APPLICATION query (`? bmi(body_mass, height)`) names a
         // registered formula, not a hypothesis or relation — accept it here so
@@ -2189,18 +2234,22 @@ fn enforce_vocabulary<'a>(
         // registration. A `symbolic … for <var>` APPLICATION (ADJ-FORMULA-LIBRARIES
         // FL-10) is the same shape — accept it here too, for the same reason.
         if formulas.contains_key(functor) || symbolics.contains_key(functor) {
-            return Ok(());
+            return Ok(false);
         }
         match dict.get(functor) {
-            Some(DefineKind::Relation { .. }) => Ok(()),
-            _ => check_hypothesis(t),
+            Some(DefineKind::Relation { .. }) => Ok(true),
+            _ => check_hypothesis(t).map(|()| false),
         }
     };
 
     for stmt in statements {
         match stmt {
             Statement::Prior { conclusion, .. } => check_hypothesis(conclusion)?,
-            Statement::Query { conclusion } => check_query(conclusion)?,
+            Statement::Query { conclusion } => {
+                if check_query(conclusion)? {
+                    declared_relations.insert(std::ptr::from_ref(conclusion));
+                }
+            }
             Statement::Contributes {
                 evidence,
                 conclusion,
@@ -2232,6 +2281,15 @@ fn enforce_vocabulary<'a>(
                 }
             }
             Statement::Observe { term, .. } => check_finding(term)?,
+            Statement::Relate { edge, .. } if check_relation_facts => {
+                let (name, _) = term_functor_value(edge);
+                if !matches!(dict.get(name), Some(DefineKind::Relation { .. })) {
+                    return Err(LowerError::UndefinedTerm {
+                        name: name.to_string(),
+                        expected: "relation",
+                    });
+                }
+            }
             _ => {}
         }
     }
@@ -6365,6 +6423,45 @@ contributes 1000000 from answer == 3 / 10 to opt_a
             matches!(err, crate::CompileError::Lower(LowerError::UndefinedTerm { ref name, expected: "finding" }) if name == "mystery"),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn a_scoped_relation_fact_needs_a_declared_predicate() {
+        let source = "dictionary papers { define paper_claim : relation from section to claim }\n\
+                      rulebook notes { use papers relate paper_cliam(section_one, first_claim) }\n\
+                      use papers\n? paper_claim(section_one, $Claim)\n";
+        let err = compile(source).unwrap_err();
+        assert!(
+            matches!(err, crate::CompileError::Lower(LowerError::UndefinedTerm { ref name, expected: "relation" }) if name == "paper_cliam"),
+            "{err:?}"
+        );
+        compile(&source.replace("paper_cliam", "paper_claim")).unwrap();
+    }
+
+    #[test]
+    fn an_inherited_scope_checks_relation_facts() {
+        let err = compile(
+            "dictionary papers { define paper_claim : relation from section to claim }\n\
+             use papers\nrulebook notes { relate paper_cliam(section_one, first_claim) }\n",
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            crate::CompileError::Lower(LowerError::UndefinedTerm {
+                expected: "relation",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn legacy_vocabulary_scopes_allow_undeclared_relational_facts() {
+        for source in [
+            "dictionary v { define dx : hypothesis }\nuse v\nrelate local(a, b)\n",
+            "dictionary v { define public_edge : relation from a to b }\nrelate local(a, b)\n",
+        ] {
+            compile(source).unwrap();
+        }
     }
 
     #[test]

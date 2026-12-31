@@ -1,0 +1,39 @@
+#!/bin/bash
+# Host-only pinned upstream library build; not production package code.
+set -euo pipefail
+rosie_source=/workspace/safex-research/rosie-official-v1.4.1/source-complete
+rosie_private_runtime="$rosie_source/build/lib/rosie"
+rosie_private_lib="$rosie_source/build/lib"
+[[ -f "$rosie_source/src/librosie/Makefile" ]]
+[[ "$(cat "$rosie_source/VERSION")" == 1.4.1 ]]
+[[ -f "$rosie_source/submodules/lua/src/Makefile" ]]
+[[ -f "$rosie_source/submodules/lua-cjson/Makefile" ]]
+[[ -f "$rosie_source/submodules/lua-modules/submodule.lua" ]]
+[[ -f "$rosie_source/submodules/argparse/src/argparse.lua" ]]
+[[ -f "$rosie_source/submodules/lua-readline/Makefile" ]]
+# Needed by upstream RPEG include paths; never follow an unrelated existing path.
+if [[ -e "$rosie_source/submodules/lua/include" || -L "$rosie_source/submodules/lua/include" ]]; then
+    [[ -L "$rosie_source/submodules/lua/include" ]]
+    [[ "$(readlink "$rosie_source/submodules/lua/include")" == src ]]
+else
+    ln -s src "$rosie_source/submodules/lua/include"
+fi
+# Deliberately omit interactive lua: its Linux target links readline.
+/usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C \
+    /usr/bin/make -C "$rosie_source/submodules/lua/src" -j1 liblua.a luac \
+    SYSCFLAGS=-DLUA_USE_LINUX SYSLIBS=-ldl
+# These named targets do not depend on root fetch/default/binaries/install/check.
+/usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C \
+    /usr/bin/make -C "$rosie_source" -j1 lua_objects copy_to_build \
+    ROSIE_CLI= LUADEBUG= SHELL=/bin/bash
+# An empty ROSIE_CLI disables ifdef; numeric zero would enable CLI/readline.
+/usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C \
+    /usr/bin/make -C "$rosie_source/src/librosie" -j1 binaries/librosie.so \
+    ROSIE_CLI= LUADEBUG= ROSIEBUILDLIB="$rosie_private_lib"
+mkdir -p "$rosie_private_lib" "$rosie_private_runtime"
+cp "$rosie_source/src/librosie/binaries/librosie.so" "$rosie_private_lib/librosie.so"
+cp "$rosie_source/VERSION" "$rosie_private_runtime/VERSION"
+[[ -f "$rosie_private_runtime/lib/boot.luac" ]]
+[[ -f "$rosie_private_runtime/lib/init.luac" ]]
+[[ -f "$rosie_private_runtime/rpl/rosie/rpl_1_3.rpl" ]]
+# No CLI, test, engine, C driver or resulting shared library is run here.
