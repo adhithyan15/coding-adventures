@@ -307,7 +307,7 @@ fn paired_direct_long_accessors_cover_all_512_word_pairs() {
         let mut initial = initial_frame(seed);
         let desired_bit = junior & 131_072;
         let old_bit = if desired_bit == 0 { 131_072 } else { 0 };
-        initial.memory[even] = 0x20000 | old_bit | (k as u32 & 0x1ffff);
+        initial.memory[even] = 0x10000 | old_bit | (k as u32 & 0x1ffff);
         initial.memory[odd] = 0x10000 | senior;
         let mut expected = initial.clone();
         expected.memory[even] = junior;
