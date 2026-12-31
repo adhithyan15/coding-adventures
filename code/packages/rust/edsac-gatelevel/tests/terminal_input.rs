@@ -520,7 +520,7 @@ fn terminal_input_negative_controls_localize_cursor_store_priority_and_sandwich(
             &after_first
         )
         .as_deref(),
-        Some("result_kind"),
+        Some("error_value"),
         "{} error-priority mutant",
         case.key()
     );

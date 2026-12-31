@@ -186,9 +186,10 @@ discriminating.
 Use the same full-frame/result comparator for the 96 paired cases and named
 wrong-frame controls: a consumed cursor after a failed terminal I, a leaked
 destination write after run rollback, a leaked refill write after terminal
-overflow, the wrong exhaustion-versus-overflow error priority, and a dropped
-even-cell sandwich bit at address 100. Mutate one field at a time so each
-control localizes its own fault. The refill code differs from `c` in every
+overflow, reporting sequence overflow instead of input exhaustion when the
+terminal I has no tape byte, and a dropped even-cell sandwich bit at address
+100. Mutate one field at a time so each control localizes its own fault. The
+refill code differs from `c` in every
 case, so a terminal write leak is visible in the destination cell. Report
 counts per engine: 96 successful first steps, 96 `run(2)` input-exhaustion
 errors, 96 direct-step input-exhaustion errors, and 96 terminal sequence
