@@ -743,7 +743,19 @@ pub fn lower_iir_to_cil(
                 // 2. Pushes the right-hand source.
                 // 3. Emits the arithmetic opcode (pops two, pushes result).
                 // 4. Stores the result into the destination slot.
-                "add" | "sub" | "mul" | "div" => {
+                "add" | "sub" | "mul" | "div" | "int_add_wrap" | "int_sub_wrap"
+                | "int_mul_wrap" => {
+                    // Wrap ops over floats are malformed IR (the interpreter
+                    // rejects non-integers); fail closed instead of emitting
+                    // an integer opcode on float bits.
+                    if instr.op.starts_with("int_")
+                        && (instr.type_hint == "f32" || instr.type_hint == "f64")
+                    {
+                        return Err(IIRClrError::UnsupportedOp {
+                            function: fn_name.clone(),
+                            op: instr.op.clone(),
+                        });
+                    }
                     let dest_name = instr.dest.as_deref().ok_or_else(|| {
                         IIRClrError::InvalidOperand {
                             function: fn_name.clone(),
@@ -759,9 +771,9 @@ pub fn lower_iir_to_cil(
                     emit_load(&mut builder, &rhs, fn_name)?;
 
                     match instr.op.as_str() {
-                        "add" => builder.emit_add(),
-                        "sub" => builder.emit_sub(),
-                        "mul" => builder.emit_mul(),
+                        "add" | "int_add_wrap" => builder.emit_add(),
+                        "sub" | "int_sub_wrap" => builder.emit_sub(),
+                        "mul" | "int_mul_wrap" => builder.emit_mul(),
                         "div" => builder.emit_div(),
                         _ => unreachable!(),
                     }
@@ -805,7 +817,15 @@ pub fn lower_iir_to_cil(
                 //
                 // CIL opcode `neg` (0x65) computes two's complement negation.
                 // Not in the CILOpcode enum; emitted as a raw byte.
-                "neg" => {
+                "neg" | "int_neg_wrap" => {
+                    if instr.op.starts_with("int_")
+                        && (instr.type_hint == "f32" || instr.type_hint == "f64")
+                    {
+                        return Err(IIRClrError::UnsupportedOp {
+                            function: fn_name.clone(),
+                            op: instr.op.clone(),
+                        });
+                    }
                     let dest_name = instr.dest.as_deref().ok_or_else(|| {
                         IIRClrError::InvalidOperand {
                             function: fn_name.clone(),
@@ -2244,6 +2264,84 @@ mod tests {
         // ldc.i4.s 0x0F = [0x1F, 0x0F]; and = 0x5F.
         assert!(body4.windows(3).any(|w| w == [0x1F, 0x0F, 0x5F]),
             "u4 mul must mask with `ldc.i4.s 0xF; and`: {body4:?}");
+    }
+
+    #[test]
+    fn wrap_add_u8_masks_like_plain_add() {
+        // LANG83 A1: `int_add_wrap` lowers to the same `add` (0x58) plus
+        // the E2 narrow mask — the op says "wrap", so no flag is needed.
+        let artifact =
+            lower_iir_to_cil(&typed_binop("int_add_wrap", "u8"), &default_cfg()).unwrap();
+        let body = &artifact.methods[0].body;
+        assert!(body.contains(&0x58), "wrap add = add (0x58): {body:?}");
+        let mask = [0x20u8, 0xFF, 0x00, 0x00, 0x00, 0x5F];
+        assert!(body.windows(6).any(|w| w == mask),
+            "u8 wrap add must emit `ldc.i4 0xFF; and` after `add`: {body:?}");
+    }
+
+    #[test]
+    fn wrap_neg_u8_masks() {
+        let module = single_fn(vec![
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new(
+                "int_neg_wrap",
+                Some("c".into()),
+                vec![Operand::Var("a".into())],
+                "u8",
+            ),
+            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "u8"),
+        ]);
+        let artifact = lower_iir_to_cil(&module, &default_cfg()).unwrap();
+        let body = &artifact.methods[0].body;
+        assert!(body.contains(&0x65), "wrap neg = neg (0x65): {body:?}");
+        let mask = [0x20u8, 0xFF, 0x00, 0x00, 0x00, 0x5F];
+        assert!(body.windows(6).any(|w| w == mask),
+            "u8 wrap neg must emit `ldc.i4 0xFF; and` after `neg`: {body:?}");
+    }
+
+    #[test]
+    fn wrap_shl_is_unsupported() {
+        // The shift-amount trap has no CIL equivalent (CIL masks the
+        // count); refusing keeps the backend fail-closed until the matrix
+        // migration gives it an explicit checked lowering.
+        let module = single_fn(vec![
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "u8"),
+            IIRInstr::new("const", Some("b".into()), vec![Operand::Int(1)], "u8"),
+            IIRInstr::new(
+                "int_shl_wrap",
+                Some("c".into()),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                "u8",
+            ),
+            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "u8"),
+        ]);
+        match lower_iir_to_cil(&module, &default_cfg()) {
+            Err(IIRClrError::UnsupportedOp { op, .. }) => assert_eq!(op, "int_shl_wrap"),
+            Err(_) => panic!("expected UnsupportedOp for int_shl_wrap, got another error"),
+            Ok(_) => panic!("expected UnsupportedOp for int_shl_wrap, lowering succeeded"),
+        }
+    }
+
+    #[test]
+    fn wrap_over_float_is_unsupported() {
+        // A wrap op carrying a float hint is malformed IR; the backend must
+        // refuse it rather than emit an integer opcode on float bits.
+        let module = single_fn(vec![
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "f64"),
+            IIRInstr::new("const", Some("b".into()), vec![Operand::Int(2)], "f64"),
+            IIRInstr::new(
+                "int_add_wrap",
+                Some("c".into()),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                "f64",
+            ),
+            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "f64"),
+        ]);
+        match lower_iir_to_cil(&module, &default_cfg()) {
+            Err(IIRClrError::UnsupportedOp { op, .. }) => assert_eq!(op, "int_add_wrap"),
+            Err(_) => panic!("expected UnsupportedOp for float wrap, got another error"),
+            Ok(_) => panic!("expected UnsupportedOp for float wrap, lowering succeeded"),
+        }
     }
 
     #[test]

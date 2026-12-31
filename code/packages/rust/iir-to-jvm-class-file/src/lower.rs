@@ -2117,7 +2117,20 @@ fn narrow_op_over_long(
     }
     if !matches!(
         instr.op.as_str(),
-        "add" | "sub" | "mul" | "div" | "mod" | "and" | "or" | "xor" | "not" | "neg"
+        "add"
+            | "sub"
+            | "mul"
+            | "div"
+            | "mod"
+            | "and"
+            | "or"
+            | "xor"
+            | "not"
+            | "neg"
+            | "int_add_wrap"
+            | "int_sub_wrap"
+            | "int_mul_wrap"
+            | "int_neg_wrap"
     ) {
         return false;
     }
@@ -3150,22 +3163,34 @@ fn lower_function(
             // Each IIR binary arithmetic op maps to a single JVM opcode that
             // pops two values and pushes one.  We load both source operands,
             // emit the opcode, then store the result.
-            "add" | "sub" | "mul" | "div" | "mod" => {
+            "add" | "sub" | "mul" | "div" | "mod" | "int_add_wrap" | "int_sub_wrap"
+            | "int_mul_wrap" => {
+                // Wrap ops over floats are malformed IR (the interpreter
+                // rejects non-integers); fail closed instead of emitting
+                // an integer opcode on float bits.
+                if instr.op.starts_with("int_")
+                    && matches!(instr_jtype, JvmType::Float | JvmType::Double)
+                {
+                    return Err(IIRJvmError::UnsupportedOp {
+                        function: fname.clone(),
+                        op: instr.op.clone(),
+                    });
+                }
                 let (src0, src1) = two_srcs(func, instr, &slots)?;
                 emit_typed_load(&mut code, src0.0, src0.1);
                 emit_typed_load(&mut code, src1.0, src1.1);
 
                 let opcode = match (instr.op.as_str(), instr_jtype) {
-                    ("add", JvmType::Int) => IADD,
-                    ("add", JvmType::Long) => LADD,
+                    ("add", JvmType::Int) | ("int_add_wrap", JvmType::Int) => IADD,
+                    ("add", JvmType::Long) | ("int_add_wrap", JvmType::Long) => LADD,
                     ("add", JvmType::Float) => FADD,
                     ("add", JvmType::Double) => DADD,
-                    ("sub", JvmType::Int) => ISUB,
-                    ("sub", JvmType::Long) => LSUB,
+                    ("sub", JvmType::Int) | ("int_sub_wrap", JvmType::Int) => ISUB,
+                    ("sub", JvmType::Long) | ("int_sub_wrap", JvmType::Long) => LSUB,
                     ("sub", JvmType::Float) => FSUB,
                     ("sub", JvmType::Double) => DSUB,
-                    ("mul", JvmType::Int) => IMUL,
-                    ("mul", JvmType::Long) => LMUL,
+                    ("mul", JvmType::Int) | ("int_mul_wrap", JvmType::Int) => IMUL,
+                    ("mul", JvmType::Long) | ("int_mul_wrap", JvmType::Long) => LMUL,
                     ("mul", JvmType::Float) => FMUL,
                     ("mul", JvmType::Double) => DMUL,
                     ("div", JvmType::Int) => IDIV,
@@ -3190,7 +3215,15 @@ fn lower_function(
             // ── Negation ─────────────────────────────────────────────────────
             //
             // `neg` is a unary op: pops one value, pushes its negation.
-            "neg" => {
+            "neg" | "int_neg_wrap" => {
+                if instr.op.starts_with("int_")
+                    && matches!(instr_jtype, JvmType::Float | JvmType::Double)
+                {
+                    return Err(IIRJvmError::UnsupportedOp {
+                        function: fname.clone(),
+                        op: instr.op.clone(),
+                    });
+                }
                 let src = one_src(func, instr, &slots)?;
                 emit_typed_load(&mut code, src.0, src.1);
                 let opcode = match instr_jtype {
@@ -6898,6 +6931,99 @@ mod tests {
     }
 
     /// Pull one method's bytecode out of a lowered class.
+    #[test]
+    fn wrap_add_u8_emits_iadd() {
+        // LANG83 A1: `int_add_wrap` over `u8` lowers to `iadd` plus the E2
+        // narrow mask — the op says "wrap", so no flag is needed.
+        let func = IIRFunction::new(
+            "main",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(200)], "i32"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Int(100)], "i32"),
+                IIRInstr::new(
+                    "int_add_wrap",
+                    Some("c".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "u8"),
+            ],
+        );
+        let class = lower_iir_to_jvm(&make_module(func), &make_cfg()).expect("lowers");
+        let code = method_code(&class, "main");
+        assert!(code.contains(&IADD), "wrap add over u8 must emit iadd: {code:?}");
+    }
+
+    #[test]
+    fn wrap_neg_u8_emits_ineg() {
+        let func = IIRFunction::new(
+            "main",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i32"),
+                IIRInstr::new(
+                    "int_neg_wrap",
+                    Some("c".into()),
+                    vec![Operand::Var("a".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "u8"),
+            ],
+        );
+        let class = lower_iir_to_jvm(&make_module(func), &make_cfg()).expect("lowers");
+        let code = method_code(&class, "main");
+        assert!(code.contains(&INEG), "wrap neg over u8 must emit ineg: {code:?}");
+    }
+
+    #[test]
+    fn wrap_shl_is_unsupported() {
+        // JVM shifts mask the count (no trap); refusing keeps the backend
+        // fail-closed until the matrix migration gives it a checked lowering.
+        let func = IIRFunction::new(
+            "main",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "u8"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Int(1)], "u8"),
+                IIRInstr::new("int_shl_wrap", Some("c".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "u8"),
+                IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "u8"),
+            ],
+        );
+        match lower_iir_to_jvm(&make_module(func), &make_cfg()) {
+            Err(IIRJvmError::UnsupportedOp { op, .. }) => assert_eq!(op, "int_shl_wrap"),
+            Err(_) => panic!("expected UnsupportedOp for int_shl_wrap, got another error"),
+            Ok(_) => panic!("expected UnsupportedOp for int_shl_wrap, lowering succeeded"),
+        }
+    }
+
+    #[test]
+    fn wrap_over_float_is_unsupported() {
+        // A wrap op carrying a float hint is malformed IR; the backend must
+        // refuse it rather than emit an integer opcode on float bits.
+        let func = IIRFunction::new(
+            "main",
+            vec![],
+            "f64",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Float(1.0)], "f64"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Float(2.0)], "f64"),
+                IIRInstr::new("int_add_wrap", Some("c".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "f64"),
+                IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "f64"),
+            ],
+        );
+        match lower_iir_to_jvm(&make_module(func), &make_cfg()) {
+            Err(IIRJvmError::UnsupportedOp { op, .. }) => assert_eq!(op, "int_add_wrap"),
+            Err(_) => panic!("expected UnsupportedOp for float wrap, got another error"),
+            Ok(_) => panic!("expected UnsupportedOp for float wrap, lowering succeeded"),
+        }
+    }
+
     fn method_code(class: &JvmClassFile, name: &str) -> Vec<u8> {
         class
             .methods

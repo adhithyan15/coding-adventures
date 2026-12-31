@@ -2402,7 +2402,17 @@ fn emit_instr(
         // ── Binary arithmetic ────────────────────────────────────────────────
         //
         // Pattern: local.get r1; local.get r2; <opcode>; local.set rd
-        "add" | "sub" | "mul" | "div" | "mod" | "rem" => {
+        "add" | "sub" | "mul" | "div" | "mod" | "rem" | "int_add_wrap" | "int_sub_wrap"
+        | "int_mul_wrap" => {
+            // Wrap ops over floats are malformed IR (the interpreter
+            // rejects non-integers); fail closed instead of emitting an
+            // integer opcode on float bits.
+            if instr.op.starts_with("int_") && is_float_hint(ty) {
+                return Err(IIRWasmError::UnsupportedOp {
+                    function: fn_name.to_string(),
+                    op: instr.op.clone(),
+                });
+            }
             let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
                 function: fn_name.to_string(),
                 detail: format!("{} must have a dest", instr.op),
@@ -2421,15 +2431,18 @@ fn emit_instr(
                 ("add", t) if uses_i64_register(t) => I64_ADD,
                 ("add", t) if is_float_hint(t) && t == "f32" => F32_ADD,
                 ("add", t) if is_float_hint(t) => F64_ADD,
-                ("add", _) => I32_ADD,
+                ("int_add_wrap", t) if uses_i64_register(t) => I64_ADD,
+                ("add", _) | ("int_add_wrap", _) => I32_ADD,
                 ("sub", t) if uses_i64_register(t) => I64_SUB,
                 ("sub", t) if is_float_hint(t) && t == "f32" => F32_SUB,
                 ("sub", t) if is_float_hint(t) => F64_SUB,
-                ("sub", _) => I32_SUB,
+                ("int_sub_wrap", t) if uses_i64_register(t) => I64_SUB,
+                ("sub", _) | ("int_sub_wrap", _) => I32_SUB,
                 ("mul", t) if uses_i64_register(t) => I64_MUL,
                 ("mul", t) if is_float_hint(t) && t == "f32" => F32_MUL,
                 ("mul", t) if is_float_hint(t) => F64_MUL,
-                ("mul", _) => I32_MUL,
+                ("int_mul_wrap", t) if uses_i64_register(t) => I64_MUL,
+                ("mul", _) | ("int_mul_wrap", _) => I32_MUL,
                 ("div", t) if uses_i64_register(t) && is_unsigned_hint(t) => I64_DIV_U,
                 ("div", t) if uses_i64_register(t) => I64_DIV_S,
                 ("div", t) if is_float_hint(t) && t == "f32" => F32_DIV,
@@ -2606,7 +2619,16 @@ fn emit_instr(
         //   i64: `0 - r`  →  `i64.const 0; local.get r; i64.sub`
         //   f32: direct `f32.neg`
         //   f64: direct `f64.neg`
-        "neg" => {
+        "neg" | "int_neg_wrap" => {
+            // Wrap over floats is malformed IR (the interpreter rejects
+            // non-integers); plain `neg` is defined on floats, but the
+            // wrap op is not.
+            if instr.op.starts_with("int_") && is_float_hint(ty) {
+                return Err(IIRWasmError::UnsupportedOp {
+                    function: fn_name.to_string(),
+                    op: instr.op.clone(),
+                });
+            }
             let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
                 function: fn_name.to_string(),
                 detail: "neg must have a dest".to_string(),
@@ -6863,6 +6885,109 @@ mod tests {
         let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
         // The code should contain I32_ADD (0x6A).
         assert!(wm.code[0].code.contains(&0x6A));
+    }
+
+    #[test]
+    fn wrap_add_u8_uses_i64_model() {
+        // LANG83 A1: `int_add_wrap` over `u8` takes the E2 i64-model path
+        // (`i64.add` 0x7C), like plain `add` — with the mask restoring the
+        // narrow width afterwards.
+        let m = single_fn(
+            "wrap",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(200)], "i32"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Int(100)], "i32"),
+                IIRInstr::new(
+                    "int_add_wrap",
+                    Some("v0".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("v0".into())], "u8"),
+            ],
+        );
+        let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
+        // i64.add is 0x7C; i64.and (the E2 mask) is 0x83.
+        assert!(wm.code[0].code.contains(&0x7C), "wrap add over u8 must emit i64.add: {:02X?}", wm.code[0].code);
+        assert!(wm.code[0].code.contains(&0x83), "wrap add over u8 must mask: {:02X?}", wm.code[0].code);
+    }
+
+    #[test]
+    fn wrap_neg_u8_uses_i64_model() {
+        let m = single_fn(
+            "wrapneg",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i32"),
+                IIRInstr::new(
+                    "int_neg_wrap",
+                    Some("v0".into()),
+                    vec![Operand::Var("a".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("v0".into())], "u8"),
+            ],
+        );
+        let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
+        // i64.sub is 0x7D.
+        assert!(wm.code[0].code.contains(&0x7D), "wrap neg over u8 must emit i64.sub: {:02X?}", wm.code[0].code);
+    }
+
+    #[test]
+    fn wrap_over_float_is_unsupported() {
+        // A wrap op carrying a float hint is malformed IR; the backend must
+        // refuse it rather than emit an integer opcode on float bits.
+        let m = single_fn(
+            "wrapfloat",
+            vec![],
+            "f64",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Float(1.0)], "f64"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Float(2.0)], "f64"),
+                IIRInstr::new(
+                    "int_add_wrap",
+                    Some("v0".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "f64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("v0".into())], "f64"),
+            ],
+        );
+        match lower_iir_to_wasm(&m, &IIRWasmConfig::default()) {
+            Err(IIRWasmError::UnsupportedOp { op, .. }) => assert_eq!(op, "int_add_wrap"),
+            Err(_) => panic!("expected UnsupportedOp for float wrap, got another error"),
+            Ok(_) => panic!("expected UnsupportedOp for float wrap, lowering succeeded"),
+        }
+    }
+
+    #[test]
+    fn wrap_shl_is_unsupported() {
+        // WASM masks the shift count (no trap); refusing keeps the backend
+        // fail-closed until the matrix migration gives it a checked lowering.
+        let m = single_fn(
+            "wrapshl",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "u8"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Int(1)], "u8"),
+                IIRInstr::new(
+                    "int_shl_wrap",
+                    Some("v0".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("v0".into())], "u8"),
+            ],
+        );
+        match lower_iir_to_wasm(&m, &IIRWasmConfig::default()) {
+            Err(IIRWasmError::UnsupportedOp { op, .. }) => assert_eq!(op, "int_shl_wrap"),
+            Err(_) => panic!("expected UnsupportedOp for int_shl_wrap, got another error"),
+            Ok(_) => panic!("expected UnsupportedOp for int_shl_wrap, lowering succeeded"),
+        }
     }
 
     #[test]

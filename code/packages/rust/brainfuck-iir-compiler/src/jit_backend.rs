@@ -609,10 +609,15 @@ fn compile_to_bytecode(ir: &[CIRInstr]) -> Option<Vec<u8>> {
                 out.extend_from_slice(&val.to_le_bytes());
             }
 
-            // ---- typed binary ops -----------------------------------
-            "add_u8" | "sub_u8" | "add_u32" | "sub_u32" => {
+            // ---- typed binary ops (plus the A1 wrap ops, whose width
+            // rides the CIR type, not a suffix) -------------------------
+            "add_u8" | "sub_u8" | "add_u32" | "sub_u32" | "int_add_wrap" | "int_sub_wrap" => {
                 if instr.srcs.len() < 2 { return None; }
-                let width = if instr.op.ends_with("_u8") { ConstWidth::U8 } else { ConstWidth::U32 };
+                // Wrap widths beyond the two the runtime implements fall
+                // back to the interpreter, which masks every hint.
+                let is_wrap = instr.op == "int_add_wrap" || instr.op == "int_sub_wrap";
+                if is_wrap && instr.ty != "u8" && instr.ty != "u32" { return None; }
+                let width = if instr.op.ends_with("_u8") || instr.ty == "u8" { ConstWidth::U8 } else { ConstWidth::U32 };
                 // Operand materialization first (may emit CONST_*),
                 // then the dest allocation, then the binary op.  Doing
                 // dest first would mis-order the bytecode because the
@@ -621,12 +626,12 @@ fn compile_to_bytecode(ir: &[CIRInstr]) -> Option<Vec<u8>> {
                 let b_idx = resolve_operand(&instr.srcs[1], &mut reg_map, &mut next_reg, &mut out, width)?;
                 let dest = instr.dest.as_ref()?;
                 let dest_idx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-                let tag = match instr.op.as_str() {
-                    "add_u8"  => opcode::ADD_U8,
-                    "sub_u8"  => opcode::SUB_U8,
-                    "add_u32" => opcode::ADD_U32,
-                    "sub_u32" => opcode::SUB_U32,
-                    _ => unreachable!(),
+                let is_add = instr.op == "add_u8" || instr.op == "add_u32" || instr.op == "int_add_wrap";
+                let tag = match (is_add, width) {
+                    (true, ConstWidth::U8) => opcode::ADD_U8,
+                    (true, ConstWidth::U32) => opcode::ADD_U32,
+                    (false, ConstWidth::U8) => opcode::SUB_U8,
+                    (false, ConstWidth::U32) => opcode::SUB_U32,
                 };
                 out.push(tag);
                 out.push(dest_idx);
@@ -834,6 +839,59 @@ mod tests {
         assert_eq!(bytes[1], opcode::JMP);
         let off = i16::from_le_bytes([bytes[2], bytes[3]]);
         assert_eq!(off, -4);
+    }
+
+    /// The `int_add_wrap` op (LANG83 A1) compiles to the same `ADD_U8`
+    /// runtime op as the legacy `add_u8` — and wraps at run time.
+    #[test]
+    fn wrap_add_compiles_and_wraps_at_runtime() {
+        let cir = vec![
+            CIRInstr::new("const_u32", Some("ptr"), vec![CIROperand::Int(0)], "u32"),
+            CIRInstr::new("const_u8", Some("k"), vec![CIROperand::Int(255)], "u8"),
+            CIRInstr::new("store_mem", None::<&str>, vec![
+                CIROperand::Var("ptr".into()), CIROperand::Var("k".into()),
+            ], "u8"),
+            CIRInstr::new("load_mem", Some("v"), vec![CIROperand::Var("ptr".into())], "u8"),
+            CIRInstr::new("const_u8", Some("one"), vec![CIROperand::Int(1)], "u8"),
+            CIRInstr::new("int_add_wrap", Some("v"), vec![
+                CIROperand::Var("v".into()), CIROperand::Var("one".into()),
+            ], "u8"),
+            CIRInstr::new("store_mem", None::<&str>, vec![
+                CIROperand::Var("ptr".into()), CIROperand::Var("v".into()),
+            ], "u8"),
+            CIRInstr::new("load_mem", Some("v"), vec![CIROperand::Var("ptr".into())], "u8"),
+            CIRInstr::new("call_builtin", None::<&str>, vec![
+                CIROperand::Var("putchar".into()),
+                CIROperand::Var("v".into()),
+            ], "void"),
+            CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+        ];
+        let bytes = compile_to_bytecode(&cir).expect("wrap add over u8 must compile");
+        assert!(!bytes.is_empty(), "bytecode should be non-empty");
+
+        let (out_a, in_a, st_a, er_a) = arcs();
+        let jit = BrainfuckCirJit::new(
+            Arc::clone(&out_a), in_a, st_a, Arc::clone(&er_a),
+            30_000, None, 1024 * 1024,
+        );
+        let result = jit.run(&bytes, &[]);
+        assert_eq!(result, Value::Null, "ret_void must return Null");
+        assert!(er_a.lock().unwrap().is_none(), "no error should be set");
+        let out = out_a.lock().unwrap().clone();
+        assert_eq!(out, vec![0u8], "255 + 1 must wrap to 0, got {out:?}");
+    }
+
+    #[test]
+    fn wrap_with_unsupported_width_returns_none() {
+        // The JIT runtime implements 8- and 32-bit wrapping adds only;
+        // anything else refuses so the interpreter (which masks every
+        // hint) takes over.
+        let cir = vec![
+            CIRInstr::new("int_add_wrap", Some("v"), vec![
+                CIROperand::Var("a".into()), CIROperand::Var("b".into()),
+            ], "i64"),
+        ];
+        assert!(compile_to_bytecode(&cir).is_none());
     }
 
     #[test]

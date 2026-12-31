@@ -51,8 +51,8 @@
 //! |---|---|
 //! | `>` | `const k 1 u32` + `add ptr ptr k u32` |
 //! | `<` | `const k 1 u32` + `sub ptr ptr k u32` |
-//! | `+` | `load_mem v ptr u8` + `const k 1 u8` + `add v v k u8` + `store_mem ptr v u8` |
-//! | `-` | `load_mem v ptr u8` + `const k 1 u8` + `sub v v k u8` + `store_mem ptr v u8` |
+//! | `+` | `load_mem v ptr u8` + `const k 1 u8` + `int_add_wrap v v k u8` + `store_mem ptr v u8` |
+//! | `-` | `load_mem v ptr u8` + `const k 1 u8` + `int_sub_wrap v v k u8` + `store_mem ptr v u8` |
 //! | `.` | `load_mem v ptr u8` + `call_builtin putchar v void` |
 //! | `,` | `call_builtin getchar () i64` → branch on `<0` (EOF): store `0`, else store the byte (`u8`) |
 //! | `[`…`]` | label loop_N_start + load_mem c ptr u8 + jmp_if_false c loop_N_end + body + jmp loop_N_start + label loop_N_end |
@@ -289,7 +289,7 @@ impl Compiler {
     /// ```text
     /// load_mem  v  ptr     u8
     /// const     k  1       u8
-    /// add/sub   v  v k     u8
+    /// int_add/sub_wrap v v k u8
     /// store_mem    ptr v   u8
     /// ```
     fn emit_cell_mutation(&mut self, inc: bool) {
@@ -300,7 +300,9 @@ impl Compiler {
             "u8",
         );
         self.emit("const", Some(IMM), vec![Operand::Int(1)], "u8");
-        let op = if inc { "add" } else { "sub" };
+        // Cells wrap mod-256 per LANG83 A1: the wrap op says so, so no
+        // VM flag is needed (the legacy `add` relied on `u8_wrap`).
+        let op = if inc { "int_add_wrap" } else { "int_sub_wrap" };
         self.emit(
             op,
             Some(VAL),
@@ -606,7 +608,7 @@ mod tests {
         // prologue + 4 cell-mutation instrs + epilogue
         assert_eq!(i[1].op, "load_mem");
         assert_eq!(i[2].op, "const");
-        assert_eq!(i[3].op, "add");
+        assert_eq!(i[3].op, "int_add_wrap");
         assert_eq!(i[4].op, "store_mem");
         assert_eq!(i[3].type_hint, "u8");
     }
@@ -614,7 +616,7 @@ mod tests {
     #[test]
     fn dec_emits_sub_not_add() {
         let i = instrs("-");
-        assert_eq!(i[3].op, "sub");
+        assert_eq!(i[3].op, "int_sub_wrap");
         assert_eq!(i[3].type_hint, "u8");
     }
 

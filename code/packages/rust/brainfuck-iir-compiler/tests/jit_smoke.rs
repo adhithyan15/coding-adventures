@@ -134,8 +134,8 @@ fn jit_brainfuck_multiply_2_times_3() {
 // ---------------------------------------------------------------------------
 
 /// `-.` decrements cell[0] (from 0 to 255 with u8 wraparound) and prints.
-/// Confirms the JIT path inherits the `VMCore::with_u8_wrap` semantics
-/// configured by the wrapper.
+/// Confirms the JIT path wraps cells by operation (`int_sub_wrap`), not by
+/// VM configuration.
 #[test]
 fn jit_brainfuck_u8_wraparound() {
     let (_, jit) = run_both("-.", b"", 100, None);
