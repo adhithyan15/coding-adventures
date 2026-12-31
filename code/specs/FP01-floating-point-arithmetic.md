@@ -148,6 +148,26 @@ Step 5: Round
         (round-to-nearest-even is the default IEEE 754 mode)
 ```
 
+#### Guard/round/sticky alignment in the Rust adders
+
+The direct and five-stage pipelined adders extend each significand by three
+low bits. After interpreting a subnormal's effective exponent as 1, the
+smaller exponent determines which extended significand to align. For an
+exponent gap of zero, alignment preserves those bits. For a gap between
+zero and the extended width, alignment shifts right and sets the sticky bit
+if any discarded bit was set. At or beyond the extended width, every bit
+is discarded, so the aligned significand is exactly 1 for a nonzero source
+and 0 for a zero source. The host integer shift is evaluated only when it
+is in range.
+
+The extended widths are 27 bits for FP32, 14 for FP16, and 11 for BF16.
+FP32 and BF16 exponent gaps can reach 253, whereas FP16 gaps are at most 29.
+The alignment rule applies in either operand order. For example, the FP32
+words `2b9d9ee4 + f10efc9f` must yield `f10efc9f`: the gap is 139, and
+the smaller operand contributes only its sticky bit. The normalizer and
+round-to-nearest-even stage process the resulting aligned significands
+using the existing format rules.
+
 ### FP Multiplication (fp_mul)
 
 ```
