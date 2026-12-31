@@ -1519,6 +1519,7 @@ members = [
   "ias-gatelevel",
   "edsac-simulator",
   "edsac-gatelevel",
+  "load",
   "openrisc1000-simulator",
   "openrisc1000-gatelevel",
   "pa-risc11-gatelevel",

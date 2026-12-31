@@ -1,0 +1,9 @@
+[package]
+name = "load"
+version = "0.1.0"
+edition = "2021"
+description = "VOS pool interface (VOS-C18): the streaming image-decoder contract — segment vocabulary, outcome enum, and the Loader trait"
+
+[lib]
+name = "load"
+path = "src/lib.rs"
