@@ -54,6 +54,21 @@
 use crate::formats::{FloatBits, make_nan, make_inf, make_zero};
 use crate::ieee754::{bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length};
 
+/// Align an extended significand of a supported format to a larger exponent.
+///
+/// At or beyond the significand width, the only bit left is the sticky bit.
+/// Testing that case first also keeps gaps of 64 or more out of host shifts.
+pub(crate) fn align_significand(mantissa: u64, gap: u32, width: u32) -> u64 {
+    if gap == 0 {
+        return mantissa;
+    }
+    if gap >= width {
+        return u64::from(mantissa != 0);
+    }
+    let discarded = mantissa & ((1u64 << gap) - 1);
+    (mantissa >> gap) | u64::from(discarded != 0)
+}
+
 /// Adds two floating-point numbers using the IEEE 754 algorithm.
 ///
 /// This implements the full addition algorithm:
@@ -165,39 +180,12 @@ pub fn fp_add(a: &FloatBits, b: &FloatBits) -> FloatBits {
     // Step 2: Align mantissas by shifting the smaller one right
     // ===================================================================
 
+    let width = fmt.mantissa_bits + 1 + guard_bits;
     let result_exp = if exp_a >= exp_b {
-        let exp_diff = (exp_a - exp_b) as u32;
-        if exp_diff > 0 && exp_diff < (fmt.mantissa_bits + 1 + guard_bits) {
-            let shifted_out = mant_b & ((1u64 << exp_diff) - 1);
-            let sticky = if shifted_out != 0 { 1u64 } else { 0 };
-            mant_b >>= exp_diff;
-            if sticky != 0 {
-                mant_b |= 1;
-            }
-        } else if exp_diff > 0 {
-            let sticky = if mant_b != 0 { 1u64 } else { 0 };
-            mant_b >>= exp_diff;
-            if sticky != 0 {
-                mant_b |= 1;
-            }
-        }
+        mant_b = align_significand(mant_b, (exp_a - exp_b) as u32, width);
         exp_a
     } else {
-        let exp_diff = (exp_b - exp_a) as u32;
-        if exp_diff > 0 && exp_diff < (fmt.mantissa_bits + 1 + guard_bits) {
-            let shifted_out = mant_a & ((1u64 << exp_diff) - 1);
-            let sticky = if shifted_out != 0 { 1u64 } else { 0 };
-            mant_a >>= exp_diff;
-            if sticky != 0 {
-                mant_a |= 1;
-            }
-        } else if exp_diff > 0 {
-            let sticky = if mant_a != 0 { 1u64 } else { 0 };
-            mant_a >>= exp_diff;
-            if sticky != 0 {
-                mant_a |= 1;
-            }
-        }
+        mant_a = align_significand(mant_a, (exp_b - exp_a) as u32, width);
         exp_b
     };
     let mut result_exp = result_exp;

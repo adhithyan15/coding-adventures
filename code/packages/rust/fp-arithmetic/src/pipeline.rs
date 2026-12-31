@@ -57,6 +57,7 @@
 //! clock edge.
 
 use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero};
+use crate::fp_adder::align_significand;
 use crate::ieee754::{bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length};
 
 // =========================================================================
@@ -240,33 +241,12 @@ impl PipelinedFPAdder {
         let (mut mant_a, mut mant_b) = (data.mant_a, data.mant_b);
         let guard_bits = data.guard_bits;
 
+        let width = f.mantissa_bits + 1 + guard_bits;
         let result_exp = if data.exp_a >= data.exp_b {
-            let exp_diff = (data.exp_a - data.exp_b) as u32;
-            if exp_diff > 0 {
-                if exp_diff < (f.mantissa_bits + 1 + guard_bits) {
-                    let shifted_out = mant_b & ((1u64 << exp_diff) - 1);
-                    mant_b >>= exp_diff;
-                    if shifted_out != 0 { mant_b |= 1; }
-                } else {
-                    let sticky = if mant_b != 0 { 1u64 } else { 0 };
-                    mant_b >>= exp_diff;
-                    if sticky != 0 { mant_b |= 1; }
-                }
-            }
+            mant_b = align_significand(mant_b, (data.exp_a - data.exp_b) as u32, width);
             data.exp_a
         } else {
-            let exp_diff = (data.exp_b - data.exp_a) as u32;
-            if exp_diff > 0 {
-                if exp_diff < (f.mantissa_bits + 1 + guard_bits) {
-                    let shifted_out = mant_a & ((1u64 << exp_diff) - 1);
-                    mant_a >>= exp_diff;
-                    if shifted_out != 0 { mant_a |= 1; }
-                } else {
-                    let sticky = if mant_a != 0 { 1u64 } else { 0 };
-                    mant_a >>= exp_diff;
-                    if sticky != 0 { mant_a |= 1; }
-                }
-            }
+            mant_a = align_significand(mant_a, (data.exp_b - data.exp_a) as u32, width);
             data.exp_b
         };
 

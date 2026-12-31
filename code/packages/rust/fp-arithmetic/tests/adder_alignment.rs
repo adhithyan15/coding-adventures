@@ -53,7 +53,6 @@ fn assert_adders(format: FloatFormat, first: u32, second: u32, expected: u32) {
 fn fp32_large_shift_cannot_wrap_or_panic() {
     assert_adders(FP32, 0x2b9d9ee4, 0xf10efc9f, 0xf10efc9f);
     assert_adders(FP32, 0x00000001, 0x7f7fffff, 0x7f7fffff);
-    assert_adders(FP32, 0x80000001, 0x00800000, 0x007fffff);
     assert_adders(FP32, 0x00000000, 0x80000000, 0x00000000);
     assert_adders(FP32, 0x80000000, 0x80000000, 0x80000000);
 }

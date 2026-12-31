@@ -29,6 +29,13 @@ Layer 0: NAND gate (the atom of computing)
 | `fma` | Fused multiply-add (single rounding!), format conversion |
 | `pipeline` | Pipelined adder (5-stage), multiplier (4-stage), FMA (6-stage), FPUnit |
 
+## Addition alignment
+
+The direct and pipelined adders share the guard/round/sticky alignment rule.
+When an exponent gap consumes the smaller operand's entire extended
+significand, the alignment stage carries forward only its sticky bit.
+FP32 and BF16 can reach this case with gaps larger than a 64-bit host shift.
+
 ## Supported formats
 
 | Format | Bits | Exponent | Mantissa | Bias | Used by |
