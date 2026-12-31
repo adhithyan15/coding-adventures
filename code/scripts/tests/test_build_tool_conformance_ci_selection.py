@@ -78,13 +78,39 @@ class BuildToolConformanceCISelectionTests(unittest.TestCase):
 
     def test_neutral_gate_does_not_include_optional_port_roots(self) -> None:
         neutral = self.registry[NEUTRAL]
-        self.assertEqual(set(neutral["packages"]), {"go/programs/build-tool", "ocaml/programs/build-tool"})
+        self.assertEqual(neutral.get("packages", []), [])
+        self.assertIn("code/programs/go/build-tool/**", neutral["paths"])
+        self.assertIn("code/programs/ocaml/build-tool/**", neutral["paths"])
+        self.assertTrue(SHARED_INPUTS.issubset(neutral["paths"]))
         self.assertFalse(any("/java/" in path or "/kotlin/" in path or "/dart/" in path for path in neutral["paths"]))
         for language, gate_id in PORTS.items():
             gate = self.registry[gate_id]
             self.assertEqual(set(gate["packages"]), {f"{language}/programs/build-tool"})
             self.assertTrue(set(gate["paths"]).isdisjoint(SHARED_INPUTS))
             self.assertIn(f"code/programs/{language}/build-tool/**", gate["paths"])
+
+    def test_graph_only_closure_does_not_select_shared_python_step(self) -> None:
+        affected = {"ocaml/programs/build-tool"}
+        for path in (
+            "code/packages/ocaml/graph/src/coding_adventures_graph.ml",
+            "code/packages/ocaml/graph/CHANGELOG.d/00020-BIPARTITE-QUERY-6cfb5b47.md",
+        ):
+            with self.subTest(path=path):
+                self.assertNotIn(NEUTRAL, selected(self.registry, affected, [path]))
+
+    def test_direct_go_and_ocaml_build_tool_source_selects_shared_step(self) -> None:
+        for language, path in (
+            ("go", "code/programs/go/build-tool/change_kinds.go"),
+            ("ocaml", "code/programs/ocaml/build-tool/src/coding_adventures_build_tool.ml"),
+        ):
+            with self.subTest(language=language):
+                self.assertIn(NEUTRAL, selected(self.registry, set(), [path]))
+
+    def test_near_direct_build_tool_path_does_not_select_shared_step(self) -> None:
+        self.assertNotIn(
+            NEUTRAL,
+            selected(self.registry, set(), ["code/programs/ocaml/build-tooling/src/main.ml"]),
+        )
 
     def test_workflow_runs_and_verifies_each_lane_from_its_own_output(self) -> None:
         for language, gate_id in PORTS.items():

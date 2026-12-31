@@ -573,11 +573,9 @@
     "contracts-build-tool-conformance": {
       "scope": "step",
       "description": "Build-tool conformance corpus and execution contract validation.",
-      "packages": [
-        "go/programs/build-tool",
-        "ocaml/programs/build-tool"
-      ],
       "paths": [
+        "code/programs/go/build-tool/**",
+        "code/programs/ocaml/build-tool/**",
         "code/specs/fixtures/build-tool-v1/**",
         "code/specs/schemas/build-plan-v1.schema.json",
         "code/specs/build-plan-v1.md",
