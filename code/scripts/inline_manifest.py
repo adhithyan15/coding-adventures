@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
+from itertools import chain
 
 COMMAND_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 WINDOWS_DEVICE = re.compile(
@@ -149,27 +150,36 @@ def _canonical_module_path(path: str) -> bool:
     return "%" not in path and "#" not in path and _canonical_archive_path(path)
 
 
-def check_npm_artifact_layout(packed_files: Mapping[str, bytes]) -> None:
-    """Admit package-relative regular members for the VER31f §5.2 layout.
+def check_npm_artifact_layout(
+    packed_files: Mapping[str, bytes], *, packed_directories: Iterable[str]
+) -> None:
+    """Admit package-relative members for the VER31f §5.2 layout.
 
     The bounded archive reader has already checked the package/ root, link
     types, duplicate names, and file-versus-directory conflicts. Check the
-    layout across all files before any one target is used by a resolver.
+    layout across regular files and explicit directories before a resolver
+    uses any of the file targets.
     """
     if "package.json" not in packed_files:
         raise InlineManifestError("F8b: packed root manifest is missing")
 
     paths: dict[tuple[str, ...], tuple[str, ...]] = {}
-    for member in packed_files:
+    members = chain(
+        ((path, False) for path in packed_files),
+        ((path, True) for path in packed_directories),
+    )
+    for member, directory in members:
         if not _canonical_archive_path(member):
             raise InlineManifestError("F8b: packed member has a noncanonical path")
         parts = tuple(member.split("/"))
         key = tuple(_extraction_key(part) for part in parts)
         if "node_modules" in key:
             raise InlineManifestError("F8b: packed paths must not name node_modules")
-        if "package.json" in key and member != "package.json":
+        if "package.json" in key and (member != "package.json" or directory):
             raise InlineManifestError("F8b: only the root package manifest is allowed")
-        if parts[-1] != "LICENSE" and not member.endswith(PACKED_SUFFIXES):
+        if key[0] in ("binding.gyp", "npm-shrinkwrap.json"):
+            raise InlineManifestError("F8b: packed installer metadata is not allowed")
+        if not directory and parts[-1] != "LICENSE" and not member.endswith(PACKED_SUFFIXES):
             raise InlineManifestError("F8b: packed file type is outside the release profile")
         if any(
             len(part.split(".", 1)[0]) <= 8 and WINDOWS_SHORT_NAME.fullmatch(part)
