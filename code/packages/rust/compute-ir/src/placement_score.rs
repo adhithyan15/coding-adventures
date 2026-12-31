@@ -4,7 +4,10 @@
 //! same walk can record both which buffers overlap in memory and which
 //! timed operation made the bytes in each buffer ready.
 
-use crate::{ComputeGraph, ComputeIrError, ExecutorId, PlacedOp, Residency};
+use crate::{
+    memory_domains::DomainLedger, ComputeGraph, ComputeIrError, ExecutorId, MemoryDomainError,
+    MemoryDomainId, MemoryDomainScore, PlacedOp, Residency,
+};
 use matrix_ir::{Op, TensorId};
 use std::collections::{BTreeMap, HashMap};
 
@@ -103,8 +106,33 @@ impl ComputeGraph {
     /// This passes through the ComputeIR validator, reads the placement
     /// without modifying it, and makes no calls to executors.
     pub fn placement_score(&self) -> Result<PlacementScore, PlacementScoreError> {
+        Ok(self.analyze_placement(None)?.score)
+    }
+
+    /// Score a serial buffer schedule with optional shared executor groups.
+    ///
+    /// Each executor belongs to at most one selected domain. Unmapped
+    /// executors remain in the ordinary placement score. A shared domain
+    /// counts distinct live residencies even during transfers within it.
+    pub fn placement_score_with_domains(
+        &self,
+        membership: &BTreeMap<ExecutorId, MemoryDomainId>,
+    ) -> Result<MemoryDomainScore, MemoryDomainError> {
+        let analysis = self
+            .analyze_placement(Some(membership))
+            .map_err(MemoryDomainError::Placement)?;
+        Ok(MemoryDomainScore {
+            placement: analysis.score,
+            domains: analysis.domains.finish()?,
+        })
+    }
+
+    fn analyze_placement<'a>(
+        &'a self,
+        membership: Option<&'a BTreeMap<ExecutorId, MemoryDomainId>>,
+    ) -> Result<Analysis<'a>, PlacementScoreError> {
         self.validate().map_err(PlacementScoreError::InvalidGraph)?;
-        Analysis::new(self)?.run()
+        Analysis::new(self, membership)?.run()
     }
 }
 
@@ -134,10 +162,14 @@ struct Analysis<'a> {
     timing_nodes: Vec<Option<TimingNode>>,
     last_on_critical_path: Option<usize>,
     score: PlacementScore,
+    domains: DomainLedger<'a>,
 }
 
 impl<'a> Analysis<'a> {
-    fn new(graph: &'a ComputeGraph) -> Result<Self, PlacementScoreError> {
+    fn new(
+        graph: &'a ComputeGraph,
+        membership: Option<&'a BTreeMap<ExecutorId, MemoryDomainId>>,
+    ) -> Result<Self, PlacementScoreError> {
         let tensor_bytes = graph
             .tensors
             .iter()
@@ -155,6 +187,7 @@ impl<'a> Analysis<'a> {
             live: HashMap::new(),
             timing_nodes: vec![None; graph.ops.len()],
             last_on_critical_path: None,
+            domains: DomainLedger::new(membership),
             score: PlacementScore {
                 op_estimates_ns: vec![None; graph.ops.len()],
                 ..PlacementScore::default()
@@ -178,7 +211,7 @@ impl<'a> Analysis<'a> {
         Ok(analysis)
     }
 
-    fn run(mut self) -> Result<PlacementScore, PlacementScoreError> {
+    fn run(mut self) -> Result<Self, PlacementScoreError> {
         for (index, op) in self.graph.ops.iter().enumerate() {
             match op {
                 PlacedOp::Alloc { residency, bytes } => {
@@ -197,6 +230,7 @@ impl<'a> Analysis<'a> {
                         .get_mut(&residency.executor)
                         .unwrap()
                         .end_live_bytes -= buffer.bytes;
+                    self.domains.free(residency.executor, buffer.bytes);
                 }
                 PlacedOp::Compute { op, timing, .. } => {
                     self.compute(index, op, timing.estimated_ns)?;
@@ -245,7 +279,7 @@ impl<'a> Analysis<'a> {
             }
             self.score.critical_path.reverse();
         }
-        Ok(self.score)
+        Ok(self)
     }
 
     fn bytes(&self, tensor: TensorId) -> u64 {
@@ -299,6 +333,7 @@ impl<'a> Analysis<'a> {
             footprint.peak_at_op = op_index;
         }
         self.live.insert(residency, Buffer { bytes, ready });
+        self.domains.allocate(residency.executor, bytes, op_index);
         Ok(())
     }
 

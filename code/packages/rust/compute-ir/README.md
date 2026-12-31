@@ -206,6 +206,17 @@ optimistic dependency bound. Compare it with the serial estimate to
 find independent work. Device queues, shared links, scratch, staging,
 and transfers outside of the placed schedule require separate evidence.
 
+### Shared memory domains
+
+Use `graph.placement_score_with_domains(&membership)?` to group executor
+footprints by logical memory domain. A shared domain peaks at the largest
+combined total live at one point in the schedule. Both copies of a tensor
+count while their source and destination buffers are live. Executors
+outside the mapping remain in the ordinary placement score.
+
+`score.check_budgets(&available_bytes)?` checks inclusive logical limits.
+The application supplies the mapping and handles physical memory reservation.
+
 ## Out of scope (V1)
 
 Reserved for later versions:

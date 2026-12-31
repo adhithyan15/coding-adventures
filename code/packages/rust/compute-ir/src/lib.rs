@@ -47,6 +47,7 @@ mod validate;
 mod dump;
 mod wire;
 mod placement_score;
+mod memory_domains;
 
 pub use placement::{
     BufferId, ExecutorId, KernelId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
@@ -55,6 +56,9 @@ pub use placement::{
 pub use graph::ComputeGraph;
 pub use validate::ComputeIrError;
 pub use placement_score::{ExecutorFootprint, PlacementScore, PlacementScoreError, TransferScore};
+pub use memory_domains::{
+    MemoryDomainError, MemoryDomainFootprint, MemoryDomainId, MemoryDomainScore,
+};
 
 /// Wire format version for `ComputeGraph`.  Distinct from `matrix-ir`'s
 /// version because the layouts are different.
