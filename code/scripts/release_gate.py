@@ -81,6 +81,7 @@ Subcommands
 ``notes``      render release notes from ``gate.json``
 ``assurance``  write or ``--check`` the package's ``ASSURANCE.md``
 ``verify-tag`` verify a hardware-key-signed release tag (section 9.1)
+``compare-npm-rebuild`` compare an uploaded npm archive with its rebuild (F8c)
 
 Only the Python standard library is used: the gate must not trust a
 third-party package to decide what is trustworthy.
@@ -930,6 +931,7 @@ class InspectedArtifact:
     members: dict[str, bytes]
     sha256: str
     length: int
+    modes: dict[str, int]
 
 
 @contextmanager
@@ -1101,6 +1103,7 @@ def _artifact_stamp(info: os.stat_result) -> tuple[int, ...]:
 def _inspect_archive_input(root, source) -> InspectedArtifact:
     """Existing bounded archive algorithm over explicitly borrowed operations."""
     out: dict[str, bytes] = {}
+    modes: dict[str, int] = {}
     # None denotes an inferred directory, True an explicit directory, False a
     # file. One bounded index avoids storing every ancestor in separate maps.
     paths: dict[str, bool | None] = {}
@@ -1201,7 +1204,9 @@ def _inspect_archive_input(root, source) -> InspectedArtifact:
                 else:
                     if size > MAX_ARTIFACT_MEMBER_BYTES or total + size > MAX_ARTIFACT_PAYLOAD_BYTES:
                         raise GateError("ARTIFACT", "archive payload budget exceeded")
-                    out[path[len(root) + 1:]] = _artifact_body(expanded, size)
+                    relative = path[len(root) + 1:]
+                    out[relative] = _artifact_body(expanded, size)
+                    modes[relative] = info.mode
                     total += size
                 pending_pax, pending_name, pending = {}, None, False
                 global_pending = False
@@ -1211,7 +1216,7 @@ def _inspect_archive_input(root, source) -> InspectedArtifact:
         if not out:
             raise GateError("ARTIFACT", "empty artifact")
         assert raw.digest is not None
-        return InspectedArtifact(out, raw.digest.hexdigest(), raw.length)
+        return InspectedArtifact(out, raw.digest.hexdigest(), raw.length, modes)
     except GateError:
         raise
     except (OSError, EOFError, ValueError, UnicodeError, tarfile.TarError, zlib.error):
@@ -1251,6 +1256,28 @@ def inspect_artifact(artifact: Path, *, expected_root: str | None = None) -> Ins
 def artifact_members(artifact: Path) -> dict[str, bytes]:
     """Convenience inspection; the gate uses the complete one-read identity."""
     return inspect_artifact(artifact).members
+
+
+def compare_npm_rebuilds(uploaded: InspectedArtifact, rebuilt: InspectedArtifact) -> dict:
+    """F8c. Verify compressed identity and report the first file-level difference."""
+    title = "npm rebuild identity"
+    if uploaded.length == rebuilt.length and uploaded.sha256 == rebuilt.sha256:
+        return _check("F8c", title, "pass", "compressed bytes match")
+    for path in sorted(uploaded.members.keys() | rebuilt.members.keys()):
+        if path not in uploaded.members:
+            detail = f"missing file {path!a}"
+        elif path not in rebuilt.members:
+            detail = f"unexpected file {path!a}"
+        elif uploaded.modes[path] != rebuilt.modes[path]:
+            detail = f"mode differs at {path!a}"
+        elif uploaded.members[path] != rebuilt.members[path]:
+            detail = f"bytes differ at {path!a}"
+        else:
+            continue
+        return _check("F8c", title, "fail", detail)
+    # Identical files still leave a different tar order, tar metadata, or
+    # gzip representation. The release requires the exact packed bytes.
+    return _check("F8c", title, "fail", "archive bytes differ despite matching files")
 
 
 def check_artifact(members: dict[str, bytes], report_bytes: bytes, assurance_bytes: bytes) -> dict:
@@ -2098,6 +2125,14 @@ def cmd_verify_tag(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compare_npm_rebuild(args: argparse.Namespace) -> int:
+    uploaded = inspect_artifact(Path(args.uploaded), expected_root="package")
+    rebuilt = inspect_artifact(Path(args.rebuilt), expected_root="package")
+    result = compare_npm_rebuilds(uploaded, rebuilt)
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["status"] == "pass" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--repo-root", default=str(REPO_ROOT))
@@ -2136,6 +2171,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("lane-report", help="print the parent report path of a lane package")
     p.add_argument("--package", required=True)
     p.set_defaults(func=cmd_lane_report)
+
+    p = sub.add_parser("compare-npm-rebuild", help="verify exact npm archive bytes against a rebuild")
+    p.add_argument("--uploaded", required=True)
+    p.add_argument("--rebuilt", required=True)
+    p.set_defaults(func=cmd_compare_npm_rebuild)
 
     p = sub.add_parser("verify-tag", help="verify a hardware-key-signed release tag")
     p.add_argument("--tag", required=True)

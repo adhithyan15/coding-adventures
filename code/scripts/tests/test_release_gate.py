@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import copy
 import dataclasses
+import gzip
 import io
 import json
 import os
@@ -573,6 +574,43 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(rg.check_artifact(members, b"R", b"A")["status"], "pass")
             self.assertEqual(rg.check_artifact(members, b"R2", b"A")["status"], "fail")
             self.assertEqual(rg.check_artifact(members, b"R", b"stale")["status"], "fail")
+
+    def test_npm_rebuild_accepts_only_exact_packed_bytes(self) -> None:
+        def archive(entries: list[tuple[str, bytes, int]]) -> bytes:
+            stream = io.BytesIO()
+            with (
+                gzip.GzipFile(fileobj=stream, mode="wb", mtime=0) as compressed,
+                tarfile.open(fileobj=compressed, mode="w") as tar,
+            ):
+                for path, data, mode in entries:
+                    entry = tarfile.TarInfo(f"package/{path}")
+                    entry.size, entry.mode = len(data), mode
+                    tar.addfile(entry, io.BytesIO(data))
+            return stream.getvalue()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, rebuilt = root / "uploaded.tgz", root / "rebuilt.tgz"
+            files = [("README.md", b"docs\n", 0o644), ("dist/cli.js", b"export {};\n", 0o755)]
+            rebuilt.write_bytes(archive(files))
+            cases = (
+                (files, "pass", "compressed bytes match"),
+                (files[::-1], "fail", "archive bytes differ"),
+                (files[:1], "fail", "missing file 'dist/cli.js'"),
+                (files + [("extra", b"added", 0o644)], "fail", "unexpected file 'extra'"),
+                (files[:1] + [("dist/cli.js", b"export {};\n", 0o644)], "fail", "mode differs at 'dist/cli.js'"),
+                (files[:1] + [("dist/cli.js", b"export { one };\n", 0o755)], "fail", "bytes differ at 'dist/cli.js'"),
+            )
+            for entries, status, detail in cases:
+                with self.subTest(detail=detail):
+                    first.write_bytes(archive(entries))
+                    result = rg.compare_npm_rebuilds(
+                        rg.inspect_artifact(first, expected_root="package"),
+                        rg.inspect_artifact(rebuilt, expected_root="package"),
+                    )
+                    self.assertEqual(result["status"], status)
+                    self.assertIn(detail, result["detail"])
+                    self.assertEqual(result["id"], "F8c")
 
     def test_unsafe_members_refused(self) -> None:
         for data in (_tgz({"package/../../evil": b"x"}), _tgz({"/abs": b"x"}),
