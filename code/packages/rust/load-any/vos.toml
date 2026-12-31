@@ -1,0 +1,3 @@
+class = "C"
+kind = "any"
+coverage-floor = 95

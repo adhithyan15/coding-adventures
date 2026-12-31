@@ -1,0 +1,12 @@
+[package]
+name = "load-any"
+version = "0.1.0"
+edition = "2021"
+description = "VOS pool evidence (VOS-C18 a): the oracle-driven loader — every contract-legal outcome for fuzz and X3, not shippable"
+
+[lib]
+name = "load_any"
+path = "src/lib.rs"
+
+[dependencies]
+load = { path = "../load" }

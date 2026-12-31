@@ -10190,6 +10190,13 @@ name = "load"
 version = "0.1.0"
 
 [[package]]
+name = "load-any"
+version = "0.1.0"
+dependencies = [
+ "load",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
