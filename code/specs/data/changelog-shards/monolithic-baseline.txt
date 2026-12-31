@@ -4211,7 +4211,6 @@ code/packages/rust/matlab-repl
 code/packages/rust/matlab-runtime
 code/packages/rust/matlab-to-semantic-ir
 code/packages/rust/matrix
-code/packages/rust/matrix-cpu
 code/packages/rust/matrix-cuda
 code/packages/rust/matrix-ir
 code/packages/rust/matrix-ir-json
@@ -4286,7 +4285,6 @@ code/packages/rust/music-machine-ffi
 code/packages/rust/musical-instruments
 code/packages/rust/native-debug-info
 code/packages/rust/network-stack
-code/packages/rust/neural-framework
 code/packages/rust/neural-learning-capi
 code/packages/rust/nib-clr-compiler
 code/packages/rust/nib-compiler

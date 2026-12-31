@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+pub mod paged_state;
+
 use coding_adventures_bounded_json::{self as json, JsonNumber, JsonValue};
 use matrix::Matrix;
 use std::fmt;

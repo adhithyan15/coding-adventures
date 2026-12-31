@@ -51,8 +51,24 @@ The odd cell is its 17-bit senior half; the even cell is its 18-bit junior
 half including the sandwich digit. Direct reads and writes are checked.
 
 Instruction fetch must remain inside the installed program range. Addresses
-do not wrap. A terminal fall-through therefore becomes a typed fault on the
-next step instead of silently returning to location zero.
+do not wrap. An E/G branch that retires at SCR 1023 may transfer to a
+representable target such as location zero; the successful trace records that
+target in `pc_after`. If an E/G order does not transfer at physical SCR 1023, the
+step returns `SequenceControlOverflow` and preserves the complete pre-step
+frame. A successful fall-through or branch to a location outside the installed
+image but inside memory retires first; the following step returns
+`FetchOutsideProgram` and preserves the committed frame. These are distinct
+sequence-overflow and installed-image-fetch boundaries.
+
+The paired E/G boundary test uses a one-word image at origins 17, 1022 and
+1023, target zero or the current SCR, and raw 71-bit accumulator values
+0, `2^70−1`, `2^70`, and `2^71−1`. It compares both implementations against
+independent complete-frame and trace literals. The matrix has 24 taken branch
+retirements, 16 successful fall-through retirements, and 8 immediate
+`SequenceControlOverflow` errors that leave the full frame unchanged. Of the
+successful retirements, a next step repeats 12 self-branches and reports 28
+`FetchOutsideProgram` errors. This is simulator behavior coverage, not a
+claim about physical EDSAC hardware.
 
 ## Instruction format
 

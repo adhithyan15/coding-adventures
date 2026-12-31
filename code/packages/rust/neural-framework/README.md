@@ -39,6 +39,21 @@ streams for reproducibility, not cryptography. Training/model sizes are
 caller-owned: this is a small CPU reference framework, not a hostile workload
 scheduler or a measured large-model backend.
 
+### Paged weights and optimizer state
+
+Use `paged_state::PagedState` for a model whose host selects one page for each
+update. It lends the selected page's weights for inference and supplies private
+weights and optimizer slices to the training callback. Supply a `Backing`
+at the application boundary to read records, stage the next page, and publish
+the manifest. Reopen with the same profile and resubmit the exact request
+after interrupted or unresolved publication. The latest committed request is
+acknowledged without reading its page.
+
+The host defines optimizer arithmetic, training and data identity, and the
+request fingerprint. The [paged-state spec](../../../specs/NN38a-rust-paged-state.md)
+defines record extents, working-set limits, publication outcomes, and how an
+application can assemble a Unix file backing.
+
 From this package, in the real Rust workspace:
 
 ```sh
