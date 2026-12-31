@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:918eda02436c8c13cffce21dac2ef04e343c97f1586d84a368ade08809daafe8",
+  "contentId": "sha256:afed827df21d6b1ddb740acac60edb551721e853779fd8d06f6c6fafc2ab3da0",
   "stages": [
     {
       "id": "source",
@@ -41,18 +41,18 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 53940,
-      "sha256": "4895ae497128db7b4fe3a057325d05f38550a417e87dfe43d04f246ae73cf62c"
+      "bytes": 53875,
+      "sha256": "879cc11b9a998cb1a44111c6f739e1e57a8fa1943b7bde25754dd768a299345e"
     },
     {
       "path": "factory/lessons/index.html",
-      "bytes": 63681,
-      "sha256": "38254781b8589f91414c9ee270466c53ed963372ac55626d1522fba457c63bee"
+      "bytes": 63552,
+      "sha256": "bdb23c6d45794302d0996b16a1cd561879cf60166fd8bc91aa02927d26e6eb3e"
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 39813,
-      "sha256": "b45ff9b0ef3140cb506ea301c59538680f915ec97e2fcf561f38c53c1f0db166"
+      "bytes": 39687,
+      "sha256": "d8014bdbf8e3eb08025301884841d49cd633e76355388439116f56b7ca0012cd"
     },
     {
       "path": "factory/playbook/index.html",
@@ -331,8 +331,8 @@
     },
     {
       "path": "products/neural/index.html",
-      "bytes": 35961,
-      "sha256": "3be1318a58c5b10a3baed00a89d53627273dedeb681a253406628ff6fb4936c3"
+      "bytes": 35881,
+      "sha256": "7e6f6cba22b57c06732ac496a76619e7c04778518ab535b3adf84e6c27fe3c2e"
     },
     {
       "path": "products/nib/index.html",
@@ -11636,8 +11636,8 @@
     },
     {
       "path": "products/release-pipeline/index.html",
-      "bytes": 33942,
-      "sha256": "0847362631872e8f210595bc1242def1008fe67dcc5822375264156ebdccdfca"
+      "bytes": 33398,
+      "sha256": "d4dd259ad3e44f615a2edefa9369cc9a2e4f592ce44cfadfddca29bd1134f045"
     },
     {
       "path": "products/safex/index.html",
@@ -11696,8 +11696,8 @@
     },
     {
       "path": "products/vintage-cpus/index.html",
-      "bytes": 32364,
-      "sha256": "aa172d9c3cd29926f8488a9ad5bb1235ee5aaa893cd85e807252f3d097984ede"
+      "bytes": 31174,
+      "sha256": "16cbe182dcb824f59f54255780bde8c1d175c27af767e8f3c6b8a7f8048ca325"
     },
     {
       "path": "products/visicalc/index.html",

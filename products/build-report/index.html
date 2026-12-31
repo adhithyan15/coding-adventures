@@ -31,14 +31,14 @@
   <main id="main">
     <header class="page-head"><h1>Build report</h1>
     <p class="lede">This site is built by Forme. The report lists the pipeline stages and the sha256 of every page, so a reader can check the bytes they were served. The same data is available as <a href="/coding-adventures/products/build-report.json">JSON</a>. No timings or machine details are recorded, so two clean builds publish the same report.</p></header>
-    <section aria-labelledby="report-id"><h2 id="report-id">Content id</h2><p><code>sha256:918eda02436c8c13cffce21dac2ef04e343c97f1586d84a368ade08809daafe8</code></p></section>
+    <section aria-labelledby="report-id"><h2 id="report-id">Content id</h2><p><code>sha256:afed827df21d6b1ddb740acac60edb551721e853779fd8d06f6c6fafc2ab3da0</code></p></section>
     <section aria-labelledby="report-stages"><h2 id="report-stages">Stages</h2><ol><li><code>source</code> <span class="muted">@coding-adventures/forme-source-fs</span></li><li><code>parse</code> <span class="muted">@coding-adventures/site-products-parse</span></li><li><code>resolve-assets</code> <span class="muted">@coding-adventures/forme-resolve-asset-refs-fs</span></li><li><code>route</code> <span class="muted">@coding-adventures/forme-router</span></li><li><code>render</code> <span class="muted">@coding-adventures/site-products-render</span></li><li><code>load-assets</code> <span class="muted">@coding-adventures/forme-load-assets-fs</span></li><li><code>emit</code> <span class="muted">@coding-adventures/forme-emit-site-fs</span></li></ol></section>
     <section aria-labelledby="report-outputs"><h2 id="report-outputs">Outputs</h2>
     <table><thead><tr><th scope="col">Path</th><th scope="col">Bytes</th><th scope="col">sha256</th></tr></thead><tbody>
 <tr><td><code>about/index.html</code></td><td>11315</td><td><code>8c0de31aa76932e722af454b206c114557430e4035661c6dbbe187f2a49ec8e4</code></td></tr>
-<tr><td><code>factory/index.html</code></td><td>53940</td><td><code>4895ae497128db7b4fe3a057325d05f38550a417e87dfe43d04f246ae73cf62c</code></td></tr>
-<tr><td><code>factory/lessons/index.html</code></td><td>63681</td><td><code>38254781b8589f91414c9ee270466c53ed963372ac55626d1522fba457c63bee</code></td></tr>
-<tr><td><code>factory/now-building/index.html</code></td><td>39813</td><td><code>b45ff9b0ef3140cb506ea301c59538680f915ec97e2fcf561f38c53c1f0db166</code></td></tr>
+<tr><td><code>factory/index.html</code></td><td>53875</td><td><code>879cc11b9a998cb1a44111c6f739e1e57a8fa1943b7bde25754dd768a299345e</code></td></tr>
+<tr><td><code>factory/lessons/index.html</code></td><td>63552</td><td><code>bdb23c6d45794302d0996b16a1cd561879cf60166fd8bc91aa02927d26e6eb3e</code></td></tr>
+<tr><td><code>factory/now-building/index.html</code></td><td>39687</td><td><code>d8014bdbf8e3eb08025301884841d49cd633e76355388439116f56b7ca0012cd</code></td></tr>
 <tr><td><code>factory/playbook/index.html</code></td><td>25051</td><td><code>be46bddcda1e36ae867b6a4c4060eae71f639f250cc7ffd37bb0b57c955ac2d3</code></td></tr>
 <tr><td><code>products/adjudication/index.html</code></td><td>38903</td><td><code>6cf5c169881ae14856c1a040650d27750941656d7f119e62ba7b017e85f11fca</code></td></tr>
 <tr><td><code>products/algol-60/index.html</code></td><td>30135</td><td><code>50d47ff2ac35308780caf4e9bbe000a6c7b50908e64121e86b768c9124604c7a</code></td></tr>
@@ -94,7 +94,7 @@
 <tr><td><code>products/mermaid/index.html</code></td><td>32425</td><td><code>d4dd585a4c1f88e413733e6ed175ecf50461a4d00582e221edec251dacf03e6f</code></td></tr>
 <tr><td><code>products/mini-redis/index.html</code></td><td>23679</td><td><code>b7d8e4e8c388c502f8d5178cf931fc55040ba7a9dd159b15eec1f17f92e8a7f5</code></td></tr>
 <tr><td><code>products/mosaic/index.html</code></td><td>27836</td><td><code>b52338b0565d5fdfd224e618014f546496b1bb66cf7227fff1c9188f6759d452</code></td></tr>
-<tr><td><code>products/neural/index.html</code></td><td>35961</td><td><code>3be1318a58c5b10a3baed00a89d53627273dedeb681a253406628ff6fb4936c3</code></td></tr>
+<tr><td><code>products/neural/index.html</code></td><td>35881</td><td><code>7e6f6cba22b57c06732ac496a76619e7c04778518ab535b3adf84e6c27fe3c2e</code></td></tr>
 <tr><td><code>products/nib/index.html</code></td><td>43501</td><td><code>298b21414120bafab9a8d83ae83cd74d3d9cbde3f17cda6e24ce15e4ff1400e2</code></td></tr>
 <tr><td><code>products/nibble-4/index.html</code></td><td>51056</td><td><code>50022bd32a099cb131fe8551544f25380c2a3a2fd29a7d08705ec45da25e5a22</code></td></tr>
 <tr><td><code>products/package-index/a/index.html</code></td><td>20429</td><td><code>8f31eea13e400f2de55280690f32c50bca2669c707fa08a51f4b14b60fd32596</code></td></tr>
@@ -2355,7 +2355,7 @@
 <tr><td><code>products/packages/zwave-serial-api/index.html</code></td><td>13925</td><td><code>d2534cf2bc573f7eaf54677b9a5f1f58cca5a3b30ed62f4d9728c598805456fb</code></td></tr>
 <tr><td><code>products/paint-vm/index.html</code></td><td>36233</td><td><code>a82db70904d18f2086a9567dee846b0051f69d05acbca3646a5fed7118d18cf1</code></td></tr>
 <tr><td><code>products/proof-kernel/index.html</code></td><td>29499</td><td><code>dbad84cbcbafe2b27377141d12e32b4be710ab5b3ffcee7e8aeb9e916041e02d</code></td></tr>
-<tr><td><code>products/release-pipeline/index.html</code></td><td>33942</td><td><code>0847362631872e8f210595bc1242def1008fe67dcc5822375264156ebdccdfca</code></td></tr>
+<tr><td><code>products/release-pipeline/index.html</code></td><td>33398</td><td><code>d4dd259ad3e44f615a2edefa9369cc9a2e4f592ce44cfadfddca29bd1134f045</code></td></tr>
 <tr><td><code>products/safex/index.html</code></td><td>31774</td><td><code>c25b2146be0e941894364c2fe749d555f2d6399f07b330ed2691519b4a23e19d</code></td></tr>
 <tr><td><code>products/semantic-ir/index.html</code></td><td>30704</td><td><code>dbc34a660f39def959b40d262e4a6f813548f5c75ea2cc668634c4b93fd792bb</code></td></tr>
 <tr><td><code>products/smart-home/index.html</code></td><td>29763</td><td><code>b8848003de4a42426d017045074687909dfb15431cc81782946f59b7b5b920fb</code></td></tr>
@@ -2367,7 +2367,7 @@
 <tr><td><code>products/unix-history/index.html</code></td><td>33273</td><td><code>9d3f7fb417fd7181079fd0f13c0f30a9199cddb836c3f2ddea3b27d807d30d39</code></td></tr>
 <tr><td><code>products/vault-pm/index.html</code></td><td>32757</td><td><code>c5276bc47fd825296d71e7bfd0e281f00fb52f38a0ad3a77d803cdce0051f5aa</code></td></tr>
 <tr><td><code>products/venture/index.html</code></td><td>34587</td><td><code>9a4c6b1482bbc28adafd929b48803fcf5c879cd981b3ddd332d947c9b4420540</code></td></tr>
-<tr><td><code>products/vintage-cpus/index.html</code></td><td>32364</td><td><code>aa172d9c3cd29926f8488a9ad5bb1235ee5aaa893cd85e807252f3d097984ede</code></td></tr>
+<tr><td><code>products/vintage-cpus/index.html</code></td><td>31174</td><td><code>16cbe182dcb824f59f54255780bde8c1d175c27af767e8f3c6b8a7f8048ca325</code></td></tr>
 <tr><td><code>products/visicalc/index.html</code></td><td>28226</td><td><code>630970001c3e4dd0c915c8330b7dafe0d72a9602351280c1b027ef56a81925c6</code></td></tr>
 <tr><td><code>products/vos/index.html</code></td><td>33286</td><td><code>c3ca04aad3f2c3e6e0e39b318b8d726a3ef2c93217d990cf3be278810a481067</code></td></tr>
 <tr><td><code>products/warrant/index.html</code></td><td>39775</td><td><code>4c70168079e7e3e72664fd85cae2d8b33c79bfade0c7ba522479f92154a90278</code></td></tr>
