@@ -7,6 +7,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod paged_state;
+pub mod sparse_checkpoint;
 
 use coding_adventures_bounded_json::{self as json, JsonNumber, JsonValue};
 use matrix::Matrix;

@@ -74,6 +74,14 @@ fixture sources into a disposable minimal workspace. This does not replace the
 real monorepo workspace validation in CI. No unrelated workspace members should
 be materialized merely to run a small local oracle.
 
+### Sparse checkpoint reads
+
+A `sparse_checkpoint::SparseCheckpoint` captures a caller-owned root and
+reads one selected page with at most five index nodes. The source controls
+record access and snapshot retention. The
+[NN38c sparse reader spec](../../../specs/NN38c-rust-sparse-checkpoint-read.md)
+defines the exact record and extent checks.
+
 NN49's `python code/scripts/validate_neural_framework_interchange.py --c-executable PATH`
 from the repository root executes thirty directed exchanges across six native
 lanes (Python, TypeScript, Rust, Go, Ruby and C). Build C using its ISO harness,
