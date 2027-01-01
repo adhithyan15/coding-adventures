@@ -172,6 +172,16 @@ Admission measures the serial plan's explicit logical buffers. Allow extra
 headroom for backend workspaces, alignment, staging, and concurrent runs.
 Execution still handles allocation failure after the snapshot is taken.
 
+### Matched placement timing
+
+Record each baseline and alternative duration in one `paired_timing::TimingPair`
+after matching the graph, inputs, outputs and timing envelope. Pass at least
+five blocks to `paired_timing::summarize_paired_timing` to obtain sample
+quartiles for baseline-minus-alternative savings. A positive lower quartile
+favors the alternative in most measured blocks. Sample quartiles describe
+observed dispersion. Use separate confidence and resource checks when deciding
+whether to switch placement.
+
 ## Out of scope (V1)
 
 Reserved for later:

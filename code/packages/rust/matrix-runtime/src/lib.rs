@@ -42,6 +42,7 @@
 mod memory_budget;
 
 mod cost;
+pub mod paired_timing;
 mod planner;
 mod registry;
 mod runtime;
