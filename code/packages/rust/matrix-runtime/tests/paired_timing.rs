@@ -137,3 +137,13 @@ fn paired_ranks_match_independent_counts_on_generated_inputs() {
         assert_eq!(summarize_paired_timing(&blocks).unwrap(), summary);
     }
 }
+
+#[test]
+fn reports_actionable_validation_errors() {
+    let count_error = summarize_paired_timing(&[]).unwrap_err();
+    assert_eq!(count_error.to_string(), "expected 5 to 1024 blocks, got 0");
+
+    let blocks = [pair(3, 2), pair(2, 1), pair(6, 5), pair(4, 0), pair(1, 1)];
+    let duration_error = summarize_paired_timing(&blocks).unwrap_err();
+    assert_eq!(duration_error.to_string(), "unresolved duration in block 3");
+}
