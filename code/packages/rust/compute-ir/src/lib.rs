@@ -41,11 +41,13 @@
 
 #![warn(rust_2018_idioms)]
 
-mod active_descriptors;
-
 mod placement;
 mod graph;
 mod validate;
+
+mod active_descriptors;
+pub use active_descriptors::ActiveDescriptorProjection;
+
 mod dump;
 mod wire;
 mod placement_score;
@@ -54,7 +56,6 @@ pub use placement::{
     BufferId, ExecutorId, KernelId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
     CPU_EXECUTOR,
 };
-pub use active_descriptors::ActiveDescriptorProjection;
 pub use graph::ComputeGraph;
 pub use validate::ComputeIrError;
 pub use placement_score::{ExecutorFootprint, PlacementScore, PlacementScoreError, TransferScore};
