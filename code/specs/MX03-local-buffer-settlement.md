@@ -27,9 +27,14 @@ Tickets have no wire representation and expose no executor `BufferId`.
 `LocalBufferPool::with_allocator` takes a trusted factory that transfers
 exclusive ownership of an allocation of exactly the admitted length.
 The allocation supports byte reads and writes while live or after a
-definitive refusal. Caller slices are copied through checked offsets.
-The pool exposes no raw handle, backing slice, graph dispatch, or external
-alias to its owned allocations.
+definitive refusal. Caller slices can be copied through checked offsets.
+Opt-in `view` and `view_mut` borrow a checked byte range directly from that
+same allocation. Identity and state checks precede range checks and native
+backing access. An empty view at the end of the allocation is valid.
+Borrow lifetimes prevent release, slot reuse, or overlapping mutation while
+a view is in use. Views carry no raw handle or graph dispatch authority and
+are for synchronous in-process access. Adapters must own and settle pending
+native dispatch independently before allowing a host byte view.
 
 ## Release and settlement
 
