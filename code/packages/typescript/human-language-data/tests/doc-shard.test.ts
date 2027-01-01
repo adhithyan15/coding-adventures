@@ -147,6 +147,8 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Two historical version sections, migrated before #24525 chaining.
+  "code/packages/typescript/hash-map/CHANGELOG.md": 1,
   // Keep all seven, five, and four existing version sections, respectively.
   "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
   "code/packages/typescript/lexer/CHANGELOG.md": 4,

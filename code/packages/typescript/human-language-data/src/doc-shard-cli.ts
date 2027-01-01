@@ -123,6 +123,12 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Two historical sections; migrated before the chaining release (#24525).
+    path: "code/packages/typescript/hash-map/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // Python storage-sqlite: one section per release, newest first. Sharded
     // so concurrent fixes add files instead of sharing one append point.
     path: "code/packages/python/storage-sqlite/CHANGELOG.md",
