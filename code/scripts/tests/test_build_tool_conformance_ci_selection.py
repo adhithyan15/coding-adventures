@@ -1,8 +1,10 @@
 """Guard the optional build-tool port selectors and their workflow wiring."""
 from __future__ import annotations
 
+import ast
 import fnmatch
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -21,8 +23,22 @@ SHARED_INPUTS = {
     "code/specs/build-plan-v1.md",
     "code/scripts/build_tool_conformance.py",
     "code/scripts/build_tool_conformance_execution.py",
+    "code/scripts/build_tool_conformance_authority.py",
+    "code/scripts/build_tool_conformance_backend_loader.py",
+    "code/scripts/build_tool_conformance_capability_broker.py",
+    "code/scripts/build_tool_conformance_linux_oci.py",
+    "code/scripts/build_tool_boundary_sync.py",
     "code/scripts/tests/test_build_tool_conformance_*.py",
+    "code/scripts/tests/test_build_tool_boundary_sync.py",
 }
+NEUTRAL_PATHS = SHARED_INPUTS | {
+    "code/programs/go/build-tool/**",
+    "code/programs/ocaml/build-tool/**",
+}
+
+
+def covered(path: str, patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
 def selected(gates: dict, affected: set[str], changed: list[str]) -> set[str]:
@@ -46,7 +62,15 @@ class BuildToolConformanceCISelectionTests(unittest.TestCase):
     def test_shared_contract_inputs_select_only_neutral_gate(self) -> None:
         for path in (
             "code/specs/fixtures/build-tool-v1/cases/graph-empty.json",
+            "code/specs/schemas/build-plan-v1.schema.json",
+            "code/specs/build-plan-v1.md",
             "code/scripts/build_tool_conformance.py",
+            "code/scripts/build_tool_conformance_authority.py",
+            "code/scripts/build_tool_conformance_backend_loader.py",
+            "code/scripts/build_tool_conformance_capability_broker.py",
+            "code/scripts/build_tool_conformance_linux_oci.py",
+            "code/scripts/build_tool_boundary_sync.py",
+            "code/scripts/tests/test_build_tool_boundary_sync.py",
         ):
             with self.subTest(path=path):
                 got = selected(self.registry, set(), [path])
@@ -76,15 +100,76 @@ class BuildToolConformanceCISelectionTests(unittest.TestCase):
             set(),
         )
 
-    def test_neutral_gate_does_not_include_optional_port_roots(self) -> None:
+    def test_neutral_gate_uses_only_direct_inputs(self) -> None:
         neutral = self.registry[NEUTRAL]
-        self.assertEqual(set(neutral["packages"]), {"go/programs/build-tool", "ocaml/programs/build-tool"})
+        self.assertEqual(neutral.get("packages", []), [])
+        self.assertEqual(set(neutral["paths"]), NEUTRAL_PATHS - {
+            "code/scripts/build_tool_conformance_execution.py",
+            "code/scripts/build_tool_conformance_authority.py",
+            "code/scripts/build_tool_conformance_backend_loader.py",
+            "code/scripts/build_tool_conformance_capability_broker.py",
+            "code/scripts/build_tool_conformance_linux_oci.py",
+        } | {"code/scripts/build_tool_conformance_*.py"})
         self.assertFalse(any("/java/" in path or "/kotlin/" in path or "/dart/" in path for path in neutral["paths"]))
         for language, gate_id in PORTS.items():
             gate = self.registry[gate_id]
             self.assertEqual(set(gate["packages"]), {f"{language}/programs/build-tool"})
             self.assertTrue(set(gate["paths"]).isdisjoint(SHARED_INPUTS))
             self.assertIn(f"code/programs/{language}/build-tool/**", gate["paths"])
+
+    def test_graph_closure_alone_does_not_select_shared_contract(self) -> None:
+        got = selected(
+            self.registry,
+            {"ocaml/programs/build-tool"},
+            ["code/packages/ocaml/graph/src/coding_adventures_graph.ml"],
+        )
+        self.assertNotIn(NEUTRAL, got)
+
+    def test_direct_build_tool_changes_select_shared_contract(self) -> None:
+        for path in (
+            "code/programs/go/build-tool/internal/resolver/resolver.go",
+            "code/programs/ocaml/build-tool/src/coding_adventures_build_tool.ml",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(NEUTRAL, selected(self.registry, set(), [path]))
+        self.assertNotIn(
+            NEUTRAL,
+            selected(self.registry, set(), ["code/programs/ocaml/build-tooling/lib/x.ml"]),
+        )
+
+    def test_workflow_invoked_python_inputs_are_selected(self) -> None:
+        step = self.workflow.split("- name: Verify build-tool conformance corpus", 1)[1]
+        step = step.split("\n      - name:", 1)[0]
+        patterns = re.findall(r"-p '([^']+)'", step)
+        self.assertEqual(len(patterns), 10)
+        tests = {
+            path for path in (ROOT / "code/scripts/tests").glob("test_*.py")
+            if any(fnmatch.fnmatchcase(path.name, pattern) for pattern in patterns)
+        }
+        self.assertEqual(len(tests), 10)
+        direct_scripts = re.findall(r"python3 (code/scripts/build_tool_[a-z_]+\.py)", step)
+        self.assertEqual(len(direct_scripts), 2)
+        modules = {ROOT / path for path in direct_scripts}
+        pending = list(tests | modules)
+        while pending:
+            source = pending.pop()
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                imports = (
+                    [alias.name for alias in node.names] if isinstance(node, ast.Import)
+                    else [node.module] if isinstance(node, ast.ImportFrom) and node.module
+                    else []
+                )
+                for name in imports:
+                    if name.startswith("build_tool_"):
+                        dependency = ROOT / "code/scripts" / f"{name}.py"
+                        if dependency.exists() and dependency not in modules:
+                            modules.add(dependency)
+                            pending.append(dependency)
+        self.assertIn(ROOT / "code/scripts/build_tool_boundary_sync.py", modules)
+        for path in tests | modules:
+            relative = path.relative_to(ROOT).as_posix()
+            with self.subTest(path=relative):
+                self.assertTrue(covered(relative, self.registry[NEUTRAL]["paths"]))
 
     def test_workflow_runs_and_verifies_each_lane_from_its_own_output(self) -> None:
         for language, gate_id in PORTS.items():
