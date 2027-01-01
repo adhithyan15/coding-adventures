@@ -60,6 +60,9 @@ const BACKLOG_HEADING_PLAN = DOC_SHARD_PLANS.find(
 );
 const DUCTUS_CHANGELOG = "code/packages/typescript/script-ductus/CHANGELOG.md";
 const SCALAR_AFFINE_CHANGELOG = "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md";
+const PENDING_GRAPH_CHANGELOGS = ["csharp", "ruby", "kotlin", "c", "dart", "ocaml", "elixir"].map(
+  (language) => `code/packages/${language}/graph/CHANGELOG.md`,
+);
 const HINDI_CHANGELOG = "code/learning/human-languages/hindi/CHANGELOG.md";
 const JAPANESE_CHANGELOG = "code/learning/human-languages/japanese/CHANGELOG.md";
 const MALAYALAM_CHANGELOG = "code/learning/human-languages/malayalam/CHANGELOG.md";
@@ -1732,8 +1735,7 @@ describe("the append-only deletion guard covers every plan", () => {
 
     const unconditional = text.slice(unconditionalStart, pendingStart);
     const pending = text.slice(pendingStart, pendingEnd);
-    for (const language of ["csharp", "ruby", "kotlin", "c", "dart", "ocaml", "elixir"]) {
-      const path = `code/packages/${language}/graph/CHANGELOG.md`;
+    for (const path of PENDING_GRAPH_CHANGELOGS) {
       expect(hasWholeEntry(unconditional, path)).toBe(false);
       expect(pending.split("\n").filter((line) => line.trim() === path)).toHaveLength(1);
     }
@@ -1806,10 +1808,14 @@ describe("the append-only deletion guard covers every plan", () => {
       .map((l) => l.trim());
 
     expect(broken).toEqual([]);
-    // And the block must actually carry every plan, not just end tidily.
+    // All currently sharded plans stay in this unconditional invocation.
+    // The seven queued graph migrations use the separate metadata-gated block
+    // checked above, so each may keep its monolith until its own shard lands.
     const block = lines.slice(start, end + 1).join("\n");
     expect(
-      DOC_SHARD_PLANS.map((p) => p.path).filter((p) => !hasWholeEntry(block, p)),
+      DOC_SHARD_PLANS.map((p) => p.path).filter(
+        (p) => !PENDING_GRAPH_CHANGELOGS.includes(p) && !hasWholeEntry(block, p),
+      ),
     ).toEqual([]);
   });
 });
