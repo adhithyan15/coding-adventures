@@ -144,17 +144,28 @@ impl std::fmt::Display for MetalCommandError {
 
 impl std::error::Error for MetalCommandError {}
 
+#[cfg(target_vendor = "apple")]
+fn check_command_completion(status: usize) -> Result<(), MetalCommandError> {
+    // MTLCommandBufferStatusCompleted in Metal/MTLCommandBuffer.h.
+    const COMPLETED: usize = 4;
+    if status == COMPLETED {
+        Ok(())
+    } else {
+        Err(MetalCommandError::CompletionStatus(status as u64))
+    }
+}
+
 // --------------------------------------------------------------------------
 // Apple-only implementation
 // --------------------------------------------------------------------------
 
 #[cfg(target_vendor = "apple")]
 mod apple {
-    use super::{MetalCommandError, MetalError};
+    use super::{check_command_completion, MetalCommandError, MetalError};
     use objc_bridge::{
         Id, MTLSize, MTL_RESOURCE_OPTIONS_DEFAULT, NIL,
         MTLCreateSystemDefaultDevice,
-        msg, msg_ptr, msg_u64,
+        msg, msg_ptr, msg_u64, msg_usize,
         cfstring, objc_getClass, sel, release, retain,
         CFRelease,
     };
@@ -653,18 +664,12 @@ mod apple {
 
         /// Submit exactly once and wait for a successful terminal status.
         pub fn finish(self) -> Result<(), MetalCommandError> {
-            // MTLCommandBufferStatusCompleted in Metal/MTLCommandBuffer.h.
-            const COMPLETED: u64 = 4;
             let buffer = self.buffer.ok_or(MetalCommandError::Aborted)?;
             unsafe {
                 msg!(buffer.0, "commit");
                 msg!(buffer.0, "waitUntilCompleted");
-                let status = msg_u64!(buffer.0, "status");
-                if status != COMPLETED {
-                    return Err(MetalCommandError::CompletionStatus(status));
-                }
+                check_command_completion(msg_usize!(buffer.0, "status"))
             }
-            Ok(())
         }
     }
 
@@ -910,7 +915,7 @@ impl MetalDevice {
 #[cfg(all(test, target_vendor = "apple"))]
 mod tests {
     use super::apple::*;
-    use super::{MetalCommandError, MetalError};
+    use super::{check_command_completion, MetalCommandError, MetalError};
 
     /// A minimal MSL kernel for testing: copies each byte unchanged.
     const MSL_IDENTITY: &str = r#"
@@ -1042,6 +1047,17 @@ mod tests {
         });
 
         assert_eq!(dst_buf.to_vec(), expected);
+    }
+
+    #[test]
+    fn only_completed_status_acknowledges_the_command() {
+        assert_eq!(check_command_completion(4), Ok(()));
+        for status in [0, 1, 2, 3, 5, usize::MAX] {
+            assert_eq!(
+                check_command_completion(status),
+                Err(MetalCommandError::CompletionStatus(status as u64)),
+            );
+        }
     }
 
     #[test]

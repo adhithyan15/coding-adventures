@@ -56,6 +56,14 @@ The MSL kernels live in [`src/kernels.rs`] as a single source string
 compiled once at executor startup.  Pipelines are cached by entry-point
 name (`add_f32`, `matmul_f32`, etc.).
 
+## Generated specialisations
+
+A generated nonempty `DispatchSpecialised` returns success after Metal reports
+that its command buffer completed successfully. An unsuccessful completion
+returns the existing runtime error for that job. Keep outputs in staging
+until the dispatch succeeds. See the
+[generated completion spec](../../../specs/MX05-metal-generated-completion.md).
+
 ## Buffer lifecycle
 
 `BufferStore` owns `MetalBuffer` objects keyed by `BufferId`.  Apple

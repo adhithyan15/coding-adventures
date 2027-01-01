@@ -73,7 +73,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_vendor = "apple")]
-use metal_compute::{MetalCommandQueue, MetalComputePipeline, MetalDevice};
+use metal_compute::{
+    MetalCommandBatch, MetalCommandError, MetalCommandQueue, MetalComputePipeline, MetalDevice,
+};
 
 // ─────────────────────────── BackendProfile ───────────────────────────
 
@@ -283,6 +285,9 @@ impl MetalExecutor {
     /// [`output_buffer_count`] are captured so the dispatch closure
     /// can validate the runtime's `inputs`/`outputs` lengths cheaply.
     ///
+    /// A generated nonempty dispatch reports success only after the Metal
+    /// command buffer completes successfully.
+    ///
     /// Returns `Err` if MSL compilation fails (returns the
     /// driver's error verbatim — useful for diagnosing emitter bugs).
     ///
@@ -293,6 +298,15 @@ impl MetalExecutor {
         &self,
         handle: u64,
         emitted: EmittedKernel,
+    ) -> Result<(), String> {
+        self.install_emitted_with_finish(handle, emitted, |commands| commands.finish())
+    }
+
+    fn install_emitted_with_finish(
+        &self,
+        handle: u64,
+        emitted: EmittedKernel,
+        finish: impl Fn(MetalCommandBatch<'_>) -> Result<(), MetalCommandError> + Send + 'static,
     ) -> Result<(), String> {
         let mut s = match self.state.lock() {
             Ok(g) => g,
@@ -349,12 +363,11 @@ impl MetalExecutor {
             // pattern (single output, dtype = f32).  When the emitter
             // grows other dtypes/op shapes this `n` derivation will
             // need to come from the kernel descriptor.
-            let out_bytes = ctx
+            let out_buf = ctx
                 .buffers
                 .get(outputs[0])
-                .map_err(|e| format!("output buffer not found: {}", e))?
-                .len();
-            let n_elems = out_bytes / 4; // f32 = 4 bytes
+                .map_err(|e| format!("output buffer not found: {}", e))?;
+            let n_elems = out_buf.len() / 4; // f32 = 4 bytes
             // The MSL `n` parameter is a `uint` (u32); reject buffers
             // whose element count exceeds u32::MAX before truncating.
             // Under-execution from a silent truncation would leave
@@ -374,53 +387,34 @@ impl MetalExecutor {
             let n_bytes = n.to_le_bytes();
             let tg = pipeline.preferred_threads_1d();
 
-            // Resolve buffer references *before* the dispatch
-            // closure so we can borrow them immutably during the
-            // command encoding.
-            //
-            // SAFETY: matches the existing dispatch path's pattern
-            // (see binary_dispatch in dispatch.rs).  The buffers
-            // outlive the dispatch call because the BufferStore
-            // owns them and we hold the executor mutex.
-            let out_ptr = ctx
-                .buffers
-                .get(outputs[0])
-                .map_err(|e| format!("output[0] buffer not found: {}", e))? as *const _;
-            let out_buf = unsafe { &*out_ptr };
-
-            // **MX05 Phase 4.7.**  Two kernel signatures depending
-            // on `n_in`:
-            //
-            // - `n_in == 0` → memset kernel (unary with folded
-            //   input).  Signature: `(out [buffer(0)], n [buffer(1)])`.
-            //   No input buffer to bind.
-            // - `n_in == 1` → binary-with-folded-constant kernel.
-            //   Signature: `(a [buffer(0)], out [buffer(1)], n [buffer(2)])`.
-            //
-            // Higher arities (n_in >= 2) aren't emitted today; the
-            // length-check above already rejects them at runtime.
-            if n_in == 0 {
-                ctx.queue.dispatch(|enc| {
-                    enc.set_pipeline(&pipeline);
-                    enc.set_buffer(out_buf, 0);
-                    enc.set_bytes(&n_bytes, 1);
-                    enc.dispatch_threads_1d(n, tg);
-                });
+            let input = if n_in == 0 {
+                None
             } else {
-                let a_ptr = ctx
-                    .buffers
-                    .get(inputs[0])
-                    .map_err(|e| format!("input[0] buffer not found: {}", e))?
-                    as *const _;
-                let a_buf = unsafe { &*a_ptr };
-                ctx.queue.dispatch(|enc| {
-                    enc.set_pipeline(&pipeline);
-                    enc.set_buffer(a_buf, 0);
-                    enc.set_buffer(out_buf, 1);
-                    enc.set_bytes(&n_bytes, 2);
-                    enc.dispatch_threads_1d(n, tg);
-                });
-            }
+                Some(
+                    ctx.buffers
+                        .get(inputs[0])
+                        .map_err(|e| format!("input[0] buffer not found: {e}"))?,
+                )
+            };
+
+            // A folded unary fill omits its input from the shader signature.
+            // Both signatures use the same checked command-buffer lifecycle.
+            let mut commands = ctx.queue.begin_commands().map_err(|error| error.to_string())?;
+            commands
+                .encode_compute(|encoder| {
+                    encoder.set_pipeline(&pipeline);
+                    if let Some(input) = input {
+                        encoder.set_buffer(input, 0);
+                        encoder.set_buffer(out_buf, 1);
+                        encoder.set_bytes(&n_bytes, 2);
+                    } else {
+                        encoder.set_buffer(out_buf, 0);
+                        encoder.set_bytes(&n_bytes, 1);
+                    }
+                    encoder.dispatch_threads_1d(n, tg);
+                })
+                .map_err(|error| error.to_string())?;
+            finish(commands).map_err(|error| error.to_string())?;
 
             Ok(vec![OpTiming { op_index: 0, ns: 0 }])
         });
