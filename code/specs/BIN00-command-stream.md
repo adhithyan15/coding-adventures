@@ -107,5 +107,7 @@ every row says what was tested.
 
 ## Deferred
 
+- `FaultingValidator` over DIO00 `fault-plan` (PRN26): `fault-plan` is on a
+  separate branch; the fault matrices here inject through test-local wrappers.
 - Text runs for ESC/POS (`esc-pos-lang`).
 - Migration of other formats: a separate change each.

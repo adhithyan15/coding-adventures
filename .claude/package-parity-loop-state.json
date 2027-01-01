@@ -19380,11 +19380,24 @@
       "notes": "One missing high-consensus core interpreter slot. Use the same neutral fixtures, pure byte input/output, Gradle tests, coverage, and BUILD; coordinate JVM API shape with the Java port."
     },
     {
+      "id": "dart-javascript-frontend-vertical-parity",
+      "title": "Port JavaScript lexer and parser vertical to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "dart-swift-language-frontends-neutral-fixtures"
+      ],
+      "branch": "feat/dart-javascript-frontend-vertical-parity",
+      "pr_number": 24526,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24526",
+      "notes": "Dart subtranche of JavaScript frontend vertical parity. Delivers coding_adventures_javascript_lexer and coding_adventures_javascript_parser with 15 embedded editions (javascript, es1, es3, es5, es2015..es2025, plus es6 alias), F10 bare-RBRACE template-to-div transitions (#21923), combined nesting-depth defense (64) covering delimiters and prefix-operator chains (including yield), GrammarDepthExceededError mapping (#22378), token ceiling (65536), CI-S20 sharded CHANGELOG.d/, and shared neutral fixture conformance."
+    },
+    {
       "id": "dart-swift-javascript-frontend-vertical-parity",
       "title": "Port JavaScript lexer and parser verticals to Dart and Swift",
       "status": "pending",
       "depends_on": [
-        "dart-swift-language-frontends-neutral-fixtures"
+        "dart-swift-language-frontends-neutral-fixtures",
+        "dart-javascript-frontend-vertical-parity"
       ],
       "branch": null,
       "pr_number": null,

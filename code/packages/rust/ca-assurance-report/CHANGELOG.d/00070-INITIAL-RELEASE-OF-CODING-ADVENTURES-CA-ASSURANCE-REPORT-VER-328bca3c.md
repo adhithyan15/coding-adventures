@@ -1,0 +1,1 @@
+- Initial release of `coding_adventures_ca_assurance_report` (VER15 / VER01 / VER-P028).

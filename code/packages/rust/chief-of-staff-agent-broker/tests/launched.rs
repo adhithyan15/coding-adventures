@@ -214,7 +214,7 @@ fn a_launched_broker_publishes_through_the_relay() {
 
     // The supervisor's teardown: end the broker (its session killed, then
     // reaped), then stop.
-    child.end();
+    child.end().unwrap();
     assert!(relay.stop());
 }
 
@@ -342,6 +342,6 @@ fn the_launched_broker_is_confined() {
         use std::os::unix::fs::MetadataExt;
         assert_eq!(mem.uid(), 0);
     }
-    child.end();
+    child.end().unwrap();
     assert!(relay.stop());
 }

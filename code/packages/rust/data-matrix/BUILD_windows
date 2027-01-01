@@ -1,1 +1,5 @@
-cargo test -p data-matrix -- --nocapture
+cargo test --locked -p data-matrix -- --nocapture
+# Pure library: no capability, in the manifest, the generated module or the code.
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json

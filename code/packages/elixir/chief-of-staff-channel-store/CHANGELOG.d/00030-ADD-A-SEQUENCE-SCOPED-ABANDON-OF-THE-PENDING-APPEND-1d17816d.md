@@ -1,0 +1,1 @@
+- Add `ChannelStore.abandon_pending_at!/2`, which abandons the pending append only if it is at the given sequence and returns whether it did (issue 22729). Recovery from "reservation not released" now points at it, because the unconditional `abandon_pending!/1` can consume another writer's newer reservation.

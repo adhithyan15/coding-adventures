@@ -569,6 +569,12 @@ impl<'a> DurableOriginator<'a> {
     }
 
     /// Publish with caller-selected metadata, primarily for idempotent recovery.
+    ///
+    /// After `ReservationNotReleased`, read the reported sequence before
+    /// publishing again: if the message was stored, the next publish under
+    /// the same key epoch clears its mark, so a blind retry stores the same
+    /// `message_id` a second time at the next sequence. After a key rotation
+    /// the mark stays, and the retry gets `PendingAppend`.
     pub fn publish_with_metadata(
         &self,
         metadata: MessageMetadata,

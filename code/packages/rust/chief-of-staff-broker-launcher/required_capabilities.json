@@ -16,6 +16,18 @@
       "justification": "Checks each is an owner-only directory before every broker launch (D18S P2.6d-3); a stat through a descriptor, no read."
     },
     {
+      "category": "fs",
+      "action": "read",
+      "target": "records in the chief-of-staff/windows-grants namespace of the injected storage",
+      "justification": "On Windows, reads the broker's access-grant ledger through StorageGrantLedger, which the daemon builds and which reaches no other namespace (D18S, grant ledger)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "records in the chief-of-staff/windows-grants namespace of the injected storage",
+      "justification": "On Windows, records each access entry before it is added, by conditional write, so that one a crash leaves behind is removed (D18S, grant ledger, issue 22162)."
+    },
+    {
       "category": "proc",
       "action": "exec",
       "target": "the digest-pinned broker binary",

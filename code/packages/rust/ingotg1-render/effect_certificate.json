@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ingotg1-render",
+  "source_digest": "e3ddf43b127a07a5f60d0377c32519b79066a67fa84a4f0a9bdceb6c4c927d27",
+  "manifest_digest": "305577e58cb52ed9fe54aae1e5041cebd31947f24c10106652c92409785d4c40",
+  "declared_effects": [
+    "fs:write:*",
+    "fs:list:*",
+    "env:read:*",
+    "stdout:write:*",
+    "proc:signal:*"
+  ],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

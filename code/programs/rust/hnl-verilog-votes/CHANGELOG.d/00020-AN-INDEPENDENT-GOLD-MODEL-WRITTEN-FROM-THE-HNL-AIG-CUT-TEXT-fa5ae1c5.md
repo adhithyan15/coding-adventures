@@ -1,0 +1,1 @@
+- An independent gold model written from the `hnl-aig` cut; text mutants of the writer's output as negative controls.

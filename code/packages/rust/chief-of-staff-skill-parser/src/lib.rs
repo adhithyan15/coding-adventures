@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+use chief_of_staff_agent_manifest::valid_net_target;
 pub use chief_of_staff_agent_manifest::{
     AgentManifest, Capability, ChannelAccess, MANIFEST_VERSION, MAX_ALLOWED_TOOLS,
     MAX_TOOL_CAPABILITIES,
@@ -629,6 +630,8 @@ fn parse_capabilities(
             || target
                 .bytes()
                 .any(|byte| byte == b',' || byte.is_ascii_control())
+            // The generated manifest must be one `parse_manifest` admits.
+            || (category == "net" && !valid_net_target(action, target))
         {
             return Err(SkillParseError::InvalidCapability(value));
         }
@@ -1213,15 +1216,15 @@ mod tests {
             Err(SkillParseError::InvalidCapability(_))
         ));
         assert!(matches!(
-            parse_skill(&with("- net:connect:x\n- net:connect:x\n")),
+            parse_skill(&with("- net:connect:x:1\n- net:connect:x:1\n")),
             Err(SkillParseError::DuplicateCapability(_))
         ));
         assert!(matches!(
-            parse_skill(&with("- none\n- net:connect:x\n")),
+            parse_skill(&with("- none\n- net:connect:x:1\n")),
             Err(SkillParseError::InvalidCapability(_))
         ));
         assert!(matches!(
-            parse_skill(&with("- net:connect:x | short\n")),
+            parse_skill(&with("- net:connect:x:1 | short\n")),
             Err(SkillParseError::InvalidCapability(_))
         ));
         assert_eq!(
@@ -1244,10 +1247,41 @@ mod tests {
         );
         assert_eq!(
             parse_skill(&format!(
-                "{base}- net:connect:one\n\nA separator paragraph.\n\n- net:connect:two\n"
+                "{base}- net:connect:one:1\n\nA separator paragraph.\n\n- net:connect:two:2\n"
             )),
             Err(SkillParseError::AmbiguousCapabilitiesSection)
         );
+    }
+
+    #[test]
+    fn refuses_net_targets_the_agent_manifest_refuses() {
+        let skill = |capability: &str| {
+            parse_skill(&format!(
+                "# Valid Agent\n\nLong enough description for a valid agent.\n\n## Capabilities needed\n- {capability}\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n"
+            ))
+        };
+        for capability in [
+            "net:connect:`*.weather.gov:443`",
+            "net:connect:api.weather.gov",
+            "net:connect:api.weather.gov:0",
+            "net:connect:api.weather.gov:+443",
+            "net:connect:127.0.0.1:443",
+            "net:connect:user@host:443",
+            "net:dns:`*`",
+            "net:dns:api.weather.gov:443",
+            "net:dns:host/path",
+        ] {
+            assert!(
+                matches!(
+                    skill(capability),
+                    Err(SkillParseError::InvalidCapability(_))
+                ),
+                "should have refused {capability}"
+            );
+        }
+        // Whatever the parser accepts, the manifest it built also validates.
+        let accepted = skill("net:connect:API.weather.gov.:443").unwrap();
+        assert_eq!(accepted.manifest.validate(), Ok(()));
     }
 
     #[test]

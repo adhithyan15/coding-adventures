@@ -1,0 +1,52 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/fault-plan",
+  "source_digest": "8a9dd21d3ed8c31e63318e762e77c66e027f60dc72c7c5f69369f0d021b07f33",
+  "manifest_digest": "10a1f06f9e380a2568a211748ca832aa606c45af64e7fefcbc08bc224d494cea",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "random",
+      "signature": "pub fn random(seed: u64, per_mille: u16, table: Vec<(Op, Effect)>, max_faults: u32) -> Self",
+      "effects": []
+    },
+    {
+      "name": "queue",
+      "signature": "pub fn queue(&mut self, op: Op, effect: Effect)",
+      "effects": []
+    },
+    {
+      "name": "queue_after",
+      "signature": "pub fn queue_after(&mut self, op: Op, skip: u32, effect: Effect)",
+      "effects": []
+    },
+    {
+      "name": "next",
+      "signature": "pub fn next(&mut self, op: Op) -> Option<Effect>",
+      "effects": []
+    },
+    {
+      "name": "pending",
+      "signature": "pub fn pending(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "calls",
+      "signature": "pub fn calls(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "trace",
+      "signature": "pub fn trace(&self) -> &[TraceEntry<Op>]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
