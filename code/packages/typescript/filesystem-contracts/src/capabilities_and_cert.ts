@@ -74,6 +74,11 @@ const VALID_ROLES: ReadonlySet<string> = new Set([
 const PKG_ID_RE = /^[a-z0-9_]+\/[a-z0-9_-]+$/;
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
+const NON_NEG_INT_RE = /^(?:0|[1-9][0-9]{0,8})$/;
+
+function parseNonNegInt(raw: string | undefined): number | null {
+  return raw !== undefined && NON_NEG_INT_RE.test(raw) ? Number(raw) : null;
+}
 
 function fail(code: string, detail: string): Result<never, VerificationFailure> {
   return err(Object.freeze({ code, detail }));
@@ -140,6 +145,7 @@ export function parseCapabilitiesManifest(
   const bindings: ImplementationBinding[] = [];
   const views: PortViewDecl[] = [];
   const delegations: DelegatedViewDecl[] = [];
+  const seenViews = new Set<string>();
 
   let cursor = 1;
   while (cursor < lines.length) {
@@ -150,27 +156,35 @@ export function parseCapabilitiesManifest(
 
     if (row.text.startsWith("package:")) {
       const val = row.text.slice("package:".length).trim();
-      if (!PKG_ID_RE.test(val)) {
-        return fail("VER39_CAP_PACKAGE", `line ${row.lineNo}: invalid package id`);
+      if (packageId !== undefined || !PKG_ID_RE.test(val)) {
+        return fail("VER39_CAP_PACKAGE", `line ${row.lineNo}: invalid or duplicate package id`);
       }
       packageId = val;
       cursor += 1;
     } else if (row.text.startsWith("role:")) {
       const val = row.text.slice("role:".length).trim();
-      if (!VALID_ROLES.has(val)) {
-        return fail("VER39_CAP_ROLE", `line ${row.lineNo}: invalid package role`);
+      if (role !== undefined || !VALID_ROLES.has(val)) {
+        return fail("VER39_CAP_ROLE", `line ${row.lineNo}: invalid or duplicate package role`);
       }
       role = val as PackageRole;
       cursor += 1;
     } else if (row.text.startsWith("host_grants:")) {
       const val = row.text.slice("host_grants:".length).trim();
-      hostGrants =
-        val === "none"
-          ? []
-          : val
-              .split(",")
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0);
+      if (hostGrants !== undefined || val.length === 0) {
+        return fail("VER39_CAP_GRANTS", `line ${row.lineNo}: empty or duplicate host_grants`);
+      }
+      if (val === "none") {
+        hostGrants = [];
+      } else {
+        const parts = val
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        if (parts.length === 0 || parts.includes("none")) {
+          return fail("VER39_CAP_GRANTS", `line ${row.lineNo}: malformed host_grants list`);
+        }
+        hostGrants = parts;
+      }
       cursor += 1;
     } else if (row.text.startsWith("bind implementation ")) {
       const implPkg = row.text.slice("bind implementation ".length).trim();
@@ -186,8 +200,8 @@ export function parseCapabilitiesManifest(
         if (sub.text.startsWith("implements:")) {
           contractId = sub.text.slice("implements:".length).trim();
         } else if (sub.text.startsWith("issue:")) {
-          const parsed = Number(sub.text.slice("issue:".length).trim());
-          issue = Number.isInteger(parsed) ? parsed : -1;
+          const parsed = parseNonNegInt(sub.text.slice("issue:".length).trim());
+          issue = parsed ?? -1;
         } else if (sub.text.startsWith("reason:")) {
           reason = sub.text.slice("reason:".length).trim();
         } else {
@@ -214,10 +228,10 @@ export function parseCapabilitiesManifest(
       );
     } else if (row.text.startsWith("use contract ")) {
       const contractId = row.text.slice("use contract ".length).trim();
-      const knownPorts = contractPorts[contractId];
-      if (!IDENT_RE.test(contractId) || knownPorts === undefined) {
+      if (!IDENT_RE.test(contractId) || !Object.hasOwn(contractPorts, contractId)) {
         return fail("VER39_UNKNOWN_CONTRACT", `line ${row.lineNo}: unknown contract ${contractId}`);
       }
+      const knownPorts = contractPorts[contractId];
       cursor += 1;
       while (cursor < lines.length && lines[cursor].indent === 4) {
         const vrow = lines[cursor];
@@ -244,10 +258,10 @@ export function parseCapabilitiesManifest(
 
         const viewName = viewMatch !== null ? viewMatch[1] : delMatch![1];
         const portName = viewMatch !== null ? viewMatch[2] : delMatch![2];
-        const portOps = knownPorts[portName];
-        if (portOps === undefined) {
+        if (!Object.hasOwn(knownPorts, portName)) {
           return fail("VER39_UNKNOWN_PORT", `line ${vrow.lineNo}: unknown port ${portName}`);
         }
+        const portOps = knownPorts[portName];
         if (rawOps.length === 0) {
           return fail("VER39_EMPTY_VIEW", `W3903: view ${viewName} declares no operations`);
         }
@@ -263,6 +277,11 @@ export function parseCapabilitiesManifest(
         }
 
         if (viewMatch !== null) {
+          const viewKey = `${contractId}:${viewName}`;
+          if (seenViews.has(viewKey)) {
+            return fail("VER39_DUPLICATE_VIEW", `duplicate view declaration ${viewName}`);
+          }
+          seenViews.add(viewKey);
           views.push(
             Object.freeze({
               contractId,
@@ -331,8 +350,10 @@ export function verifyDelegations(
     return fail("VER39_NOT_A_COMPOSER", "verifyDelegations requires a composition manifest");
   }
   for (const del of composer.delegations) {
-    const target = consumers[del.targetConsumer];
-    if (target === undefined) {
+    const target = Object.hasOwn(consumers, del.targetConsumer)
+      ? consumers[del.targetConsumer]
+      : undefined;
+    if (target === undefined || target.packageId !== del.targetConsumer) {
       return fail(
         "VER39_MISSING_CONSUMER_MANIFEST",
         `missing capability manifest for delegated consumer ${del.targetConsumer}`,
@@ -523,10 +544,10 @@ export function parseCertificate(
   }
 
   const scalars = new Map<string, string>();
-  const bounds: Record<string, string> = {};
+  const bounds = Object.create(null) as Record<string, string>;
   const evidence = new Map<string, string>();
-  const cwes: Record<string, CertificateCweRecord> = {};
-  const proofs: Record<string, CertificateProofRecord> = {};
+  const cwes = Object.create(null) as Record<string, CertificateCweRecord>;
+  const proofs = Object.create(null) as Record<string, CertificateProofRecord>;
 
   for (let i = 1; i < lines.length - 2; i += 1) {
     const line = lines[i];
@@ -537,11 +558,22 @@ export function parseCertificate(
     const head = line.slice(0, colon);
     const val = line.slice(colon + 2);
     if (head.startsWith("bound ")) {
-      bounds[head.slice("bound ".length)] = val;
+      const boundOp = head.slice("bound ".length);
+      if (Object.hasOwn(bounds, boundOp)) {
+        return fail("VER39_CERT_SYNTAX", `duplicate bound key ${boundOp}`);
+      }
+      bounds[boundOp] = val;
     } else if (head.startsWith("evidence ")) {
-      evidence.set(head.slice("evidence ".length), val);
+      const evKey = head.slice("evidence ".length);
+      if (evidence.has(evKey)) {
+        return fail("VER39_CERT_SYNTAX", `duplicate evidence key ${evKey}`);
+      }
+      evidence.set(evKey, val);
     } else if (head.startsWith("cwe ")) {
       const cweId = head.slice("cwe ".length);
+      if (Object.hasOwn(cwes, cweId)) {
+        return fail("VER39_CERT_SYNTAX", `duplicate cwe record ${cweId}`);
+      }
       const tokens = val.split(" ");
       const disp = tokens[0];
       if (!VALID_DISPOSITIONS.has(disp)) {
@@ -550,7 +582,14 @@ export function parseCertificate(
       const kv = parseKvTokens(tokens.slice(1));
       const suite = kv["suite"];
       if (!suite) return fail("VER39_CERT_SYNTAX", `cwe ${cweId} missing suite=`);
-      const vectors = kv["vectors"] !== undefined ? Number(kv["vectors"]) : undefined;
+      let vectors: number | undefined;
+      if (kv["vectors"] !== undefined) {
+        const parsedVectors = parseNonNegInt(kv["vectors"]);
+        if (parsedVectors === null || parsedVectors < 1) {
+          return fail("VER39_CERT_SYNTAX", `cwe ${cweId} carries invalid vectors count`);
+        }
+        vectors = parsedVectors;
+      }
       cwes[cweId] = Object.freeze({
         cweId,
         disposition: disp as CweDisposition,
@@ -560,6 +599,9 @@ export function parseCertificate(
       });
     } else if (head.startsWith("proof ")) {
       const proofId = head.slice("proof ".length);
+      if (Object.hasOwn(proofs, proofId)) {
+        return fail("VER39_CERT_SYNTAX", `duplicate proof record ${proofId}`);
+      }
       const tokens = val.split(" ");
       if (tokens[0] !== "unsat") {
         return fail("VER39_INVALID_PROOF", `proof ${proofId} status must be unsat`);
@@ -611,7 +653,20 @@ export function parseCertificate(
   const fuzzEv = parsePassKv(evidence.get("coverage_fuzz"));
   const lineEv = parseBpRow(evidence.get("line_coverage_bp"));
   const branchEv = parseBpRow(evidence.get("branch_coverage_bp"));
-  if (!unitEv || !pbtEv || !fuzzEv || !lineEv || !branchEv) {
+  const unitVectorCount = parseNonNegInt(unitEv?.["count"]);
+  const pbtTrials = parseNonNegInt(pbtEv?.["trials"]);
+  const pbtSeed = pbtEv?.["seed"] ?? "";
+  const fuzzCorpus = parseNonNegInt(fuzzEv?.["corpus"]);
+  const fuzzBudget = parseNonNegInt(fuzzEv?.["budget"]);
+  if (
+    unitVectorCount === null ||
+    pbtTrials === null ||
+    pbtSeed.length === 0 ||
+    fuzzCorpus === null ||
+    fuzzBudget === null ||
+    !lineEv ||
+    !branchEv
+  ) {
     return fail("VER39_EVIDENCE_INCOMPLETE", "missing or failed unit/pbt/fuzz/coverage evidence rows");
   }
 
@@ -626,11 +681,11 @@ export function parseCertificate(
       initEffects,
       portOps: Object.freeze(portOpsRaw.split(" ")),
       bounds: Object.freeze(bounds),
-      unitVectorCount: Number(unitEv["count"] ?? 0),
-      pbtTrials: Number(pbtEv["trials"] ?? 0),
-      pbtSeed: pbtEv["seed"] ?? "",
-      fuzzCorpus: Number(fuzzEv["corpus"] ?? 0),
-      fuzzBudget: Number(fuzzEv["budget"] ?? 0),
+      unitVectorCount,
+      pbtTrials,
+      pbtSeed,
+      fuzzCorpus,
+      fuzzBudget,
       lineCoverageBp: lineEv.actual,
       lineFloorBp: lineEv.floor,
       branchCoverageBp: branchEv.actual,
@@ -643,7 +698,7 @@ export function parseCertificate(
 }
 
 function parseKvTokens(tokens: readonly string[]): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out = Object.create(null) as Record<string, string>;
   for (const tok of tokens) {
     const eq = tok.indexOf("=");
     if (eq > 0) {
@@ -663,10 +718,10 @@ function parsePassKv(raw: string | undefined): Record<string, string> | null {
 function parseBpRow(raw: string | undefined): { actual: number; floor: number } | null {
   if (raw === undefined) return null;
   const tokens = raw.split(" ");
-  const actual = Number(tokens[0]);
+  const actual = parseNonNegInt(tokens[0]);
   const kv = parseKvTokens(tokens.slice(1));
-  const floor = Number(kv["floor_bp"]);
-  if (!Number.isInteger(actual) || !Number.isInteger(floor)) return null;
+  const floor = parseNonNegInt(kv["floor_bp"]);
+  if (actual === null || floor === null) return null;
   return { actual, floor };
 }
 
@@ -764,12 +819,16 @@ export function verifyCertificate(
 
   // Required CWE closures and proof cross-links.
   for (const reqCwe of options.requiredCwes) {
-    const row = cert.cwes[reqCwe];
+    const row = Object.hasOwn(cert.cwes, reqCwe) ? cert.cwes[reqCwe] : undefined;
     if (row === undefined) {
       return fail("VER39_UNCLOSED_CWE", `missing required CWE closure record for ${reqCwe}`);
     }
     if (row.disposition === "closed-by-proof-and-test") {
-      if (!row.proofId || cert.proofs[row.proofId] === undefined) {
+      const linked =
+        row.proofId !== undefined && Object.hasOwn(cert.proofs, row.proofId)
+          ? cert.proofs[row.proofId]
+          : undefined;
+      if (linked === undefined || !linked.dratVerified) {
         return fail(
           "VER39_MISSING_CWE_PROOF",
           `CWE ${reqCwe} claims closed-by-proof-and-test without a verified proof record`,
@@ -779,7 +838,7 @@ export function verifyCertificate(
   }
 
   for (const reqProof of options.requiredProofs) {
-    const pf = cert.proofs[reqProof];
+    const pf = Object.hasOwn(cert.proofs, reqProof) ? cert.proofs[reqProof] : undefined;
     if (pf === undefined || !pf.dratVerified) {
       return fail(
         "VER39_UNVERIFIED_PROOF",

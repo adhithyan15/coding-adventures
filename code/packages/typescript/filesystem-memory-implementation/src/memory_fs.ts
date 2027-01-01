@@ -95,7 +95,6 @@ function buildMemoryInstance(limits: Limits): FileSystem {
       if (!(data instanceof Uint8Array)) {
         return err(makeFileSystemError(FileSystemErrorCode.INVALID_PATH));
       }
-      const snapshot = new Uint8Array(data);
       const checked = parsePortablePath(path);
       if (!checked.ok) return checked;
       if (checked.value === "/") {
@@ -107,9 +106,10 @@ function buildMemoryInstance(limits: Limits): FileSystem {
       if (existing !== undefined && existing.kind === "directory") {
         return err(makeFileSystemError(FileSystemErrorCode.IS_A_DIRECTORY));
       }
-      if (snapshot.byteLength > limits.max_file_bytes) {
+      if (data.byteLength > limits.max_file_bytes) {
         return err(makeFileSystemError(FileSystemErrorCode.FILE_TOO_LARGE));
       }
+      const snapshot = new Uint8Array(data);
       const nextEntries = existing === undefined ? entryCount + 1 : entryCount;
       if (nextEntries > limits.max_entries) {
         return err(makeFileSystemError(FileSystemErrorCode.ENTRY_LIMIT_EXCEEDED));

@@ -95,12 +95,14 @@ export interface FileSystemSeedView {
   create(limits: RawLimits | Limits): Result<FileSystem, FileSystemError>;
 }
 
-/** Canonical map of contract port names to their valid operation sets. */
+/** Canonical null-prototype map of contract port names to their valid operation sets. */
 export const FILESYSTEM_CONTRACT_PORTS: Readonly<Record<string, ReadonlySet<string>>> =
-  Object.freeze({
-    FileSystem: new Set(["readFile", "writeFile", "readDir", "makeDir", "removeFile", "stat"]),
-    FileSystemFactory: new Set(["create"]),
-  });
+  Object.freeze(
+    Object.assign(Object.create(null) as Record<string, ReadonlySet<string>>, {
+      FileSystem: new Set(["readFile", "writeFile", "readDir", "makeDir", "removeFile", "stat"]),
+      FileSystemFactory: new Set(["create"]),
+    }),
+  );
 
 /**
  * Attenuate a full `FileSystem` handle into a runtime-frozen, null-prototype

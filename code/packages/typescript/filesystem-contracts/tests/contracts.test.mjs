@@ -796,5 +796,129 @@ describe("filesystem-contracts: warrant.capabilities and warrant.cert verifiers"
       verifyCertificate(certText, { ...baseOpts, consumerManifests: {} }).ok,
       false,
     );
+
+    // Security regression tests (VER39 pre-push audit findings 1-3):
+    // 1. NaN / Infinity evidence counts and CWE vectors must be rejected (never fail-open)
+    for (const badEv of [
+      ["evidence unit_vectors:", "evidence unit_vectors: pass count=NaN"],
+      ["evidence pbt_properties:", "evidence pbt_properties: pass trials=Infinity seed=0x1"],
+      ["evidence pbt_properties:", "evidence pbt_properties: pass trials=200 seed="],
+      ["evidence coverage_fuzz:", "evidence coverage_fuzz: pass corpus=20 budget=Infinity"],
+      ["cwe CWE-22:", "cwe CWE-22: closed-by-refinement-and-test suite=s22 vectors=0"],
+      ["cwe CWE-22:", "cwe CWE-22: closed-by-refinement-and-test suite=s22 vectors=NaN"],
+    ]) {
+      assert.equal(
+        parseCertificate(
+          reSealBody((ls) => ls.map((l) => (l.startsWith(badEv[0]) ? badEv[1] : l))),
+        ).ok,
+        false,
+        `expected rejection for ${badEv[1]}`,
+      );
+    }
+
+    // 2. Duplicate bound / evidence / cwe / proof records must be rejected
+    for (const dupPrefix of [
+      "bound FileSystem.readFile:",
+      "evidence unit_vectors:",
+      "cwe CWE-22:",
+      "proof qfbool_error_code_exclusivity:",
+    ]) {
+      assert.equal(
+        parseCertificate(
+          reSealBody((ls) => {
+            const match = ls.find((l) => l.startsWith(dupPrefix));
+            return [...ls, match];
+          }),
+        ).ok,
+        false,
+        `expected duplicate rejection for ${dupPrefix}`,
+      );
+    }
+
+    // 3. CWE proof=constructor prototype-inheritance bypass & unverified linked proof rejection
+    const protoProofBypass = reSealBody((ls) =>
+      ls.map((l) =>
+        l.startsWith("cwe CWE-400:")
+          ? "cwe CWE-400: closed-by-proof-and-test suite=s400 vectors=12 proof=constructor"
+          : l,
+      ),
+    );
+    assert.equal(verifyCertificate(protoProofBypass, baseOpts).ok, false);
+
+    const unverifiedLinkedProof = reSealBody((ls) => [
+      ...ls.map((l) =>
+        l.startsWith("cwe CWE-400:")
+          ? "cwe CWE-400: closed-by-proof-and-test suite=s400 vectors=12 proof=extra_unverified"
+          : l,
+      ),
+      `proof extra_unverified: unsat engine=constraint-vm-0.1.0 drat_verified=false program_sha256=${"a".repeat(64)} proof_sha256=${"b".repeat(64)}`,
+    ]);
+    assert.equal(verifyCertificate(unverifiedLinkedProof, baseOpts).ok, false);
+
+    // 4. Object.prototype contract/port lookups (`toString`, `constructor`) return Result err, never TypeError
+    assert.equal(
+      parseCapabilitiesManifest(
+        CONSUMER_MANIFEST.replace("use contract filesystem", "use contract toString"),
+        { filesystem: FILESYSTEM_CONTRACT_PORTS },
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseCapabilitiesManifest(
+        CONSUMER_MANIFEST.replace("of port FileSystem", "of port constructor"),
+        { filesystem: FILESYSTEM_CONTRACT_PORTS },
+      ).ok,
+      false,
+    );
+
+    // 5. Duplicate package / role / host_grants / view declarations and malformed host_grants
+    assert.equal(
+      parseCapabilitiesManifest(
+        `${CONSUMER_MANIFEST}  package: typescript/dup\n`,
+        constPORTS_MAP,
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseCapabilitiesManifest(`${CONSUMER_MANIFEST}  role: consumer\n`, constPORTS_MAP).ok,
+      false,
+    );
+    assert.equal(
+      parseCapabilitiesManifest(`${CONSUMER_MANIFEST}  host_grants: none\n`, constPORTS_MAP).ok,
+      false,
+    );
+    assert.equal(
+      parseCapabilitiesManifest(
+        CONSUMER_MANIFEST.replace("host_grants: none", "host_grants:"),
+        constPORTS_MAP,
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseCapabilitiesManifest(
+        CONSUMER_MANIFEST.replace("host_grants: none", "host_grants: fs, none"),
+        constPORTS_MAP,
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseCapabilitiesManifest(
+        `${CONSUMER_MANIFEST}    view FileSystemReadView of port FileSystem\n      ops: readFile\n`,
+        constPORTS_MAP,
+      ).ok,
+      false,
+    );
+    assert.equal(
+      verifyCertificate(certText, {
+        ...baseOpts,
+        consumerManifests: {
+          "typescript/note-index": {
+            ...baseOpts.consumerManifests["typescript/note-index"],
+            packageId: "typescript/wrong-id",
+          },
+        },
+      }).ok,
+      false,
+    );
   });
 });

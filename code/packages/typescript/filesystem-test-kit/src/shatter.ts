@@ -279,11 +279,13 @@ export function createShatteringFileSystem(
     },
 
     writeFile(path: string, data: Uint8Array): Promise<Result<undefined, FileSystemError>> {
-      const copiedAtCall = data instanceof Uint8Array ? new Uint8Array(data) : null;
+      const isBytes = data instanceof Uint8Array;
+      const oversizeAtCall = isBytes && data.byteLength > limits.max_file_bytes;
+      const copiedAtCall = isBytes && !oversizeAtCall ? new Uint8Array(data) : null;
       return linearizer.run(() => {
         const p = parsePortablePath(path);
         if (!p.ok) return p;
-        if (copiedAtCall === null) {
+        if (!isBytes) {
           return err(makeFileSystemError(FileSystemErrorCode.INVALID_PATH));
         }
         if (p.value === "/") {
@@ -295,7 +297,7 @@ export function createShatteringFileSystem(
         if (existing !== undefined && existing.kind === "directory") {
           return err(makeFileSystemError(FileSystemErrorCode.IS_A_DIRECTORY));
         }
-        if (copiedAtCall.byteLength > limits.max_file_bytes) {
+        if (oversizeAtCall || copiedAtCall === null || copiedAtCall.byteLength > limits.max_file_bytes) {
           return err(makeFileSystemError(FileSystemErrorCode.FILE_TOO_LARGE));
         }
         const isNew = existing === undefined;
