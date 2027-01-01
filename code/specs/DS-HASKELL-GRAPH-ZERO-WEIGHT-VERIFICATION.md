@@ -89,6 +89,37 @@ and corpus `warehouse/corpus-comment-only-main@62a4ae10442c7fea45c9475d327f90254
 individually. They are pairwise compatibility evidence, not a combined hosted
 CI result. Independent review and CI-S19 interim warehouse push covered
 exact feature head `a85beab4d18c423ad51437e66433545bfecf05d4`.
-Final receipt review, final warehouse push and queue request remain pending;
-the queue is held behind the selector fix so that selected checks are not
-silently treated as passed.
+That original single-branch plan remains historical evidence of the selector
+debt. It is not a claim that the six selected jobs passed.
+
+## Post-selector release integration
+
+The Haskell branch remains independent at reviewed
+`bfa956d09100e61b70d25de78a4bb6138e289a90` on
+`main@c1929fc4d83ce06c3659d2fad00028ac75413497`; it contains no unmerged
+selector, guard or corpus commits. Disposable integrations merged the four
+reviewed branches in both Haskell-first and prerequisites-first orders and
+produced the same tree `872c38c7ddaedca719b74e8ee910d6438b609b6c`.
+The prerequisite baseline `326ee00979829223b525d6c19036abb240cd80d3`
+contains selector `warehouse/unicode17-selector-main-24511@d4f614aa049d804777562da1a3f149cf3d71d017`,
+guard `warehouse/doc-shard-registration-guards-main-9119@53f177dba2dc1fc218a9d026e90419acde125116`,
+and corpus `warehouse/corpus-comment-only-main@62a4ae10442c7fea45c9475d327f90254108954f`.
+The normal Go plan from that baseline to Haskell-on-top synthetic head
+`e6fd0be9f69db3c4fd2943fb27f5f05ddbb0ba7b` has SHA-256
+`d47218783de94acfac1a20134684f588f7d5cf15297a6264242296dc03b93838`:
+6,547 packages discovered, 82 affected, `force=false`, Haskell build-tool
+genuinely BUILD-affected, all six Unicode 17 conformance jobs false, and only
+`human-language-corpus` selected. This is exact local integration evidence,
+not a hosted result or proof for future main changes.
+
+The combined Graph.hs blob remained `9510fc7c4bc544e9cf39a5ed107e87c2d9cdf91b`.
+From a byte-identical outside-source package copy, SHA-verified task-local
+GHC 9.4.8 and Cabal 3.10.3.0 ran `BUILD`, direct Cabal tests (11/11), and the
+`BUILD_windows` command on Linux; native Windows is still untested. The
+bounded Z3 oracle repeated 20 witnesses and the UNSAT absent/zero check, and
+Ruff passed. On the full combined tree, doc-shard passed 1,052/1,052,
+CI-S20 found no new violations and its 44 policy tests passed, source-input
+boundaries were in sync, corpus validation passed 210 cases/328 files, and
+the corpus consumer suite passed 6/6. The plan's 82 package BUILD commands
+were not all run locally. The Haskell release queue must list selector,
+guard and corpus in `after` and be rechecked when those branches land.
