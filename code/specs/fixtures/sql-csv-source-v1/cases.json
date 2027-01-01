@@ -1,0 +1,502 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "coerce-empty-null",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Empty CSV field coerces to SQL NULL.",
+      "input": "",
+      "expected": { "kind": "null", "value": null }
+    },
+    {
+      "id": "coerce-bool-true",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Lowercase true coerces to boolean true.",
+      "input": "true",
+      "expected": { "kind": "bool", "value": true }
+    },
+    {
+      "id": "coerce-bool-false",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Lowercase false coerces to boolean false.",
+      "input": "false",
+      "expected": { "kind": "bool", "value": false }
+    },
+    {
+      "id": "coerce-bool-upper-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Uppercase TRUE remains a string.",
+      "input": "TRUE",
+      "expected": { "kind": "string", "value": "TRUE" }
+    },
+    {
+      "id": "coerce-bool-mixed-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Mixed-case False remains a string.",
+      "input": "False",
+      "expected": { "kind": "string", "value": "False" }
+    },
+    {
+      "id": "coerce-bool-padded-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Whitespace-padded boolean literal remains a string.",
+      "input": " true ",
+      "expected": { "kind": "string", "value": " true " }
+    },
+    {
+      "id": "coerce-int-zero",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Canonical zero coerces to integer 0.",
+      "input": "0",
+      "expected": { "kind": "int", "value": 0 }
+    },
+    {
+      "id": "coerce-int-negative",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Canonical negative integer coerces to int.",
+      "input": "-7",
+      "expected": { "kind": "int", "value": -7 }
+    },
+    {
+      "id": "coerce-int-positive",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Canonical positive integer coerces to int.",
+      "input": "42",
+      "expected": { "kind": "int", "value": 42 }
+    },
+    {
+      "id": "coerce-int-above-f64-safe",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Signed 64-bit integer above 2^53 stays exact integer.",
+      "input": "9007199254740993",
+      "expected": { "kind": "int", "value": "9007199254740993" }
+    },
+    {
+      "id": "coerce-int-leading-zero-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Leading-zero digits remain a string (e.g. postal codes).",
+      "input": "007",
+      "expected": { "kind": "string", "value": "007" }
+    },
+    {
+      "id": "coerce-int-neg-leading-zero-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Negative leading-zero digits remain a string.",
+      "input": "-01",
+      "expected": { "kind": "string", "value": "-01" }
+    },
+    {
+      "id": "coerce-int-hex-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Hexadecimal literal remains a string.",
+      "input": "0x10",
+      "expected": { "kind": "string", "value": "0x10" }
+    },
+    {
+      "id": "coerce-int-padded-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Whitespace-padded integer remains a string.",
+      "input": " 42 ",
+      "expected": { "kind": "string", "value": " 42 " }
+    },
+    {
+      "id": "coerce-int-overflow-i64-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Integer outside signed 64-bit range remains a string.",
+      "input": "99999999999999999999999",
+      "expected": { "kind": "string", "value": "99999999999999999999999" }
+    },
+    {
+      "id": "coerce-float-pi",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Canonical decimal float coerces to float.",
+      "input": "3.14",
+      "expected": { "kind": "float", "value": 3.14 }
+    },
+    {
+      "id": "coerce-float-decimal",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Decimal number 42.5 coerces to float.",
+      "input": "42.5",
+      "expected": { "kind": "float", "value": 42.5 }
+    },
+    {
+      "id": "coerce-float-negative",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Negative decimal float coerces to float.",
+      "input": "-0.5",
+      "expected": { "kind": "float", "value": -0.5 }
+    },
+    {
+      "id": "coerce-float-exp",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Canonical scientific-notation float coerces to float.",
+      "input": "1.25e2",
+      "expected": { "kind": "float", "value": 125.0 }
+    },
+    {
+      "id": "coerce-float-overflow-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Exponent overflowing IEEE 754 double remains a string.",
+      "input": "1e400",
+      "expected": { "kind": "string", "value": "1e400" }
+    },
+    {
+      "id": "coerce-float-nan-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "NaN token remains a string.",
+      "input": "NaN",
+      "expected": { "kind": "string", "value": "NaN" }
+    },
+    {
+      "id": "coerce-float-infinity-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Infinity token remains a string.",
+      "input": "Infinity",
+      "expected": { "kind": "string", "value": "Infinity" }
+    },
+    {
+      "id": "coerce-trailing-dot-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Trailing decimal point without fractional digits remains a string.",
+      "input": "1.",
+      "expected": { "kind": "string", "value": "1." }
+    },
+    {
+      "id": "coerce-alphanumeric-stays-string",
+      "category": "coerce",
+      "operation": "coerce",
+      "description": "Mixed digits and letters remain a string.",
+      "input": "123abc",
+      "expected": { "kind": "string", "value": "123abc" }
+    },
+    {
+      "id": "schema-ordered-ascii",
+      "category": "schema",
+      "operation": "schema",
+      "description": "Ordered ASCII headers are returned in exact file order.",
+      "tables": {
+        "employees": "id,name,dept_id,salary,active\n1,Alice,10,95000.5,true\n"
+      },
+      "table": "employees",
+      "outcome": "ok",
+      "expected": ["id", "name", "dept_id", "salary", "active"]
+    },
+    {
+      "id": "schema-quoted-header-comma",
+      "category": "schema",
+      "operation": "schema",
+      "description": "Quoted header containing an embedded comma stays a single column.",
+      "tables": {
+        "people": "\"first,name\",age\nAlice,30\n"
+      },
+      "table": "people",
+      "outcome": "ok",
+      "expected": ["first,name", "age"]
+    },
+    {
+      "id": "schema-quoted-header-newline",
+      "category": "schema",
+      "operation": "schema",
+      "description": "Quoted header containing an embedded newline stays a single column.",
+      "tables": {
+        "notes": "\"line1\nline2\",val\n1,2\n"
+      },
+      "table": "notes",
+      "outcome": "ok",
+      "expected": ["line1\nline2", "val"]
+    },
+    {
+      "id": "schema-quoted-header-escaped-quote",
+      "category": "schema",
+      "operation": "schema",
+      "description": "Quoted header with RFC 4180 escaped double quote unescapes cleanly.",
+      "tables": {
+        "quotes": "\"a\"\"b\",c\n1,2\n"
+      },
+      "table": "quotes",
+      "outcome": "ok",
+      "expected": ["a\"b", "c"]
+    },
+    {
+      "id": "schema-header-only",
+      "category": "schema",
+      "operation": "schema",
+      "description": "Header-only CSV returns declared columns.",
+      "tables": {
+        "empty_rows": "id,name,role\n"
+      },
+      "table": "empty_rows",
+      "outcome": "ok",
+      "expected": ["id", "name", "role"]
+    },
+    {
+      "id": "schema-empty-csv",
+      "category": "schema",
+      "operation": "schema",
+      "description": "Empty CSV string yields an empty schema.",
+      "tables": {
+        "blank": ""
+      },
+      "table": "blank",
+      "outcome": "ok",
+      "expected": []
+    },
+    {
+      "id": "schema-crlf-headers",
+      "category": "schema",
+      "operation": "schema",
+      "description": "CRLF line endings are stripped cleanly from the last header.",
+      "tables": {
+        "crlf": "id,name\r\n1,Alice\r\n"
+      },
+      "table": "crlf",
+      "outcome": "ok",
+      "expected": ["id", "name"]
+    },
+    {
+      "id": "schema-error-empty-column",
+      "category": "error",
+      "operation": "schema",
+      "description": "Empty header column name is rejected with invalidHeader.",
+      "tables": {
+        "bad": "a,,b\n1,2,3\n"
+      },
+      "table": "bad",
+      "outcome": "error",
+      "error_kind": "invalidHeader"
+    },
+    {
+      "id": "schema-error-duplicate-column",
+      "category": "error",
+      "operation": "schema",
+      "description": "Duplicate header column name is rejected with invalidHeader.",
+      "tables": {
+        "dup": "id,name,id\n1,Alice,2\n"
+      },
+      "table": "dup",
+      "outcome": "error",
+      "error_kind": "invalidHeader"
+    },
+    {
+      "id": "schema-error-unclosed-quote-header",
+      "category": "error",
+      "operation": "schema",
+      "description": "Unclosed quote in header is rejected with malformedCsv.",
+      "tables": {
+        "broken": "\"id,name\n1,Alice"
+      },
+      "table": "broken",
+      "outcome": "error",
+      "error_kind": "malformedCsv"
+    },
+    {
+      "id": "schema-error-unknown-table",
+      "category": "error",
+      "operation": "schema",
+      "description": "Unknown table name raises tableNotFound.",
+      "tables": {},
+      "table": "missing",
+      "outcome": "error",
+      "error_kind": "tableNotFound"
+    },
+    {
+      "id": "scan-header-only-empty-rows",
+      "category": "scan",
+      "operation": "scan",
+      "description": "Header-only CSV scans to zero rows.",
+      "tables": {
+        "empty_rows": "id,name,role\n"
+      },
+      "table": "empty_rows",
+      "outcome": "ok",
+      "expected": []
+    },
+    {
+      "id": "scan-empty-csv-empty-rows",
+      "category": "scan",
+      "operation": "scan",
+      "description": "Empty CSV scans to zero rows.",
+      "tables": {
+        "blank": ""
+      },
+      "table": "blank",
+      "outcome": "ok",
+      "expected": []
+    },
+    {
+      "id": "scan-crlf-and-coercion",
+      "category": "scan",
+      "operation": "scan",
+      "description": "CRLF CSV rows coerce null, bool, int, float, and string fields.",
+      "tables": {
+        "employees": "id,name,dept_id,salary,active\r\n1,Alice,10,95000.5,true\r\n2,Bob,,70000,false\r\n"
+      },
+      "table": "employees",
+      "outcome": "ok",
+      "expected": [
+        { "id": 1, "name": "Alice", "dept_id": 10, "salary": 95000.5, "active": true },
+        { "id": 2, "name": "Bob", "dept_id": null, "salary": 70000, "active": false }
+      ]
+    },
+    {
+      "id": "scan-ragged-short-row-pads-null",
+      "category": "scan",
+      "operation": "scan",
+      "description": "Short data rows pad missing trailing columns with empty string coerced to null.",
+      "tables": {
+        "scores": "id,name,score\n1,Alice\n2,Bob,99\n"
+      },
+      "table": "scores",
+      "outcome": "ok",
+      "expected": [
+        { "id": 1, "name": "Alice", "score": null },
+        { "id": 2, "name": "Bob", "score": 99 }
+      ]
+    },
+    {
+      "id": "scan-ragged-wide-row-truncates",
+      "category": "scan",
+      "operation": "scan",
+      "description": "Over-wide data rows truncate fields beyond header.length.",
+      "tables": {
+        "wide": "id,name\n1,Alice,extra,more\n2,Bob\n"
+      },
+      "table": "wide",
+      "outcome": "ok",
+      "expected": [
+        { "id": 1, "name": "Alice" },
+        { "id": 2, "name": "Bob" }
+      ]
+    },
+    {
+      "id": "scan-quoted-body-and-headers",
+      "category": "scan",
+      "operation": "scan",
+      "description": "Quoted headers and quoted body fields with commas and escaped quotes round-trip.",
+      "tables": {
+        "contacts": "\"first,name\",note\n\"Smith, Alice\",\"said \"\"hi\"\"\"\n"
+      },
+      "table": "contacts",
+      "outcome": "ok",
+      "expected": [
+        { "first,name": "Smith, Alice", "note": "said \"hi\"" }
+      ]
+    },
+    {
+      "id": "scan-error-unclosed-quote-body",
+      "category": "error",
+      "operation": "scan",
+      "description": "Unclosed quote in body row is rejected with malformedCsv.",
+      "tables": {
+        "bad_body": "id,name\n1,\"Alice"
+      },
+      "table": "bad_body",
+      "outcome": "error",
+      "error_kind": "malformedCsv"
+    },
+    {
+      "id": "scan-error-unknown-table",
+      "category": "error",
+      "operation": "scan",
+      "description": "Scanning an unknown table raises tableNotFound.",
+      "tables": {},
+      "table": "ghost",
+      "outcome": "error",
+      "error_kind": "tableNotFound"
+    },
+    {
+      "id": "snapshot-live-update",
+      "category": "snapshot",
+      "operation": "snapshot",
+      "description": "Subsequent scans reflect updates made in the underlying reader without stale caching.",
+      "tables_before": {
+        "items": "id,label\n1,alpha\n"
+      },
+      "tables_after": {
+        "items": "id,label\n1,alpha\n2,beta\n"
+      },
+      "table": "items",
+      "outcome": "ok",
+      "expected_before": [
+        { "id": 1, "label": "alpha" }
+      ],
+      "expected_after": [
+        { "id": 1, "label": "alpha" },
+        { "id": 2, "label": "beta" }
+      ]
+    },
+    {
+      "id": "query-select-where-order",
+      "category": "query",
+      "operation": "query",
+      "description": "SELECT with WHERE boolean/numeric filters and ORDER BY DESC.",
+      "tables": {
+        "employees": "id,name,dept_id,salary,active\n1,Alice,10,95000.5,true\n2,Bob,20,70000,false\n3,Carol,10,110000,true\n4,Dan,,85000,false\n"
+      },
+      "sql": "SELECT name, salary FROM employees WHERE active = true AND salary > 80000 ORDER BY salary DESC",
+      "outcome": "ok",
+      "expected_columns": ["name", "salary"],
+      "expected_rows": [
+        ["Carol", 110000],
+        ["Alice", 95000.5]
+      ]
+    },
+    {
+      "id": "query-is-null",
+      "category": "query",
+      "operation": "query",
+      "description": "Empty CSV field coerced to null matches SQL IS NULL.",
+      "tables": {
+        "employees": "id,name,dept_id,salary,active\n1,Alice,10,95000.5,true\n2,Bob,,70000,false\n3,Carol,,110000,true\n"
+      },
+      "sql": "SELECT name FROM employees WHERE dept_id IS NULL ORDER BY name ASC",
+      "outcome": "ok",
+      "expected_columns": ["name"],
+      "expected_rows": [
+        ["Bob"],
+        ["Carol"]
+      ]
+    },
+    {
+      "id": "query-inner-join",
+      "category": "query",
+      "operation": "query",
+      "description": "INNER JOIN across two CSV tables joins on coerced integer keys.",
+      "tables": {
+        "employees": "id,name,dept_id,salary,active\n1,Alice,10,95000.5,true\n2,Bob,20,70000,false\n3,Carol,,110000,true\n",
+        "departments": "id,dept_name\n10,Engineering\n20,Operations\n"
+      },
+      "sql": "SELECT e.name, d.dept_name FROM employees e INNER JOIN departments d ON e.dept_id = d.id ORDER BY e.id ASC",
+      "outcome": "ok",
+      "expected_columns": ["name", "dept_name"],
+      "expected_rows": [
+        ["Alice", "Engineering"],
+        ["Bob", "Operations"]
+      ]
+    }
+  ]
+}

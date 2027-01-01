@@ -19301,6 +19301,28 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
+      "id": "sql-csv-source-neutral-conformance",
+      "title": "Freeze sql-csv-source-v1 neutral conformance corpus",
+      "status": "pr-open",
+      "depends_on": [],
+      "branch": "feat/dart-sql-csv-source-lane-parity",
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "notes": "47 literal conformance vectors covering pure CsvTableReader boundary, RFC 4180 quoted/multiline/escaped headers, empty/duplicate header and unclosed-quote rejections, ragged-row pad/truncate semantics, deterministic coercion, live snapshots, and SQL query integration."
+    },
+    {
+      "id": "sql-csv-source-dart-lane-parity",
+      "title": "Port sql-csv-source adapter to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "sql-csv-source-neutral-conformance"
+      ],
+      "branch": "feat/dart-sql-csv-source-lane-parity",
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "notes": "Dart lane implementation of pure CsvTableReader-injected sql-csv-source backed by coding_adventures_csv_parser and implementing coding_adventures_sql_execution_engine DataSource, advancing sql-csv-source from 13/15 to 14/15 and closing 1 Dart High-Consensus gap (leaving only Swift)."
+    },
+    {
       "id": "nib-wasm-compiler-dart-swift-dependency-plan",
       "title": "Plan Dart and Swift Nib Wasm compiler substrate chain",
       "status": "pending",
