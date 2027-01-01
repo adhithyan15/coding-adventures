@@ -104,6 +104,7 @@ void bench_embedded_run(uint32_t budget, bench_result_t *out) {
   embedded_runs++;
 }
 void bench_embedded_release(void) {}
+uint32_t bench_embedded_translation_cycles(void) { return 314; }
 uint8_t bench_embedded_ran_fast(void) {
 #ifdef BVM_CHECK_FAST_FALLBACK
   return embedded_runs == 1;

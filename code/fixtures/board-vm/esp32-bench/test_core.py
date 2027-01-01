@@ -140,7 +140,9 @@ class CoreTests(unittest.TestCase):
                 if falls_back:
                     flags += "#define BVM_CHECK_FAST_FALLBACK 1\n"
                 exe = build(d, "embedded", HERE / "core" / "bench_core.c", flags)
-                texts = chunks(run(exe, b"\x00#T 2\n"))
+                texts = chunks(run(exe, b"\x00#I\n\x00#T 2\n"))
+                boot = next(t for t in texts if t.startswith("#BVMBOOT"))
+                self.assertIn(" translate_cycles=314", boot)
                 traces = [t for t in texts if t.startswith("#BVMTRACE")]
                 self.assertEqual(len(traces), 1 if falls_back else 2)
                 self.assertTrue(all(" ran_in=fast\n" in t for t in traces))
