@@ -1,9 +1,9 @@
 {
   "name": "@coding-adventures/hash-set",
   "version": "0.1.0",
-  "description": "Immutable hash set wrapper built on the TypeScript hash-map package",
+  "description": "Immutable and mutable hash sets backed by TypeScript hash-map strategies",
   "type": "module",
-  "main": "src/index.ts",
+  "main": "dist/index.js",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
     "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
@@ -17,5 +17,15 @@
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "typescript": "^5.0.0"
-  }
+  },
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ]
 }

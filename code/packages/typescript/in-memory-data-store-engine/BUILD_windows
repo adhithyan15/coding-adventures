@@ -4,6 +4,7 @@ npm run build --prefix ../test-bootstrap
 npm ci --prefix ../hash-map --silent
 npm run build --prefix ../hash-map
 npm ci --prefix ../hash-set --silent
+npm run build --prefix ../hash-set
 npm ci --prefix ../heap --silent
 npm run build --prefix ../heap
 npm ci --prefix ../hyperloglog --silent
