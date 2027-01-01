@@ -55,6 +55,7 @@
 //! ```
 
 use crate::parser_grammar::{GrammarElement, GrammarRule, ParserGrammar};
+use crate::relex::RelexRule;
 use crate::token_grammar::{
     ModeTransition, PatternGroup, TokenDefinition, TokenGrammar, TokenGuard, TransitionAction,
     TransitionCondition,
@@ -197,6 +198,53 @@ pub fn parser_grammar() -> ParserGrammar {{
         rules_src = rules_src,
         version = grammar.version,
     )
+}
+
+/// Compile a parser grammar and its F12 relex rules into Rust source code.
+///
+/// With `relex` `None` (the grammar has no `relex:` section) this returns
+/// exactly what [`compile_parser_grammar`] returns, byte for byte, so every
+/// existing generated module stays as it is. With `Some(rules)` the module
+/// also imports [`RelexRule`](crate::relex::RelexRule) and gains
+///
+/// ```text
+/// pub fn relex_rules() -> Vec<RelexRule> { vec![ RelexRule { … }, … ] }
+/// ```
+///
+/// which a lazy parser takes beside `parser_grammar()`. Every string goes
+/// through the same literal escaper as the rules, so the generated file
+/// never depends on the parser having checked the names.
+pub fn compile_parser_grammar_with_relex(
+    grammar: &ParserGrammar,
+    relex: Option<&[RelexRule]>,
+    source_file: &str,
+) -> String {
+    let base = compile_parser_grammar(grammar, source_file);
+    let Some(rules) = relex else { return base };
+    let import = "use grammar_tools::parser_grammar::{GrammarElement, GrammarRule, ParserGrammar};\n";
+    let base = base.replacen(
+        import,
+        &format!("{import}use grammar_tools::relex::RelexRule;\n"),
+        1,
+    );
+    let items: Vec<String> = rules
+        .iter()
+        .map(|r| {
+            format!(
+                "        RelexRule {{\n            target: {}.to_string(),\n            from: {},\n            mode: {}.to_string(),\n            line_number: {},\n        }}",
+                rust_string_lit(&r.target),
+                string_vec_src(&r.from),
+                rust_string_lit(&r.mode),
+                r.line_number,
+            )
+        })
+        .collect();
+    let body = if items.is_empty() {
+        "vec![]".to_string()
+    } else {
+        format!("vec![\n{},\n    ]", items.join(",\n"))
+    };
+    format!("{base}\npub fn relex_rules() -> Vec<RelexRule> {{\n    {body}\n}}\n")
 }
 
 // ===========================================================================
@@ -688,6 +736,40 @@ mod tests {
 
     use super::*;
     use crate::parser_grammar::parse_parser_grammar;
+
+    // --- F12 relex rules ------------------------------------------------------
+
+    /// Without a `relex:` section the output is byte-identical to
+    /// `compile_parser_grammar`: no existing generated module changes.
+    #[test]
+    fn relex_free_grammars_compile_byte_identically() {
+        let src = "expr = NAME { SLASH NAME } ;";
+        let (grammar, relex) = crate::parser_grammar::parse_parser_grammar_with_relex(src).unwrap();
+        assert!(relex.is_none());
+        assert_eq!(
+            compile_parser_grammar_with_relex(&grammar, None, "x.grammar"),
+            compile_parser_grammar(&grammar, "x.grammar")
+        );
+    }
+
+    #[test]
+    fn relex_rules_compile_into_their_own_function() {
+        let src = "relex:\n  SLASH from REGEX | X in mode div\nexpr = NAME { SLASH NAME } ;";
+        let (grammar, relex) = crate::parser_grammar::parse_parser_grammar_with_relex(src).unwrap();
+        let code = compile_parser_grammar_with_relex(&grammar, relex.as_deref(), "x.grammar");
+        let plain = compile_parser_grammar(&grammar, "x.grammar");
+        assert!(code.contains("use grammar_tools::relex::RelexRule;\n"));
+        assert!(code.contains(
+            "pub fn relex_rules() -> Vec<RelexRule> {\n    vec![\n        RelexRule {\n            target: r#\"SLASH\"#.to_string(),\n            from: vec![r#\"REGEX\"#.to_string(), r#\"X\"#.to_string()],\n            mode: r#\"div\"#.to_string(),\n            line_number: 2,\n        },\n    ]\n}\n"
+        ), "{code}");
+        // The grammar part is the plain module's, apart from the import.
+        assert!(code.starts_with(&plain.replace(
+            "ParserGrammar};\n",
+            "ParserGrammar};\nuse grammar_tools::relex::RelexRule;\n"
+        )));
+        let empty = compile_parser_grammar_with_relex(&grammar, Some(&[]), "x.grammar");
+        assert!(empty.ends_with("pub fn relex_rules() -> Vec<RelexRule> {\n    vec![]\n}\n"));
+    }
     use crate::token_grammar::parse_token_grammar;
 
     // -----------------------------------------------------------------------

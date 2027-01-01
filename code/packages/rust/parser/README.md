@@ -106,6 +106,35 @@ is still a call. A failed `@asi` records no expectation. A finished tree may
 hold at most one synthetic token per input token, and more is an
 "automatic insertion budget exceeded" error.
 
+#### Re-lexing where the grammar disagrees with the lexer (F12)
+
+`GrammarParser::new` takes tokens the lexer has already decided. When a
+grammar has a `relex:` section, build the parser from the lexer instead,
+and it re-reads a token in another mode where the grammar needs it:
+
+```rust
+let (grammar, relex) = parse_parser_grammar_with_relex(&grammar_text)?;
+let lexer = GrammarLexer::new_owned(source, &token_grammar);
+let mut parser = GrammarParser::with_lexer(lexer, grammar, &relex.unwrap_or_default());
+let ast = parser.parse()?; // `a / b / c`: the regex guess becomes division
+```
+
+- Tokens are lexed as the parse reaches them. Backtracking undoes re-reads
+  (and the memo entries that depended on them) exactly, so the parse is a
+  function of the source and the grammar.
+- It fails closed: at most `4 × re-readable tokens + 64` attempts, and one
+  work counter against `16 × rules × tokens + 8 × characters + 2^20`
+  (`RELEX_*` constants, `relex_stats()`). Input that needs no re-read
+  cannot hit either limit.
+- Text that does not lex ends the stream at a `LEX_ERROR` token, which
+  nothing matches; a parse that reaches it fails, as does any lexer error.
+- Any lexer with `snapshot`, `restore`, `next_token_in_mode` and `offset`
+  works (`ResumableLexer`). The source charges each token by how far
+  `offset` moved, so a lexer must not make a rewind repeat hidden work:
+  `GrammarLexer` caches its scans (a pattern that reads far ahead and fails
+  is read once). See
+  `code/specs/F12-parser-driven-lexical-goals.md`.
+
 #### Recursion-depth guard (opt-in)
 
 The grammar-driven parser is recursive descent: nested rule references recurse

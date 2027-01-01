@@ -110,11 +110,34 @@ transitions:
   implemented yet. See `code/specs/LANG84-grammar-driven-versioned-frontends.md`
   (E1, E8) and the F10 amendment.
 
+### Re-lexing rules: `relex:` (F12)
+
+A `.grammar` file may end its rules with a section that tells the parser
+to re-read a token in another lexer mode where the grammar expects a
+different one:
+
+```text
+relex:
+  SLASH from REGEX in mode div
+  RBRACE from TEMPLATE_MIDDLE | TEMPLATE_TAIL in mode default
+```
+
+`parse_parser_grammar_with_relex` returns the grammar and the rules
+(`relex::RelexRule`); `parse_parser_grammar` refuses a file with the
+section rather than drop rules that change what the parser accepts.
+`validate_relex_rules` and `cross_validate_relex` check the names against
+the token grammar, and `compile_parser_grammar_with_relex` adds a
+`relex_rules()` function to the generated module (output for a grammar
+without the section is unchanged). Malformed lines, duplicates, `EOF` and
+`LEX_ERROR`, and oversized sections are refused with line numbers. See
+`code/specs/F12-parser-driven-lexical-goals.md` §3.
+
 ## Modules
 
 - **`token_grammar`** — Parse `.tokens` files into `TokenGrammar` structs. Includes validation for duplicate names, invalid regex, and naming conventions.
 - **`parser_grammar`** — Parse `.grammar` files (EBNF) into `ParserGrammar` structs using a hand-written recursive descent parser. Includes validation for undefined references, duplicates, and unreachable rules.
 - **`cross_validator`** — Check that `.tokens` and `.grammar` files reference each other consistently.
+- **`relex`** — The F12 `relex:` section: `RelexRule`, its parser and validators.
 
 ## Running tests
 

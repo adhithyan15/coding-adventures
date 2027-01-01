@@ -2,6 +2,122 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — F12 phase 2b: scan cache for the incremental path
+
+### Security
+- **Re-lexing no longer repeats regex scans.** A pattern can read far past
+  what it matches: `QS = /"[a-z]*"/` on `"aaaa…a!` reads the whole run,
+  fails, and `Q = /"/` then takes one character. The F12 parser rewinds
+  and re-lexes the tokens after every re-read, and a token source can only
+  charge the characters a token consumed (one here), so a 100 KB input
+  could make the parse quadratic inside every parser limit (783 ms for
+  102 KB, 47 s for 300 KB, release build; an unterminated `/* …` skip
+  pattern did the same).
+- The incremental path (`snapshot` / `restore` / `next_token_in_mode`) now
+  caches what each scan found: for token patterns, keyed by byte position
+  and the group actually used (after the template and mode overrides), the
+  pattern that matched and the match length, or "none"; for skip
+  patterns, keyed by byte position, the match length or "none". The E1
+  guards read only position facts, and the source is final once the
+  pre-tokenize hooks have run, so the key is complete. Keyword and
+  reserved-word resolution, value processing, flags and transitions still
+  run per token. Each (position, group) is scanned at most once, the cache
+  is not part of a snapshot (it is a pure function of the source), and its
+  memory is one entry per position and group lexed. The same inputs now
+  take 25 ms and 0.58 s, and the skip-pattern variant 21 ms and 0.58 s
+  (48.5 s before).
+- No scan on the incremental path bypasses the cache. A group name the
+  grammar does not define still reaches the lexer: the template override
+  picks `template` / `template_div` after any `TEMPLATE_HEAD` token, and
+  `parse_token_grammar` accepts a `push` or `set-mode` to an undeclared
+  mode. Such a name scans the default patterns (twice if it is a flat
+  mode), so it is keyed by that list: two reserved ids
+  (`UNDEFINED_GROUP`, `UNDEFINED_FLAT_GROUP`) beside the real groups'.
+  Before, these names were scanned afresh on every rewind (300 KB behind
+  a `t ` or `k ` prefix: 49 s, release); now 0.97 s and 0.68 s, both
+  stopped by the work budget. Tests:
+  `the_template_override_into_an_undefined_group_is_cached_too`,
+  `a_push_or_set_mode_to_an_undeclared_mode_is_cached_too`.
+- **Known gap (issue #21944).** The cache stops *repeated* scans, but the
+  first scan at each position is still charged only for the characters
+  its token consumed. When the F12 parser peeks a re-read mode at a
+  position `tokenize()` never scans in that mode, a pattern there that
+  reads to the end of the input and fails costs O(n) per attempt, O(n^2)
+  overall (80 KB: 3 s, release). Plain `tokenize()` has the same gap for
+  ordinary patterns (#21925, #21933); one fix will charge the bytes a
+  failed scan examined on every path.
+- `tokenize()` never builds or reads the cache; its output is unchanged.
+  `try_match_token_in_group` and `try_skip` now share one scanning routine
+  with the cached path, so both read patterns in the same order.
+- Tests: `rewinding_never_repeats_a_scan_at_the_same_position_and_mode`
+  counts regex searches (a `#[cfg(test)]` counter) across repeated
+  restores, in two modes, through a failing long string scan and an
+  unterminated comment skip; `tokenize_does_not_build_a_scan_cache`.
+
+## Unreleased — F12 phase 2: what the re-lexing parser needs
+
+### Added
+- `GrammarLexer::offset()` — the number of characters consumed so far,
+  leading trivia (skip patterns) included. The parser's re-lexing token
+  source charges source work by characters read, and a token's own
+  position does not count the skipped text before it.
+- `GrammarLexer::new_owned(String, &TokenGrammar) -> GrammarLexer<'static>`
+  — a lexer that owns its source, for `GrammarParser::with_lexer`, which
+  keeps the lexer for the whole parse and has no lifetime parameter.
+  `new` now shares a private constructor with it and is unchanged.
+- Tests (`tests/incremental_lexing.rs`): `offset` across trivia, multi-byte
+  characters, EOF and `restore`; `new_owned` lexes exactly like `new`.
+
+## Unreleased — F12 phase 1: resumable lexing
+
+### Added
+- `GrammarLexer::next_token_in_mode(Option<&str>)` lexes exactly one token.
+  `Some(mode)` replaces the active group (and the template-substitution
+  override) for that token only; the F10 transitions then run on the real
+  group stack. At the end of the source it returns EOF on every call.
+- `GrammarLexer::snapshot()` / `restore(&LexerSnapshot)`. The opaque
+  `LexerSnapshot` holds the byte and char position, line, column, group
+  stack, skip flag, last emitted token, bracket depths, template entry
+  depths, the pending F11 gap flags and the end-of-stream flag, stamped
+  with a per-lexer id from a global counter; `restore` refuses a snapshot
+  another lexer issued. Snapshots are O(1) in time and memory: the group
+  stack and template entry depths are now persistent `Rc`-linked stacks
+  (new private `persistent_stack` module, with an iterative `Drop` so a
+  million-deep stack does not overflow the call stack), and
+  `last_emitted_token` is an `Rc<Token>`. Before this, one snapshot per
+  token inside nested `${` cost tokens × depth memory (20 KB of source
+  reached 322 MB).
+- Deferred errors: where `tokenize()` reports `Unexpected sequence`,
+  `next_token_in_mode` returns a `LEX_ERROR` token (`type_` `Name`,
+  `type_name` `Some("LEX_ERROR")`) of one `char`; a reserved word becomes
+  one `LEX_ERROR` token for the whole word. A `LEX_ERROR` ends the stream:
+  later calls (in any mode) return EOF just after it without scanning,
+  until `restore`. Lexing on made pulling quadratic: in es2025, `'\`
+  repeated makes every failed STRING attempt scan to the end of the source
+  (40 KB took 10 s in a debug build; 200 KB now takes about 40 ms).
+- E8 `refuse` transitions are never deferred, and any error from
+  `next_token_in_mode` rolls the lexer back to its state at entry, so a
+  refused token cannot be skipped by asking again.
+- Public message constants for the new refusals: `UNKNOWN_MODE_MESSAGE`,
+  `FOREIGN_SNAPSHOT_MESSAGE`, `INCREMENTAL_UNSUPPORTED_MESSAGE`,
+  `INCREMENTAL_AFTER_TOKENIZE_MESSAGE`, `TOKENIZE_AFTER_INCREMENTAL_MESSAGE`.
+- New suite `tests/incremental_lexing.rs` (19 tests), including equivalence
+  with `tokenize()` on the real `es2025.tokens` and `ts5.8.tokens` and a
+  200 KB timing test; unit tests for snapshot structure sharing and the
+  persistent stack.
+
+### Changed
+- The standard-mode loop body moved into one private step function that
+  both `tokenize()` and `next_token_in_mode` call, so they cannot diverge.
+  `tokenize()` output is unchanged for every grammar.
+- The new API refuses (returns `LexerError`) indentation and layout modes,
+  on-token callbacks, post-tokenize hooks, and a lexer that already ran
+  `tokenize()`. `tokenize()` refuses a lexer that started lexing one token
+  at a time, and `tokenize_with_ranges()` treats it as reused. Pre-tokenize
+  hooks run once, on first use of the new API.
+- No token cap: the crate has no `maxTokens` equivalent outside range
+  capture, so none was added.
+
 ## Unreleased — indentation progress
 
 ### Fixed

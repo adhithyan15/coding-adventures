@@ -57,5 +57,8 @@ pub mod tokenizer;
 pub mod tokenizer_dfa;
 pub mod grammar_lexer;
 
+/// O(1)-clone stacks for the lexer's mode and template stacks (F12 snapshots).
+mod persistent_stack;
+
 /// Source-bound lexical ranges and bounded coordinate/partition validation (CV04a).
 pub mod lexical;

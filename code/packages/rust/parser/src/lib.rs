@@ -21,10 +21,12 @@
 pub mod ast;
 pub mod parser;
 pub mod grammar_parser;
+pub mod token_source;
 
 pub use ast::ASTNode;
 pub use parser::{Parser, ParseError};
 pub use grammar_parser::{
     GrammarParser, GrammarParseError, GrammarASTNode, ASTNodeOrToken, ASTVisitor,
-    walk_ast, find_nodes, collect_tokens,
+    walk_ast, find_nodes, collect_tokens, RelexStats,
 };
+pub use token_source::ResumableLexer;
