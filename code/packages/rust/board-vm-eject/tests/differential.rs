@@ -30,15 +30,21 @@ use board_vm_eject::native_c::{
     eject_native_c, write_native_header, NativeEjectError, NativeTarget,
 };
 use board_vm_ir::{
-    parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    parse_module, FeatureSet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::fast::{FastForm, FastRunError, ProgramId};
-use board_vm_runtime::fast::{NoImage, Port, Request, Workspace};
-use board_vm_runtime::RunCursor;
-use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunEnd, RunReport, RunStatus, Runtime, RuntimeError, Value,
+use board_vm_runtime::fast::{
+    FastForm, FastRunError, NoImage, Port, ProgramId, RanIn, Request, Workspace,
 };
+use board_vm_runtime::{
+    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus, Runtime,
+    RuntimeError, Value,
+};
+
+use board_vm_runtime as hal_runtime;
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -122,7 +128,9 @@ struct Trace {
     result: (u8, u32),
 }
 
-struct Hal {
+type Hal = FakeHal<TraceModel>;
+
+struct TraceModel {
     board: Board,
     events: RefCell<Vec<(u8, u16, u32)>>,
     calls: u32,
@@ -142,7 +150,7 @@ struct Hal {
     failed_after: Option<(usize, Vec<u16>)>,
 }
 
-impl Hal {
+impl TraceModel {
     fn call(&mut self, kind: u8, pin: u16, arg: u32) -> Result<(), HalError> {
         self.events.borrow_mut().push((kind, pin, arg));
         let index = self.calls;
@@ -161,43 +169,7 @@ impl Hal {
     }
 }
 
-impl BoardHal for Hal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+impl HalModel for TraceModel {
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let mode = match mode {
             GpioMode::Input => 0,
@@ -290,7 +262,7 @@ fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace
 }
 
 fn new_runtime(board: Board) -> Runtime<Hal, 16, 4> {
-    Runtime::new(Hal {
+    Runtime::new(FakeHal::from_model(TraceModel {
         board,
         events: RefCell::default(),
         calls: 0,
@@ -298,7 +270,7 @@ fn new_runtime(board: Board) -> Runtime<Hal, 16, 4> {
         nows: Cell::new(0),
         open: Vec::new(),
         failed_after: None,
-    })
+    }))
 }
 
 /// What `run_fast` translates.
@@ -321,7 +293,7 @@ fn run_fast(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Tra
         slot: 0,
         generation: 1,
         module: &parsed,
-        capabilities: CapabilitySet::blink_mvp(),
+        capabilities: Hal::FEATURES,
         port: Port::for_max_stack(16, Hal::PIN_COUNT),
     };
     match fast.translate(request, &mut workspace) {
@@ -348,6 +320,7 @@ fn run_fast(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Tra
             FastRunError::Run(error) => error,
             FastRunError::CursorInvalidated => panic!("{label}: nothing was paused"),
         });
+    assert_eq!(runtime.ran_in(), Some(RanIn::Fast), "{label}");
     trace_of(runtime, outcome, module, board, label)
 }
 
@@ -1040,7 +1013,7 @@ impl Gen {
         }
         // A branch further than 8 signed bits can reach makes the assembler
         // refuse; the caller just tries another seed.
-        self.asm.finish(16, 0, CapabilitySet::blink_mvp(), 16).ok()
+        self.asm.finish(16, 0, FeatureSet::blink_mvp(), 16).ok()
     }
 }
 
@@ -1186,7 +1159,7 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
 /// regression test: several of these once produced C that did not compile
 /// cleanly, or disagreed with the VM.
 fn edge_programs() -> Vec<(&'static str, Vec<u8>)> {
-    let finish = |asm: &Assembler| asm.finish(16, 0, CapabilitySet::blink_mvp(), 16).unwrap();
+    let finish = |asm: &Assembler| asm.finish(16, 0, FeatureSet::blink_mvp(), 16).unwrap();
     let mut out = Vec::new();
 
     out.push(("empty", finish(&Assembler::new())));

@@ -34,7 +34,7 @@
 use board_vm_ir::{
     decode_next,
     signature::{call_signature, CallResult},
-    CapabilitySet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    FeatureSet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 
@@ -986,7 +986,7 @@ fn compile(
 /// gets no image.
 pub fn translate(
     module: &Module<'_>,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
     port: Port,
     words: &mut [u32],
     workspace: &mut Workspace,

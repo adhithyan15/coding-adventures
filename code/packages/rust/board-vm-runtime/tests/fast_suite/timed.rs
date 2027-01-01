@@ -66,13 +66,13 @@ fn timing(instructions: u32, wall_ms: u32) -> Timing {
 }
 
 fn new_vm(timing: Timing) -> Vm {
-    Runtime::new(Rec {
+    Runtime::new(FakeHal::from_model(Rec {
         tick: Some(timing.tick),
         sleep_moves: timing.sleep_moves,
         fail_at: timing.fail_at,
         stops_after: timing.stops_after,
         ..Rec::default()
-    })
+    }))
 }
 
 /// The same, with the entry handle a flagged module is written to receive.

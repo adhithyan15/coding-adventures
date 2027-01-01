@@ -1,7 +1,7 @@
 #![no_std]
 
 use board_vm_ir::{
-    collect_required_capabilities, parse_module, validate, CapabilitySet, Module, ModuleError,
+    collect_required_capabilities, parse_module, validate, FeatureSet, Module, ModuleError,
     RequiredCapabilitiesError, ValidateError, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
     MODULE_VERSION,
 };
@@ -18,11 +18,11 @@ mod scripted_probe_stream;
 #[cfg(not(target_arch = "arm"))]
 pub mod serial_usb_artifact;
 pub mod serial_usb_server;
-#[cfg(target_arch = "arm")]
+#[cfg(any(test, target_arch = "arm"))]
 pub mod uno_r4_wifi_backend;
-#[cfg(target_arch = "arm")]
+#[cfg(any(test, target_arch = "arm"))]
 pub mod uno_r4_wifi_led;
-#[cfg(target_arch = "arm")]
+#[cfg(any(test, target_arch = "arm"))]
 pub mod uno_r4_wifi_led_matrix;
 pub mod uno_r4_wifi_release;
 
@@ -448,7 +448,7 @@ pub fn validate_embedded_blink_module(board_max_stack: u8) -> Result<(), Firmwar
     let module = parse_module(&EMBEDDED_BLINK_MODULE)?;
     validate(
         &module,
-        board_vm_ir::CapabilitySet::blink_mvp(),
+        board_vm_ir::FeatureSet::blink_mvp(),
         board_max_stack,
     )?;
     Ok(())
@@ -456,7 +456,7 @@ pub fn validate_embedded_blink_module(board_max_stack: u8) -> Result<(), Firmwar
 
 pub fn validate_ejected_program(
     program: EjectedFirmwareProgram<'_>,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
     board_max_stack: u8,
 ) -> Result<(), FirmwareSmokeError> {
     validate_ejected_firmware_program(program, capabilities, board_max_stack).map(|_| ())
@@ -464,7 +464,7 @@ pub fn validate_ejected_program(
 
 pub fn validate_ejected_boot_plan(
     program: EjectedFirmwareProgram<'_>,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
     board_max_stack: u8,
 ) -> Result<EjectedBootPlan, FirmwareSmokeError> {
     Ok(validate_ejected_firmware_program(program, capabilities, board_max_stack)?.boot_plan)
@@ -472,7 +472,7 @@ pub fn validate_ejected_boot_plan(
 
 pub fn validate_ejected_firmware_program<'a>(
     program: EjectedFirmwareProgram<'a>,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
     board_max_stack: u8,
 ) -> Result<ValidatedEjectedFirmwareProgram<'a>, FirmwareSmokeError> {
     let module = parse_checked_ejected_program(program)?;
@@ -489,7 +489,7 @@ pub fn validate_ejected_firmware_program<'a>(
 pub fn validate_ejected_blink_program(board_max_stack: u8) -> Result<(), FirmwareSmokeError> {
     validate_ejected_program(
         EjectedFirmwareProgram::blink(),
-        CapabilitySet::blink_mvp(),
+        FeatureSet::blink_mvp(),
         board_max_stack,
     )
 }
@@ -529,8 +529,7 @@ pub fn run_ejected_boot_program_checked_once<H, const MAX_STACK: usize, const MA
 where
     H: BoardHal,
 {
-    let validated =
-        validate_ejected_firmware_program(program, runtime.hal().capabilities(), MAX_STACK as u8)?;
+    let validated = validate_ejected_firmware_program(program, H::FEATURES, MAX_STACK as u8)?;
     run_validated_ejected_boot_program_once(runtime, validated, instruction_budget)
 }
 
@@ -565,11 +564,7 @@ where
     H: BoardHal,
 {
     let program_summary = program.summary();
-    let validated = match validate_ejected_firmware_program(
-        program,
-        runtime.hal().capabilities(),
-        MAX_STACK as u8,
-    ) {
+    let validated = match validate_ejected_firmware_program(program, H::FEATURES, MAX_STACK as u8) {
         Ok(validated) => validated,
         Err(error) => {
             return EjectedBootDiagnostic::Failed(EjectedBootFailure {
@@ -598,8 +593,7 @@ pub fn run_ejected_program_once<H, const MAX_STACK: usize, const MAX_HANDLES: us
 where
     H: BoardHal,
 {
-    let validated =
-        validate_ejected_firmware_program(program, runtime.hal().capabilities(), MAX_STACK as u8)?;
+    let validated = validate_ejected_firmware_program(program, H::FEATURES, MAX_STACK as u8)?;
     run_without_host(runtime, &validated.module, instruction_budget)
 }
 
@@ -673,13 +667,21 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
 #[cfg(any(test, not(target_arch = "arm")))]
 extern crate std;
 
+/// The one fake HAL, shared with every crate's tests.
+#[cfg(test)]
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+#[cfg(test)]
+use board_vm_runtime as hal_runtime;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_hal::{FakeHal as SharedFake, HalModel};
     use board_vm_eject::{build_blink_eject_artifact, EjectOptions};
     use board_vm_host::BlinkProgram;
     use board_vm_ir::{
-        parse_module, CapabilitySet, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS,
+        parse_module, FeatureSet, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS,
         FLAG_PROGRAM_MAY_RUN_FOREVER,
     };
     use board_vm_runtime::{GpioMode, HalError, Level, RunStatus, RuntimeErrorKind};
@@ -693,8 +695,11 @@ mod tests {
         Sleep(u16),
     }
 
-    struct FakeHal {
-        capabilities: CapabilitySet,
+    type FakeHal = SharedFake<FakeHalModel>;
+    /// The same board with no feature at all.
+    type BareBoard = SharedFake<FakeHalModel, { FeatureSet::EMPTY.bits() }>;
+
+    struct FakeHalModel {
         fail_gpio_open: bool,
         close_failures_remaining: usize,
         now_ms: u32,
@@ -706,12 +711,11 @@ mod tests {
 
     impl FakeHal {
         fn new() -> Self {
-            Self::with_capabilities(CapabilitySet::blink_mvp())
+            SharedFake::new_with(Self::fresh_model())
         }
 
-        fn with_capabilities(capabilities: CapabilitySet) -> Self {
-            Self {
-                capabilities,
+        fn fresh_model() -> FakeHalModel {
+            FakeHalModel {
                 fail_gpio_open: false,
                 close_failures_remaining: 0,
                 now_ms: 0,
@@ -728,49 +732,11 @@ mod tests {
         }
     }
 
-    impl BoardHal for FakeHal {
-        // BVM22 release operations. This fake drives only GPIO (closed through
-        // `gpio_close` below); it counts fault-stop calls.
-        const PIN_COUNT: u16 = 256;
-        fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn led_matrix_release(&mut self) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
+    impl HalModel for FakeHalModel {
         fn fault_stop(&mut self) -> bool {
             self.fault_stops += 1;
             true
         }
-
-        /// No buses: nothing for a bus to hold.
-        fn bus_lines(
-            &self,
-            _kind: board_vm_runtime::BusKind,
-            _bus: u16,
-        ) -> board_vm_runtime::BusLines {
-            board_vm_runtime::BusLines::NONE
-        }
-
-        fn capabilities(&self) -> CapabilitySet {
-            self.capabilities
-        }
-
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             if self.fail_gpio_open {
                 return Err(HalError::BoardFault);
@@ -780,16 +746,10 @@ mod tests {
             self.events.push(Event::Open { pin, mode });
             Ok(token)
         }
-
         fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
             self.events.push(Event::Write { token, level });
             Ok(())
         }
-
-        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::Close(token));
             if self.close_failures_remaining > 0 {
@@ -799,13 +759,11 @@ mod tests {
                 Ok(())
             }
         }
-
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
             self.now_ms += duration_ms as u32;
             self.events.push(Event::Sleep(duration_ms));
             Ok(())
         }
-
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
@@ -949,7 +907,7 @@ mod tests {
         assert_eq!(
             validate_ejected_boot_plan(
                 EjectedFirmwareProgram::blink(),
-                CapabilitySet::blink_mvp(),
+                FeatureSet::blink_mvp(),
                 16
             )
             .unwrap(),
@@ -964,7 +922,7 @@ mod tests {
     fn validated_ejected_blink_program_carries_module_and_boot_plan() {
         let validated = validate_ejected_firmware_program(
             EjectedFirmwareProgram::blink(),
-            CapabilitySet::blink_mvp(),
+            FeatureSet::blink_mvp(),
             16,
         )
         .unwrap();
@@ -1029,7 +987,7 @@ mod tests {
             module_flags: bytes[5],
             ..blink
         };
-        let error = validate_ejected_program(program, CapabilitySet::blink_mvp(), 16).unwrap_err();
+        let error = validate_ejected_program(program, FeatureSet::blink_mvp(), 16).unwrap_err();
         assert_eq!(error, FirmwareSmokeError::PersistentHandlesUnsupported);
         assert_eq!(
             error.kind(),
@@ -1048,7 +1006,7 @@ mod tests {
     #[test]
     fn rejects_validated_ejected_boot_plan_without_required_capability() {
         let error =
-            validate_ejected_boot_plan(EjectedFirmwareProgram::blink(), CapabilitySet::empty(), 16)
+            validate_ejected_boot_plan(EjectedFirmwareProgram::blink(), FeatureSet::EMPTY, 16)
                 .unwrap_err();
 
         assert_eq!(
@@ -1060,12 +1018,9 @@ mod tests {
 
     #[test]
     fn rejects_validated_ejected_boot_plan_when_board_stack_is_too_small() {
-        let error = validate_ejected_boot_plan(
-            EjectedFirmwareProgram::blink(),
-            CapabilitySet::blink_mvp(),
-            3,
-        )
-        .unwrap_err();
+        let error =
+            validate_ejected_boot_plan(EjectedFirmwareProgram::blink(), FeatureSet::blink_mvp(), 3)
+                .unwrap_err();
 
         assert_eq!(
             error,
@@ -1115,7 +1070,7 @@ mod tests {
         let mut program = EjectedFirmwareProgram::blink();
         program.max_stack = program.max_stack.saturating_add(1);
 
-        let error = validate_ejected_program(program, CapabilitySet::blink_mvp(), 16).unwrap_err();
+        let error = validate_ejected_program(program, FeatureSet::blink_mvp(), 16).unwrap_err();
 
         assert_eq!(error, FirmwareSmokeError::ArtifactMetadataMismatch);
         assert_eq!(
@@ -1129,7 +1084,7 @@ mod tests {
         let mut program = EjectedFirmwareProgram::blink();
         program.module_crc32 ^= 1;
 
-        let error = validate_ejected_program(program, CapabilitySet::blink_mvp(), 16).unwrap_err();
+        let error = validate_ejected_program(program, FeatureSet::blink_mvp(), 16).unwrap_err();
 
         assert_eq!(error, FirmwareSmokeError::ArtifactCrcMismatch);
         assert_eq!(error.kind(), FirmwareSmokeErrorKind::ArtifactCrcMismatch);
@@ -1140,7 +1095,7 @@ mod tests {
         let mut program = EjectedFirmwareProgram::blink();
         program.required_capabilities = &[CAP_GPIO_OPEN, CAP_TIME_SLEEP_MS];
 
-        let error = validate_ejected_program(program, CapabilitySet::blink_mvp(), 16).unwrap_err();
+        let error = validate_ejected_program(program, FeatureSet::blink_mvp(), 16).unwrap_err();
 
         assert_eq!(
             error,
@@ -1537,7 +1492,7 @@ mod tests {
 
     #[test]
     fn ejected_boot_diagnostic_keeps_program_summary_on_failure() {
-        let hal = FakeHal::with_capabilities(CapabilitySet::empty());
+        let hal = BareBoard::of_set(FakeHal::fresh_model());
         let mut runtime: Runtime<_, 16, 8> = Runtime::new(hal);
 
         let diagnostic = diagnose_ejected_boot_program_once(
@@ -1563,7 +1518,7 @@ mod tests {
 
     #[test]
     fn ejected_boot_diagnostic_summary_surfaces_validation_failure() {
-        let hal = FakeHal::with_capabilities(CapabilitySet::empty());
+        let hal = BareBoard::of_set(FakeHal::fresh_model());
         let mut runtime: Runtime<_, 16, 8> = Runtime::new(hal);
 
         let summary = diagnose_ejected_boot_program_once(
@@ -1695,7 +1650,7 @@ mod tests {
 
     #[test]
     fn ejected_boot_cycle_validates_store_only_artifact_before_skip() {
-        let hal = FakeHal::with_capabilities(CapabilitySet::empty());
+        let hal = BareBoard::of_set(FakeHal::fresh_model());
         let mut runtime: Runtime<_, 16, 8> = Runtime::new(hal);
         let mut program = EjectedFirmwareProgram::blink();
         program.boot_policy = BOOT_STORE_ONLY;
@@ -1711,3 +1666,6 @@ mod tests {
         assert!(runtime.hal().events.is_empty());
     }
 }
+
+#[cfg(all(test, not(target_arch = "arm")))]
+mod caps_report_bytes;

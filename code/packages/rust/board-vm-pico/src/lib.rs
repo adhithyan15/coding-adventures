@@ -1,9 +1,13 @@
 #![no_std]
 
+mod line_board;
+
+pub use line_board::{PicoPolicy, PicoReleased, PicoRxRing, PICO_I2C_BUS, PICO_RX_BUFFER_BYTES};
+
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
 pub const PICO_CLOCK_HZ: u32 = 125_000_000;
@@ -53,7 +57,6 @@ pub struct TargetDescriptor {
     pub onboard_led: Option<OnboardLed>,
     pub supports_wifi: bool,
     pub supports_bluetooth: bool,
-    pub capabilities: CapabilitySet,
     pub digital_pins: &'static [DigitalPinDescriptor],
 }
 
@@ -197,7 +200,6 @@ pub const PICO: TargetDescriptor = TargetDescriptor {
     onboard_led: Some(OnboardLed::Gpio(PICO_ONBOARD_LED_PIN)),
     supports_wifi: false,
     supports_bluetooth: false,
-    capabilities: CapabilitySet::blink_mvp(),
     digital_pins: &PICO_DIGITAL_PINS,
 };
 
@@ -216,7 +218,6 @@ pub const PICO_W: TargetDescriptor = TargetDescriptor {
     onboard_led: Some(OnboardLed::WirelessChipGpio(PICO_W_WIRELESS_LED_GPIO)),
     supports_wifi: true,
     supports_bluetooth: true,
-    capabilities: CapabilitySet::blink_mvp(),
     digital_pins: &PICO_W_DIGITAL_PINS,
 };
 
@@ -308,9 +309,7 @@ impl<B> BoardHal for PicoBoard<B>
 where
     B: PicoBackend,
 {
-    fn capabilities(&self) -> CapabilitySet {
-        self.target().capabilities
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     // Every method below that takes a pin, or a token that stands for one,
     // checks it against the pin table before the backend hears of it:
@@ -387,7 +386,7 @@ where
     // generates the arms from the `features!` set.
     //
     // This port offers PWM, DAC, the LED matrix and the buses to nobody:
-    // `capabilities()` leaves them out, and the trait's `pwm_write`,
+    // `FEATURES` leaves them out, and the trait's `pwm_write`,
     // `dac_write_u12`, `led_matrix_frame` and `*_open` refuse without
     // touching a register. So none of them can be driving or open, and each
     // release below has nothing to undo.
@@ -598,6 +597,15 @@ mod tests {
         }
     }
 
+    /// The table the board sends lists exactly the calls its HAL runs.
+    #[test]
+    fn the_descriptor_table_lists_exactly_the_calls_the_hal_runs() {
+        assert!(board_vm_device::table_lists_exactly(
+            pico_device_descriptor(&PICO, 0).capabilities,
+            <PicoBoard<FakeBackend> as BoardHal>::FEATURES,
+        ));
+    }
+
     #[test]
     fn descriptor_targets_rp2040() {
         assert_eq!(PICO.mcu, "RP2040");
@@ -676,5 +684,34 @@ mod tests {
         assert_eq!(descriptor.board_nonce, 0xC0DE_2040);
         assert_eq!(descriptor.max_frame_payload, DEFAULT_MAX_FRAME_PAYLOAD);
         assert_eq!(descriptor.capabilities.len(), BLINK_MVP_CAPABILITIES.len());
+    }
+    // ## The `const fn`s, run again at run time
+    //
+    // The tables and the count are built at compile time, where no test sees
+    // the code run. Each is built again here and compared.
+
+    #[test]
+    fn the_pin_count_is_one_past_the_highest_pin() {
+        let table = core::hint::black_box(&PICO_DIGITAL_PINS);
+        assert_eq!(pin_count(table), 29);
+        assert_eq!(pin_count(table), PICO_PIN_COUNT);
+        assert_eq!(pin_count(&[]), 0);
+    }
+
+    #[test]
+    fn a_row_has_every_digital_use_and_adc_only_if_said() {
+        for adc in [false, true] {
+            let row = core::hint::black_box(pin(9, "label", adc, "notes"));
+            assert_eq!((row.gpio, row.label, row.notes), (9, "label", "notes"));
+            assert!(row.supports_input && row.supports_output && row.supports_pwm);
+            assert!(row.supports_pullup && row.supports_pulldown);
+            assert_eq!(row.supports_adc, adc);
+        }
+    }
+
+    #[test]
+    fn the_pico_w_table_is_the_picos_with_the_wireless_lines_reserved() {
+        let table = wireless_lines_reserved(core::hint::black_box(PICO_DIGITAL_PINS));
+        assert_eq!(table, PICO_W_DIGITAL_PINS);
     }
 }

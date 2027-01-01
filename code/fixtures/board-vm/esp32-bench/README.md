@@ -134,6 +134,109 @@ sleep) alike, and leaves what differs between modes: getting from one effect
 to the next. What a hook does after `t_out` (storing its trace record and
 returning) stays in both figures. The ratio table is given for both.
 
+## Cycles per iteration
+
+Every summary and comparison also reports **CPU cycles per loop iteration**:
+the effect region divided by the workload's iteration count (`toggle` 500
+writes, `mix` 256 rounds, `pulse` 5 pulses; the counts come from
+`oracle.py`, which tests tie to the bytecode). `compare_interp.py` gives it
+gross and net of in-hook time, and compares engines on net: the hooks run each
+port's own code, which pulls a gross ratio toward 1. The effect gap is a median
+over gaps, and `mix` has two kinds of gap (read to write, and write to the
+next read) that form separate groups, so its median is one group or the
+other and not the cost of anything. Quote cycles per iteration for `mix`.
+
+## Flash clock and build flags
+
+Code that runs from external flash is only comparable at the same flash
+clock. Each port reads the clock and read mode back from the hardware (ESP32:
+SPI0's clock and control registers; RP2040: the XIP SSI's divider and frame
+format; Uno R4: internal flash, so `n/a`, which equals only `n/a`) and puts `flash_hz=` and
+`flash_mode=` on the boot line. Each image's `footprint.txt` records what it
+was built to use, with its engine, optimisation flags (read from what was
+compiled) and ESP-IDF release, and a board that reads back something else
+fails, and so does a cell whose image left no footprint. Pico footprints also
+hold the SHA-256 of the image's first 256 bytes (the second boot stage), which
+must be present and the same across images. `analyze.py`, `compare.py` and
+`compare_interp.py` refuse images that
+
+* differ in `flash_hz` or `flash_mode`, unless given `--variable flash_hz`
+  (or `flash_mode`), in which case every table names each image's value;
+* say nothing (there is no flag for this: rebuild and rerun);
+* say `unknown`, unless given `--allow-unknown-flash-hz`, which also labels
+  every table.
+
+The comparators are built at Board VM's settings: 80 MHz QIO on the ESP32;
+on the Pico the quad W25Q080 boot stage at `clk_sys`/2 (62.5 MHz), which is
+pico-sdk's and MicroPython's stock choice for the board.
+
+**Board VM's Pico image before 2026-12-29 was out of specification**, and that
+includes the image built from the frozen tag `board-vm-v1.0`: it booted with
+the generic `03h` stage, which `rp2040-boot2` builds at `clk_sys`/2, so it
+read flash on one data line at 62.5 MHz where the chip allows 50 MHz for
+`03h`. Its benchmark figures on the Pico were taken that way. The tag is not
+changed; this is the record.
+
+Runs recorded before this check carry no flash fields and are refused; the
+MicroPython and Espruino ones ran their flash at 40 MHz DIO.
+
+## Fault tests
+
+`bvm-bench faults <board> <port> <log>`, on a flashed **live** image, sends
+programs that try to recurse, grow the stack for ever, overflow the program
+store and open one pin again and again. Each must get its typed error (or the
+instruction budget), and after each the board must answer HELLO and run
+`toggle`. They are in the host tool (`host/src/faults.rs`), not the port
+tests, because they have to reach real boards over the wire; `cargo test`
+runs them against the fake board, which serves the real device and runtime.
+The bytecode has no instruction that calls bytecode, so recursion cannot be
+written at all.
+
+The stack cases are refused at upload, by the validator, so they do not reach
+the runtime's own `StackOverflow`; host tests do
+(`board-vm-runtime/tests/validation.rs`, `cursor_exits.rs`, and
+`faulting_hal.rs`, which also fills the handle table: the bench image opens
+only two pins, so no program on a board can).
+
+## Against on-board interpreters (BVM21)
+
+`interp/` runs the same workloads under MicroPython
+([`interp/micropython/`](interp/micropython/README.md), all three boards) and
+Espruino ([`interp/espruino/`](interp/espruino/README.md), ESP32 only), with
+the same bench core recording every effect. `interp/sweep_common.py` holds
+what the two sweeps share, and `compare_interp.py` puts them beside a
+board's BVM20 run:
+
+```sh
+python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir>... [--out table.md]
+```
+
+A mode's rows are printed only if, for all three workloads, the SHA-256 of
+what the board did (statuses, results and effects, no timestamps) equals that
+of the BVM20 run's live cell and of the oracle
+([BVM21a](../../../specs/BVM21a-four-more-engines.md)). The output names the
+BVM20 run it used by its commit and the SHA-256 of its `meta.json` and raw
+files. Both runs need boot lines that name the core, a complete record from a
+clean tree, and every sweep needs its flashed controls (`interp/controls.py`)
+refused. The BVM20 run given must be its `publish_copy.py` copy, whose hashes
+can be printed, and every cell needs 30 trials. An Espruino run also records
+what each upload took (attempts, and how many a board restart ended), which
+the comparison prints. To look at anything else,
+pass `--not-for-publication`: every row then says so.
+
+## Building with the network denied
+
+Every build script re-runs itself under `nonet.sh`, which puts it in a macOS
+`sandbox-exec` profile with `(deny network*)`, and exits (status 97) if the
+sandbox cannot be set up or does not refuse a connection. So a build never
+downloads: every toolchain, source and component must already be on disk.
+It applies its own profile even inside another sandbox, which macOS allows
+only when the two are identical: a build started from a tool that sandboxes
+differently is refused, so run it outside. `test_nonet.py` shows the same
+commands connecting outside it. Limits:
+`sandbox-exec` is deprecated by Apple, a process can still ask a system
+service over Mach IPC to fetch for it, and on Linux it refuses to run.
+
 ## Wire format
 
 Everything the board sends is a chunk ending in one 0x00 byte: either a
@@ -181,28 +284,37 @@ Requirements:
   brings its Arm GCC, OpenOCD and bossac;
 * Python 3 with no packages (the recorded runs used 3.13).
 
+`BVM_ESP32_TOOLS` holds `export-esp.sh` and `arduino-data`;
+`BVM_UNO_R4_ARDUINO` is an Arduino data directory with `renesas_uno`
+installed. `check.sh` runs every hardware-free check (formatting, lints, tests
+of the host tool and the qualification lab, the C core against the oracle,
+every firmware mode and board). The build tool has no lane for
+`code/fixtures`, so that script is how they are checked: run it before a run
+and before a push.
+
+The simulated stage needs no board. It works in a new private directory: what
+is built from, or flashed out of, a predictable `/tmp` path could have been put
+there by another local user. Its last command tests the bench core's text
+protocol on a fake port; with a second argument, the core's output must also
+equal that core's byte for byte (for example the core at the commit a
+published run used).
+
+The device stage takes one board at a time. Commit first: a run records the
+commit and the number of uncommitted files when it starts.
+
 ```bash
-export BVM_ESP32_TOOLS=/path/to/esp32-tools        # export-esp.sh + arduino-data
-export BVM_UNO_R4_ARDUINO=/path/to/arduino-data    # with renesas_uno installed
+export BVM_ESP32_TOOLS=/path/to/esp32-tools
+export BVM_UNO_R4_ARDUINO=/path/to/arduino-data
 export BVM_ARDUINO_CLI=/path/to/arduino-cli
 cargo +1.100.0 build --locked --offline --release --manifest-path host/Cargo.toml
 export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 
-# Every hardware-free check (formatting, lints, tests of the host tool and
-# the qualification lab, the C core against the oracle, every firmware
-# mode/board combination). The build tool has no lane for code/fixtures, so
-# this script is how they are checked: run it before a run and before a push.
 ./check.sh
-# Simulated stage: no board needed.
-$BVM_BENCH_HOST emit /tmp/bvm-emit
-python3 check_host.py /tmp/bvm-emit
-# The bench core's text protocol on a fake port; with a second argument, the
-# core's output must also equal that core's byte for byte (for example the
-# core at the commit a published run used).
-python3 test_core.py /tmp/bvm-emit
+work=$(mktemp -d) && [ -d "$work" ] &&
+    $BVM_BENCH_HOST emit "$work/emit" &&
+    python3 check_host.py "$work/emit" &&
+    python3 test_core.py "$work/emit"
 
-# Device stage, one board at a time. Commit first: the run records the
-# commit and the number of uncommitted files when it starts.
 python3 bench.py esp32  /dev/cu.usbserial-0001 runs/esp32  --trials 30 --edits 10
 python3 bench.py uno_r4 usb:2341:1002          runs/uno_r4
 python3 bench.py pico   usb:2e8a:000a          runs/pico
@@ -413,3 +525,25 @@ build, and how often, and any difference fails. If a change is intended, run
 sees a path grow slower without reaching anything new. `python3 stack_depth.py <library.a> <root>` estimates the deepest stack
 below a function in one of the Thumb libraries it leaves in
 `firmware/target/fast-size/`; it is an estimate, not a board measurement.
+
+## Embedded fast-path profiling (BVM25 5.5)
+
+Use the usual embedded-build toolchain environment and a separate output
+directory for each image.
+
+```sh
+BVM_BENCH_EXTRA_FEATURES=embedded-fast ./build.sh pico embedded toggle "$fast_out"
+./build.sh pico embedded toggle "$stack_out"
+```
+
+The opt-in also works with `esp32`. The Uno R4 requires its memory gate
+before enabling it. Both images use the same compiled-in BVM1 module and
+BVM20 hooks. The fast image validates and translates the module at boot.
+The cycle count excludes translation, release and the route check.
+The collector refuses a trial if the runtime selected the stack route or
+release failed. Keep each sealed `ran_in=fast` trace beside its footprint.
+The footprint distinguishes the opt-in and checks the fast loop's RAM
+placement. Declare `extra_features` when comparing this image with the
+stack build so the feature difference appears in the output. This build
+measures the untimed path. Qualification also needs the same-image fallback
+control, measured timed peaks and stack high-water marks required by BVM25.

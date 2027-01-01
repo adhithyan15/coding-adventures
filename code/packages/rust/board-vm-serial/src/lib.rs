@@ -1,8 +1,25 @@
+//! Serial-port transport for Board VM host clients.
+//!
+//! Ports opened with [`BoardSerialTransport::open`] honour their timeout even
+//! when the board has stopped reading.
+//!
+//! An error from a send does **not** mean the request was not delivered. A
+//! partial write leaves a truncated frame on the wire, and a timed-out flush
+//! may leave a whole frame queued. Resynchronise (for a Board VM session,
+//! `HELLO` with a fresh nonce) instead of retrying blindly.
+
 use std::io::{Read, Write};
 use std::time::Duration;
 
+mod bounded;
+pub mod console;
+pub mod line;
+pub mod sync;
+
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_stream::{StreamTransport, StreamTransportError};
+pub use bounded::SerialWriteTimeout;
+use serialport::SerialPortBuilder;
 pub use serialport::{
     ClearBuffer, DataBits, FlowControl, Parity, SerialPort, SerialPortInfo, SerialPortType,
     StopBits, UsbPortInfo,
@@ -109,6 +126,26 @@ impl From<StreamTransportError> for SerialTransportError {
     }
 }
 
+/// The two control operations that opening a port and the bootloader touch
+/// need, kept separate from `serialport::SerialPort` (some twenty methods) so
+/// a test can stand in for the port and make either one fail.
+pub trait SerialControl {
+    /// Throw away unread input and unsent output.
+    fn clear_buffers(&mut self) -> Result<(), serialport::Error>;
+    /// Drive the Data Terminal Ready line.
+    fn set_dtr(&mut self, level: bool) -> Result<(), serialport::Error>;
+}
+
+impl SerialControl for Box<dyn SerialPort> {
+    fn clear_buffers(&mut self) -> Result<(), serialport::Error> {
+        self.clear(ClearBuffer::All)
+    }
+
+    fn set_dtr(&mut self, level: bool) -> Result<(), serialport::Error> {
+        self.write_data_terminal_ready(level)
+    }
+}
+
 pub struct BoardSerialTransport<S, const WIRE_BYTES: usize = 1024> {
     inner: StreamTransport<S, WIRE_BYTES>,
 }
@@ -161,32 +198,59 @@ impl<S, const WIRE_BYTES: usize> BoardSerialTransport<S, WIRE_BYTES> {
 }
 
 impl<const WIRE_BYTES: usize> BoardSerialTransport<Box<dyn SerialPort>, WIRE_BYTES> {
+    /// Open the operating system's serial port named in `config`.
     pub fn open(config: &SerialConfig) -> Result<Self, SerialTransportError> {
-        let mut builder = serialport::new(&config.path, config.baud_rate)
-            .timeout(config.timeout)
-            .data_bits(config.data_bits)
-            .flow_control(config.flow_control)
-            .parity(config.parity)
-            .stop_bits(config.stop_bits);
+        Self::open_with(config, open_system_port, std::thread::sleep)
+    }
+}
 
-        if let Some(dtr_on_open) = config.dtr_on_open {
-            builder = builder.dtr_on_open(dtr_on_open);
-        }
-
-        let port = builder.open().map_err(SerialTransportError::Open)?;
+impl<P: SerialControl, const WIRE_BYTES: usize> BoardSerialTransport<P, WIRE_BYTES> {
+    /// [`open`](BoardSerialTransport::open) with the port and the clock handed
+    /// in. The order is: open, clear, settle, clear again (a board that resets
+    /// on open prints a boot banner while it settles).
+    pub fn open_with(
+        config: &SerialConfig,
+        opener: impl FnOnce(&SerialConfig) -> Result<P, serialport::Error>,
+        mut sleep: impl FnMut(Duration),
+    ) -> Result<Self, SerialTransportError> {
+        let mut port = opener(config).map_err(SerialTransportError::Open)?;
         if config.clear_on_open {
-            port.clear(ClearBuffer::All)
+            port.clear_buffers()
                 .map_err(SerialTransportError::Configure)?;
         }
         if !config.settle_on_open.is_zero() {
-            std::thread::sleep(config.settle_on_open);
+            sleep(config.settle_on_open);
             if config.clear_on_open {
-                port.clear(ClearBuffer::All)
+                port.clear_buffers()
                     .map_err(SerialTransportError::Configure)?;
             }
         }
         Ok(Self::from_stream(port))
     }
+}
+
+/// The operating system's port for `config`, opened through [`bounded`]: a
+/// port straight from `SerialPortBuilder::open` has writes that can block past
+/// its timeout.
+fn open_system_port(config: &SerialConfig) -> Result<Box<dyn SerialPort>, serialport::Error> {
+    bounded::open(port_builder(config), config.timeout)
+}
+
+/// What [`open_system_port`] asks the operating system for, kept apart so a
+/// test can compare it with the configuration.
+fn port_builder(config: &SerialConfig) -> SerialPortBuilder {
+    let mut builder = serialport::new(&config.path, config.baud_rate)
+        .timeout(config.timeout)
+        .data_bits(config.data_bits)
+        .flow_control(config.flow_control)
+        .parity(config.parity)
+        .stop_bits(config.stop_bits);
+
+    if let Some(dtr_on_open) = config.dtr_on_open {
+        builder = builder.dtr_on_open(dtr_on_open);
+    }
+
+    builder
 }
 
 impl<S, const WIRE_BYTES: usize> RawFrameTransport for BoardSerialTransport<S, WIRE_BYTES>
@@ -219,17 +283,36 @@ pub fn touch_arduino_bootloader_with_timing(
     timeout: Duration,
     settle: Duration,
 ) -> Result<(), serialport::Error> {
-    let mut port = serialport::new(path, ARDUINO_BOOTLOADER_TOUCH_BAUD_RATE)
-        .timeout(timeout)
-        .dtr_on_open(true)
-        .open()?;
-    port.write_data_terminal_ready(true)?;
-    std::thread::sleep(Duration::from_millis(ARDUINO_BOOTLOADER_TOUCH_DTR_HIGH_MS));
-    port.write_data_terminal_ready(false)?;
+    touch_bootloader_with(
+        || {
+            bounded::open(
+                serialport::new(path, ARDUINO_BOOTLOADER_TOUCH_BAUD_RATE)
+                    .timeout(timeout)
+                    .dtr_on_open(true),
+                timeout,
+            )
+        },
+        settle,
+        std::thread::sleep,
+    )
+}
+
+/// The "1200 baud touch": raise DTR, wait, drop it, close the port, then give
+/// the board time to come back as its bootloader. The port is closed *before*
+/// the settle wait, and a failed step stops the sequence.
+pub fn touch_bootloader_with<P: SerialControl>(
+    opener: impl FnOnce() -> Result<P, serialport::Error>,
+    settle: Duration,
+    mut sleep: impl FnMut(Duration),
+) -> Result<(), serialport::Error> {
+    let mut port = opener()?;
+    port.set_dtr(true)?;
+    sleep(Duration::from_millis(ARDUINO_BOOTLOADER_TOUCH_DTR_HIGH_MS));
+    port.set_dtr(false)?;
     drop(port);
 
     if !settle.is_zero() {
-        std::thread::sleep(settle);
+        sleep(settle);
     }
 
     Ok(())

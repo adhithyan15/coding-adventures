@@ -225,7 +225,7 @@ where
                 keep,
             },
         );
-        if validate(module, self.hal.capabilities(), MAX_STACK as u8).is_err() {
+        if validate(module, H::FEATURES, MAX_STACK as u8).is_err() {
             let refused = RuntimeError {
                 ip: 0,
                 kind: RuntimeErrorKind::ValidationFailed,

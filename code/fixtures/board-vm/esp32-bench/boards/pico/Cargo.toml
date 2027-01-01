@@ -19,6 +19,7 @@ bench = false
 # no VM code at all, as on the Arduino boards.
 live = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/live"]
 embedded = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/embedded"]
+embedded-fast = ["embedded", "board-vm-bench-firmware/embedded-fast"]
 native = []
 handwritten = []
 # BVM27 W0 measurement only: stack painting, the measurement commands.

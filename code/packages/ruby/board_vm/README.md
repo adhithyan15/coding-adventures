@@ -52,7 +52,45 @@ Each element in `frames` is a COBS/CRC-framed Board VM request ready for a
 transport to write to the board. Ruby owns the friendly shape; Rust owns the
 wire bytes.
 
-Inside the block, `board.led.blink` creates a
+## A board on a serial port
+
+```ruby
+BoardVM = CodingAdventures::BoardVM
+
+transport = BoardVM::SerialTransport.new(
+  port: "/dev/cu.usbmodem101", timeout_ms: 5_000,
+  console_prefix: "#BVM" # only for firmware that prints on the same wire
+)
+board = BoardVM.connect(board: :raspberry_pi_pico, port: transport.port, transport: transport)
+session = board.session
+
+blink = BoardVM::Program.build do |p|
+  led = p.gpio_open(25, :output)
+  p.repeat(5) do
+    p.write(led, true)
+    p.sleep_ms(100)
+    p.write(led, false)
+    p.sleep_ms(100)
+  end
+  p.close(led)
+end
+
+session.upload(module_bytes: blink.to_module)
+puts session.run(background: false, budget: 100_000).payload["status"]
+transport.close
+```
+
+The block runs once, on the host, and writes down instructions; `p.repeat`
+becomes a loop on the board. The transport is Rust's
+`board_vm_session::link`, so Ruby has no serial behaviour of its own: the port
+is brought into step when it opens, every exchange has a deadline, and it is
+closed only when the line is quiet. `ping` returns once the board has finished
+printing. `experiments/` holds the hardware runs
+(`ruby -Ilib experiments/run_workloads.rb raspberry_pi_pico <port> 115200`)
+and `check_workloads.rb`, which shows the benchmark programs are byte-identical
+to the Rust bench host's.
+
+In the first example above, `board.led.blink` creates a
 `CodingAdventures::BoardVM::Native::Session`, sends `HELLO`, queries
 capabilities, uploads the standard blink module, and starts it through the
 Rust-owned binary protocol. By default the Ruby DSL opens the configured serial

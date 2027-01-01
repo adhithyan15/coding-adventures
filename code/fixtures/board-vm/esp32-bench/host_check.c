@@ -30,6 +30,12 @@ int32_t bvm_hook_gpio_close(uint16_t pin) {
 int32_t bvm_hook_sleep_ms(uint16_t ms) { ev(5, 0, ms); return 0; }
 uint32_t bvm_hook_now_ms(void) { return 0; }
 
+/* The cycle counter a hosted glue times its load with; no real clock here. */
+uint32_t port_cycles(void) {
+  static uint32_t t;
+  return t += 7u;
+}
+
 int main(void) {
   bvm_native_result_t r = bench_workload();
   printf("return status=%u kind=%u value=%lu\n", (unsigned)r.status, (unsigned)r.kind,

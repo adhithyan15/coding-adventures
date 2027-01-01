@@ -52,7 +52,7 @@ pub fn bvm_size_interpreter(
 
 #[cfg(feature = "size-probe-fast")]
 mod fast {
-    use board_vm_ir::{CapabilitySet, Module};
+    use board_vm_ir::Module;
     use board_vm_runtime::fast::run::{FastForm, FastRunError, ProgramId, Refusal};
     use board_vm_runtime::fast::{ImageInfo, NoImage, Port, Request, Workspace, FRAME_SLOTS};
     use board_vm_runtime::{BoardHal, RunCursor, RunEnd, RunReport, SliceLimits};
@@ -78,16 +78,15 @@ mod fast {
         form: &mut FastForm<'_>,
         program: ProgramId,
         module: &Module<'_>,
-        capabilities: CapabilitySet,
         workspace: &mut Workspace,
     ) -> Result<ImageInfo, NoImage> {
         form.committed(program.slot);
-        form.capabilities_are(capabilities);
+        form.capabilities_are(BenchHal::FEATURES);
         let request = Request {
             slot: program.slot,
             generation: program.generation,
             module,
-            capabilities,
+            capabilities: BenchHal::FEATURES,
             port: Port::for_max_stack(MAX_STACK as u8, BenchHal::PIN_COUNT),
         };
         form.translate(request, workspace)

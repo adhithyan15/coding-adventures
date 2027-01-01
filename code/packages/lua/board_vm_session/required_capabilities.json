@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "lua/board_vm_session",
+  "capabilities": [
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sh, mkdir, mkfifo, cat and the board-vm-session program the caller names",
+      "justification": "posix.lua only, on the io and os tables the application passes in: the package exists to drive that program over pipes."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "a private temporary directory holding one FIFO",
+      "justification": "posix.lua only: the response pipe. Its names are removed as soon as both ends are open."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the response FIFO",
+      "justification": "posix.lua only: reads the program's response lines."
+    }
+  ],
+  "justification": "Only the optional posix adapter touches the host, and only with libraries handed to it. The rest of the package is pure computation over an injected process."
+}

@@ -19,6 +19,8 @@ path = "src/lib.rs"
 [features]
 live = ["dep:board-vm-device"]
 embedded = []
+# BVM25 5.5: pretranslate the embedded module and require a fast trial.
+embedded-fast = ["embedded", "board-vm-runtime/fast-form"]
 # BVM27 W0 measurement only, never a published image: `w0` adds the on-board
 # slice-turn timer, `small-endpoint` shrinks the endpoint buffers to measure
 # the static RAM that would save.

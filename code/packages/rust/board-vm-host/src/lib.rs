@@ -1,8 +1,8 @@
 use board_vm_ir::{
-    parse_module, validate, CapabilitySet, ModuleError, ValidateError, CAP_ADC_READ, CAP_CAN_OPEN,
-    CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
-    CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE,
-    CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP,
+    parse_module, validate, Feature, FeatureSet, ModuleError, ValidateError, CAP_ADC_READ,
+    CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
+    CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER,
+    CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP,
     CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK, CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY,
     CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_RESPONSE_IPV4,
     CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE, CAP_NETWORK_TCP_CLOSE,
@@ -1611,7 +1611,7 @@ pub fn write_blink_module(program: BlinkProgram, out: &mut [u8]) -> Result<usize
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1679,7 +1679,7 @@ pub fn write_gpio_write_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1715,7 +1715,7 @@ pub fn write_gpio_open_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1753,7 +1753,7 @@ pub fn write_gpio_handle_read_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1799,7 +1799,7 @@ pub fn write_gpio_handle_write_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1835,7 +1835,7 @@ pub fn write_gpio_handle_close_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1870,7 +1870,7 @@ pub fn write_gpio_read_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1897,7 +1897,7 @@ pub fn write_time_now_module(program: TimeNowProgram, out: &mut [u8]) -> Result<
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1930,7 +1930,7 @@ pub fn write_time_sleep_ms_module(
         out,
     )?;
     let module = parse_module(&out[..offset])?;
-    validate(&module, CapabilitySet::blink_mvp(), program.max_stack)?;
+    validate(&module, FeatureSet::blink_mvp(), program.max_stack)?;
     Ok(offset)
 }
 
@@ -1965,7 +1965,7 @@ pub fn write_pwm_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_pwm(),
+        FeatureSet::blink_mvp().with(Feature::Pwm),
         program.max_stack,
     )?;
     Ok(offset)
@@ -1998,7 +1998,7 @@ pub fn write_adc_read_module(program: AdcReadProgram, out: &mut [u8]) -> Result<
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_adc(),
+        FeatureSet::blink_mvp().with(Feature::Adc),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2038,7 +2038,7 @@ pub fn write_dac_write_u12_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_dac(),
+        FeatureSet::blink_mvp().with(Feature::Dac),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2072,7 +2072,7 @@ pub fn write_i2c_open_module(program: I2cOpenProgram, out: &mut [u8]) -> Result<
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_i2c(),
+        FeatureSet::blink_mvp().with(Feature::I2c),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2106,7 +2106,7 @@ pub fn write_spi_open_module(program: SpiOpenProgram, out: &mut [u8]) -> Result<
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_spi(),
+        FeatureSet::blink_mvp().with(Feature::Spi),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2143,7 +2143,7 @@ pub fn write_uart_open_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_uart(),
+        FeatureSet::blink_mvp().with(Feature::Uart),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2186,7 +2186,7 @@ pub fn write_uart_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_uart(),
+        FeatureSet::blink_mvp().with(Feature::Uart),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2225,7 +2225,7 @@ pub fn write_uart_read_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_uart(),
+        FeatureSet::blink_mvp().with(Feature::Uart),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2259,7 +2259,7 @@ pub fn write_can_open_module(program: CanOpenProgram, out: &mut [u8]) -> Result<
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_can(),
+        FeatureSet::blink_mvp().with(Feature::Can),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2299,7 +2299,7 @@ pub fn write_can_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_can(),
+        FeatureSet::blink_mvp().with(Feature::Can),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2335,7 +2335,7 @@ pub fn write_can_read_module(program: CanReadProgram, out: &mut [u8]) -> Result<
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_can(),
+        FeatureSet::blink_mvp().with(Feature::Can),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2366,7 +2366,7 @@ pub fn write_rtc_now_module(program: RtcNowProgram, out: &mut [u8]) -> Result<us
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_rtc(),
+        FeatureSet::blink_mvp().with(Feature::Rtc),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2397,7 +2397,7 @@ pub fn write_rtc_set_module(program: RtcSetProgram, out: &mut [u8]) -> Result<us
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_rtc(),
+        FeatureSet::blink_mvp().with(Feature::Rtc),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2434,7 +2434,7 @@ pub fn write_watchdog_configure_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_watchdog(),
+        FeatureSet::blink_mvp().with(Feature::Watchdog),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2470,7 +2470,7 @@ pub fn write_watchdog_kick_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_watchdog(),
+        FeatureSet::blink_mvp().with(Feature::Watchdog),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2521,7 +2521,7 @@ pub fn write_storage_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_storage(),
+        FeatureSet::blink_mvp().with(Feature::Storage),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2566,7 +2566,7 @@ pub fn write_storage_read_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_storage(),
+        FeatureSet::blink_mvp().with(Feature::Storage),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2605,7 +2605,7 @@ pub fn write_storage_size_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_storage(),
+        FeatureSet::blink_mvp().with(Feature::Storage),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2647,7 +2647,7 @@ pub fn write_network_tcp_open_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_tcp(),
+        FeatureSet::blink_mvp().with(Feature::Tcp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2690,7 +2690,7 @@ pub fn write_network_tcp_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_tcp(),
+        FeatureSet::blink_mvp().with(Feature::Tcp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2732,7 +2732,7 @@ pub fn write_network_tcp_read_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_tcp(),
+        FeatureSet::blink_mvp().with(Feature::Tcp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2774,7 +2774,7 @@ pub fn write_network_tcp_connected_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_tcp(),
+        FeatureSet::blink_mvp().with(Feature::Tcp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2816,7 +2816,7 @@ pub fn write_network_tcp_available_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_tcp(),
+        FeatureSet::blink_mvp().with(Feature::Tcp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2856,7 +2856,7 @@ pub fn write_network_tcp_close_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_tcp(),
+        FeatureSet::blink_mvp().with(Feature::Tcp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2898,7 +2898,7 @@ pub fn write_network_udp_open_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2941,7 +2941,7 @@ pub fn write_network_udp_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -2983,7 +2983,7 @@ pub fn write_network_udp_read_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3037,7 +3037,7 @@ pub fn write_network_udp_write_bytes_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3084,7 +3084,7 @@ pub fn write_network_udp_read_bytes_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3126,7 +3126,7 @@ pub fn write_network_udp_available_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3166,7 +3166,7 @@ pub fn write_network_udp_close_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_udp(),
+        FeatureSet::blink_mvp().with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3235,7 +3235,7 @@ pub fn write_network_wifi_associate_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_wifi(),
+        FeatureSet::blink_mvp().with(Feature::Wifi),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3273,7 +3273,7 @@ pub fn write_network_wifi_disconnect_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_wifi(),
+        FeatureSet::blink_mvp().with(Feature::Wifi),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3312,7 +3312,7 @@ pub fn write_network_wifi_status_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_wifi(),
+        FeatureSet::blink_mvp().with(Feature::Wifi),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3363,7 +3363,7 @@ pub fn write_network_dns_resolve_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_dns(),
+        FeatureSet::blink_mvp().with(Feature::Dns),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3402,7 +3402,7 @@ pub fn write_network_dns_set_server_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_dns(),
+        FeatureSet::blink_mvp().with(Feature::Dns),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3465,7 +3465,7 @@ pub fn write_spi_transfer_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_spi(),
+        FeatureSet::blink_mvp().with(Feature::Spi),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3567,7 +3567,7 @@ pub fn write_i2c_write_u8_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_i2c(),
+        FeatureSet::blink_mvp().with(Feature::I2c),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3610,7 +3610,7 @@ pub fn write_i2c_read_u8_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_i2c(),
+        FeatureSet::blink_mvp().with(Feature::I2c),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3665,7 +3665,7 @@ pub fn write_i2c_write_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_i2c(),
+        FeatureSet::blink_mvp().with(Feature::I2c),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3710,7 +3710,7 @@ pub fn write_i2c_read_module(program: I2cReadProgram, out: &mut [u8]) -> Result<
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_i2c(),
+        FeatureSet::blink_mvp().with(Feature::I2c),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3773,7 +3773,7 @@ pub fn write_i2c_transfer_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_i2c(),
+        FeatureSet::blink_mvp().with(Feature::I2c),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3823,7 +3823,7 @@ pub fn write_network_dns_query_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_dns(),
+        FeatureSet::blink_mvp().with(Feature::Dns),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3873,7 +3873,7 @@ pub fn write_network_dns_response_ipv4_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_network_dns(),
+        FeatureSet::blink_mvp().with(Feature::Dns),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3931,9 +3931,9 @@ pub fn write_network_dns_exchange_udp_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp()
-            .with_network_dns()
-            .with_network_udp(),
+        FeatureSet::blink_mvp()
+            .with(Feature::Dns)
+            .with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -3998,9 +3998,9 @@ pub fn write_network_dns_exchange_udp_retry_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp()
-            .with_network_dns()
-            .with_network_udp(),
+        FeatureSet::blink_mvp()
+            .with(Feature::Dns)
+            .with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -4071,9 +4071,9 @@ pub fn write_network_dns_exchange_udp_fallback_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp()
-            .with_network_dns()
-            .with_network_udp(),
+        FeatureSet::blink_mvp()
+            .with(Feature::Dns)
+            .with(Feature::Udp),
         program.max_stack,
     )?;
     Ok(offset)
@@ -4113,7 +4113,7 @@ pub fn write_led_matrix_frame_module(
     let module = parse_module(&out[..offset])?;
     validate(
         &module,
-        CapabilitySet::blink_mvp().with_led_matrix(),
+        FeatureSet::blink_mvp().with(Feature::LedMatrix),
         program.max_stack,
     )?;
     Ok(offset)
@@ -4238,7 +4238,7 @@ fn write_slice(out: &mut [u8], offset: &mut usize, value: &[u8]) -> Result<(), H
 mod tests {
     use super::*;
     use board_vm_ir::{
-        collect_required_capabilities, parse_module, validate, CapabilitySet, ModuleError,
+        collect_required_capabilities, parse_module, validate, Feature, FeatureSet, ModuleError,
         CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_I2C_OPEN,
         CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
         CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP, CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
@@ -4478,7 +4478,7 @@ mod tests {
         assert_eq!(module, BLINK_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 4).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 4).unwrap();
     }
 
     #[test]
@@ -4489,7 +4489,7 @@ mod tests {
         assert_eq!(module, GPIO_READ_PULLUP_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 2).unwrap();
         let mut capabilities = [0u16; 4];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(
@@ -4521,7 +4521,7 @@ mod tests {
         assert_eq!(module, GPIO_WRITE_HIGH_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 3).unwrap();
         let mut capabilities = [0u16; 4];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(
@@ -4538,7 +4538,7 @@ mod tests {
         assert_eq!(open, GPIO_OPEN_OUTPUT_MODULE_HEX);
         let parsed = parse_module(&open).unwrap();
         assert_eq!(parsed.flags, 0);
-        validate(&parsed, CapabilitySet::blink_mvp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 2).unwrap();
 
         let mut read = [0u8; GPIO_HANDLE_READ_MODULE_LEN];
         let read_len =
@@ -4546,7 +4546,7 @@ mod tests {
         assert_eq!(read_len, GPIO_HANDLE_READ_MODULE_LEN);
         assert_eq!(read, GPIO_HANDLE_READ_MODULE_HEX);
         let parsed = parse_module(&read).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 2).unwrap();
 
         let mut write = [0u8; GPIO_HANDLE_WRITE_MODULE_LEN];
         let write_len =
@@ -4554,7 +4554,7 @@ mod tests {
         assert_eq!(write_len, GPIO_HANDLE_WRITE_MODULE_LEN);
         assert_eq!(write, GPIO_HANDLE_WRITE_HIGH_MODULE_HEX);
         let parsed = parse_module(&write).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 3).unwrap();
 
         let mut close = [0u8; GPIO_HANDLE_CLOSE_MODULE_LEN];
         let close_len =
@@ -4562,7 +4562,7 @@ mod tests {
         assert_eq!(close_len, GPIO_HANDLE_CLOSE_MODULE_LEN);
         assert_eq!(close, GPIO_HANDLE_CLOSE_MODULE_HEX);
         let parsed = parse_module(&close).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 1).unwrap();
     }
 
     #[test]
@@ -4573,7 +4573,7 @@ mod tests {
         assert_eq!(module, TIME_NOW_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_TIME_NOW_MS]);
@@ -4587,7 +4587,7 @@ mod tests {
         assert_eq!(module, TIME_SLEEP_MS_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp(), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_TIME_SLEEP_MS]);
@@ -4605,7 +4605,7 @@ mod tests {
         assert_eq!(module, LED_MATRIX_HEART_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_led_matrix(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::LedMatrix), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_LED_MATRIX_FRAME]);
@@ -4619,7 +4619,7 @@ mod tests {
         assert_eq!(module, PWM_WRITE_HALF_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_pwm(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Pwm), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_PWM_WRITE]);
@@ -4633,7 +4633,7 @@ mod tests {
         assert_eq!(module, ADC_READ_A0_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_adc(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Adc), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_ADC_READ]);
@@ -4648,7 +4648,7 @@ mod tests {
         assert_eq!(module, DAC_WRITE_A0_MID_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_dac(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Dac), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_DAC_WRITE_U12]);
@@ -4662,7 +4662,7 @@ mod tests {
         assert_eq!(module, I2C_OPEN_BUS0_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_i2c(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::I2c), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_OPEN]);
@@ -4676,7 +4676,7 @@ mod tests {
         assert_eq!(module, SPI_OPEN_BUS0_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_spi(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Spi), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_SPI_OPEN]);
@@ -4690,7 +4690,7 @@ mod tests {
         assert_eq!(module, UART_OPEN_BUS0_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_uart(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Uart), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_UART_OPEN]);
@@ -4703,7 +4703,7 @@ mod tests {
         assert_eq!(write_len, UART_WRITE_MODULE_LEN);
         assert_eq!(write, UART_WRITE_A5_MODULE_HEX);
         let parsed = parse_module(&write).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_uart(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Uart), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_UART_WRITE]);
@@ -4713,7 +4713,7 @@ mod tests {
         assert_eq!(read_len, UART_READ_MODULE_LEN);
         assert_eq!(read, UART_READ_MODULE_HEX);
         let parsed = parse_module(&read).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_uart(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Uart), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_UART_READ]);
@@ -4727,7 +4727,7 @@ mod tests {
         assert_eq!(module, CAN_OPEN_BUS0_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_can(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Can), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_CAN_OPEN]);
@@ -4740,7 +4740,7 @@ mod tests {
         assert_eq!(write_len, CAN_WRITE_MODULE_LEN);
         assert_eq!(write, CAN_WRITE_A5_MODULE_HEX);
         let parsed = parse_module(&write).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_can(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Can), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_CAN_WRITE]);
@@ -4750,7 +4750,7 @@ mod tests {
         assert_eq!(read_len, CAN_READ_MODULE_LEN);
         assert_eq!(read, CAN_READ_MODULE_HEX);
         let parsed = parse_module(&read).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_can(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Can), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_CAN_READ]);
@@ -4768,7 +4768,7 @@ mod tests {
         assert_eq!(module, NETWORK_TCP_OPEN_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_tcp(), 4).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Tcp), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_OPEN]);
@@ -4782,7 +4782,7 @@ mod tests {
         assert_eq!(write_len, NETWORK_TCP_WRITE_MODULE_LEN);
         assert_eq!(write, NETWORK_TCP_WRITE_A5_MODULE_HEX);
         let parsed = parse_module(&write).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_tcp(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Tcp), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_WRITE]);
@@ -4793,7 +4793,7 @@ mod tests {
         assert_eq!(read_len, NETWORK_TCP_READ_MODULE_LEN);
         assert_eq!(read, NETWORK_TCP_READ_MODULE_HEX);
         let parsed = parse_module(&read).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_tcp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Tcp), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_READ]);
@@ -4805,7 +4805,7 @@ mod tests {
         assert_eq!(connected_len, NETWORK_TCP_CONNECTED_MODULE_LEN);
         assert_eq!(connected, NETWORK_TCP_CONNECTED_MODULE_HEX);
         let parsed = parse_module(&connected).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_tcp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Tcp), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_CONNECTED]);
@@ -4817,7 +4817,7 @@ mod tests {
         assert_eq!(available_len, NETWORK_TCP_AVAILABLE_MODULE_LEN);
         assert_eq!(available, NETWORK_TCP_AVAILABLE_MODULE_HEX);
         let parsed = parse_module(&available).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_tcp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Tcp), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_AVAILABLE]);
@@ -4828,7 +4828,7 @@ mod tests {
         assert_eq!(close_len, NETWORK_TCP_CLOSE_MODULE_LEN);
         assert_eq!(close, NETWORK_TCP_CLOSE_MODULE_HEX);
         let parsed = parse_module(&close).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_tcp(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Tcp), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_CLOSE]);
@@ -4846,7 +4846,7 @@ mod tests {
         assert_eq!(module, NETWORK_UDP_OPEN_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 4).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_OPEN]);
@@ -4860,7 +4860,7 @@ mod tests {
         assert_eq!(write_len, NETWORK_UDP_WRITE_MODULE_LEN);
         assert_eq!(write, NETWORK_UDP_WRITE_A5_MODULE_HEX);
         let parsed = parse_module(&write).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_WRITE]);
@@ -4871,7 +4871,7 @@ mod tests {
         assert_eq!(read_len, NETWORK_UDP_READ_MODULE_LEN);
         assert_eq!(read, NETWORK_UDP_READ_MODULE_HEX);
         let parsed = parse_module(&read).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_READ]);
@@ -4887,7 +4887,7 @@ mod tests {
         assert_eq!(write_bytes_len, module_len);
         assert_eq!(write_bytes, NETWORK_UDP_WRITE_BYTES_DNS_MODULE_HEX);
         let parsed = parse_module(&write_bytes).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_WRITE_BYTES]);
@@ -4901,7 +4901,7 @@ mod tests {
         assert_eq!(read_bytes_len, NETWORK_UDP_READ_BYTES_MODULE_LEN);
         assert_eq!(read_bytes, NETWORK_UDP_READ_BYTES_3_MODULE_HEX);
         let parsed = parse_module(&read_bytes).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_READ_BYTES]);
@@ -4913,7 +4913,7 @@ mod tests {
         assert_eq!(available_len, NETWORK_UDP_AVAILABLE_MODULE_LEN);
         assert_eq!(available, NETWORK_UDP_AVAILABLE_MODULE_HEX);
         let parsed = parse_module(&available).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_AVAILABLE]);
@@ -4924,7 +4924,7 @@ mod tests {
         assert_eq!(close_len, NETWORK_UDP_CLOSE_MODULE_LEN);
         assert_eq!(close, NETWORK_UDP_CLOSE_MODULE_HEX);
         let parsed = parse_module(&close).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_udp(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Udp), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_CLOSE]);
@@ -4947,7 +4947,7 @@ mod tests {
         assert_eq!(module, NETWORK_WIFI_ASSOCIATE_SSID_PASS_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_wifi(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Wifi), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_WIFI_ASSOCIATE]);
@@ -4962,7 +4962,7 @@ mod tests {
         assert_eq!(status_len, NETWORK_WIFI_STATUS_MODULE_LEN);
         assert_eq!(status, NETWORK_WIFI_STATUS_MODULE_HEX);
         let parsed = parse_module(&status).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_wifi(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Wifi), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_WIFI_STATUS]);
@@ -4976,7 +4976,7 @@ mod tests {
         assert_eq!(disconnect_len, NETWORK_WIFI_DISCONNECT_MODULE_LEN);
         assert_eq!(disconnect, NETWORK_WIFI_DISCONNECT_MODULE_HEX);
         let parsed = parse_module(&disconnect).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_wifi(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Wifi), 1).unwrap();
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_WIFI_DISCONNECT]);
     }
@@ -4995,7 +4995,7 @@ mod tests {
         assert_eq!(module, NETWORK_DNS_RESOLVE_EXAMPLE_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_RESOLVE]);
@@ -5010,7 +5010,7 @@ mod tests {
         assert_eq!(set_server, NETWORK_DNS_SET_SERVER_8_8_8_8_MODULE_HEX);
 
         let parsed = parse_module(&set_server).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_SET_SERVER]);
 
@@ -5026,7 +5026,7 @@ mod tests {
         assert_eq!(query, NETWORK_DNS_QUERY_EXAMPLE_MODULE_HEX);
 
         let parsed = parse_module(&query).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_QUERY]);
 
@@ -5047,7 +5047,7 @@ mod tests {
         assert_eq!(response_ipv4, NETWORK_DNS_RESPONSE_IPV4_ROOT_MODULE_HEX);
 
         let parsed = parse_module(&response_ipv4).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_RESPONSE_IPV4]);
 
@@ -5068,9 +5068,9 @@ mod tests {
         let parsed = parse_module(&exchange).unwrap();
         validate(
             &parsed,
-            CapabilitySet::blink_mvp()
-                .with_network_dns()
-                .with_network_udp(),
+            FeatureSet::blink_mvp()
+                .with(Feature::Dns)
+                .with(Feature::Udp),
             5,
         )
         .unwrap();
@@ -5094,9 +5094,9 @@ mod tests {
         let parsed = parse_module(&retry).unwrap();
         validate(
             &parsed,
-            CapabilitySet::blink_mvp()
-                .with_network_dns()
-                .with_network_udp(),
+            FeatureSet::blink_mvp()
+                .with(Feature::Dns)
+                .with(Feature::Udp),
             7,
         )
         .unwrap();
@@ -5135,9 +5135,9 @@ mod tests {
         let parsed = parse_module(&fallback).unwrap();
         validate(
             &parsed,
-            CapabilitySet::blink_mvp()
-                .with_network_dns()
-                .with_network_udp(),
+            FeatureSet::blink_mvp()
+                .with(Feature::Dns)
+                .with(Feature::Udp),
             8,
         )
         .unwrap();
@@ -5156,7 +5156,7 @@ mod tests {
         assert_eq!(module, RTC_NOW_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_rtc(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Rtc), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_RTC_NOW]);
@@ -5170,7 +5170,7 @@ mod tests {
         assert_eq!(module, RTC_SET_1700000000_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_rtc(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Rtc), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_RTC_SET]);
@@ -5186,7 +5186,7 @@ mod tests {
         assert_eq!(module, WATCHDOG_CONFIGURE_2000_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_watchdog(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Watchdog), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_WATCHDOG_CONFIGURE]);
@@ -5200,7 +5200,7 @@ mod tests {
         assert_eq!(module, WATCHDOG_KICK_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_watchdog(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Watchdog), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_WATCHDOG_KICK]);
@@ -5220,7 +5220,7 @@ mod tests {
         );
 
         let parsed = parse_module(&module[..len]).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_storage(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Storage), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_STORAGE_WRITE]);
@@ -5235,7 +5235,7 @@ mod tests {
         assert_eq!(module, STORAGE_READ_REGION0_OFFSET16_LEN2_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_storage(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Storage), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_STORAGE_READ]);
@@ -5249,7 +5249,7 @@ mod tests {
         assert_eq!(module, STORAGE_SIZE_REGION0_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_storage(), 1).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Storage), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_STORAGE_SIZE]);
@@ -5265,7 +5265,7 @@ mod tests {
         assert_eq!(&module[..len], SPI_TRANSFER_CS10_9F_READ_03_MODULE_HEX);
 
         let parsed = parse_module(&module[..len]).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_spi(), 5).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Spi), 5).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_SPI_TRANSFER]);
@@ -5289,7 +5289,7 @@ mod tests {
         assert_eq!(&write_module[..write_len], &transfer_module[..transfer_len]);
 
         let parsed = parse_module(&write_module[..write_len]).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_spi(), 5).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Spi), 5).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_SPI_TRANSFER]);
@@ -5309,7 +5309,7 @@ mod tests {
         assert_eq!(&read_module[..read_len], &transfer_module[..transfer_len]);
 
         let parsed = parse_module(&read_module[..read_len]).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_spi(), 5).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::Spi), 5).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_SPI_TRANSFER]);
@@ -5324,7 +5324,7 @@ mod tests {
         assert_eq!(module, I2C_WRITE_U8_3C_A5_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_WRITE_U8]);
@@ -5338,7 +5338,7 @@ mod tests {
         assert_eq!(module, I2C_READ_U8_3C_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_i2c(), 3).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::I2c), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_READ_U8]);
@@ -5354,7 +5354,7 @@ mod tests {
         assert_eq!(&module[..len], I2C_WRITE_3C_DE_AD_BE_MODULE_HEX);
 
         let parsed = parse_module(&module[..len]).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_WRITE]);
@@ -5368,7 +5368,7 @@ mod tests {
         assert_eq!(module, I2C_READ_3C_03_MODULE_HEX);
 
         let parsed = parse_module(&module).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_READ]);
@@ -5385,7 +5385,7 @@ mod tests {
         assert_eq!(&module[..len], I2C_TRANSFER_3C_00_10_READ_03_MODULE_HEX);
 
         let parsed = parse_module(&module[..len]).unwrap();
-        validate(&parsed, CapabilitySet::blink_mvp().with_i2c(), 5).unwrap();
+        validate(&parsed, FeatureSet::blink_mvp().with(Feature::I2c), 5).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&parsed, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_TRANSFER]);
@@ -5408,7 +5408,7 @@ mod tests {
         assert_eq!(parsed.max_stack, 1);
         assert_eq!(parsed.code, &code);
         assert_eq!(parsed.const_pool, &const_pool);
-        validate(&parsed, CapabilitySet::empty(), 1).unwrap();
+        validate(&parsed, FeatureSet::EMPTY, 1).unwrap();
     }
 
     #[test]

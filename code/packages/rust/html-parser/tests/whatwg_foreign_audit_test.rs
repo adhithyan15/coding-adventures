@@ -1,7 +1,7 @@
 mod common;
 
-use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use common::is_expected_failure;
+use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -383,11 +383,7 @@ fn assert_axis_count(suite: &ForeignAuditSuite, axis: &str, minimum: usize) {
     );
 }
 
-fn generic_audit_case(
-    raw_fixture: &str,
-    suite_name: &str,
-    case_id: &str,
-) -> GenericAuditCase {
+fn generic_audit_case(raw_fixture: &str, suite_name: &str, case_id: &str) -> GenericAuditCase {
     let suite = serde_json::from_str::<GenericAuditSuite>(raw_fixture)
         .unwrap_or_else(|error| panic!("{suite_name} audit fixture should parse: {error}"));
     suite

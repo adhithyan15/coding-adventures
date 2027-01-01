@@ -912,7 +912,7 @@ fn a_flagged_module_starts_with_its_handle_and_keeps_what_it_leaves() {
 // ---------------------------------------------------------------------------
 
 fn vm() -> Vm {
-    Runtime::new(Rec::default())
+    Runtime::new(FakeHal::default())
 }
 
 fn board_with<'a>(words: &'a mut [u32], bytes: &[u8]) -> FastBoard<'a> {
@@ -1006,7 +1006,7 @@ fn runs_that_are_not_the_fast_forms_are_refused() {
     let mut words = vec![0; WORDS];
     let mut board = FastBoard::new(&mut words);
     let mut fewer = request(&module);
-    fewer.capabilities = CapabilitySet::blink_mvp();
+    fewer.capabilities = FeatureSet::blink_mvp();
     board.translate(fewer, &mut Workspace::new()).unwrap();
     assert_eq!(
         run(&mut board, &mut vm(), &module, 10),
@@ -1056,12 +1056,12 @@ fn anything_that_changes_the_cache_or_the_board_ends_the_paused_run() {
         }),
         ("a failed translation", |board, _, module| {
             let mut other = request(module);
-            other.capabilities = CapabilitySet::empty();
+            other.capabilities = FeatureSet::EMPTY;
             assert!(board.translate(other, &mut Workspace::new()).is_err());
         }),
         ("commit to the slot", |board, _, _| board.form.committed(0)),
         ("other capabilities", |board, _, _| {
-            board.form.capabilities_are(CapabilitySet::blink_mvp());
+            board.form.capabilities_are(FeatureSet::blink_mvp());
         }),
         ("a release", |_, vm, _| vm.release_all().unwrap()),
         ("an abandon", |_, vm, _| {
@@ -1140,7 +1140,7 @@ fn a_paused_run_resumes_on_no_other_key() {
     let forgeries: [Forge; 5] = [
         |key| key.slot += 1,
         |key| key.generation += 1,
-        |key| key.capabilities = CapabilitySet::blink_mvp(),
+        |key| key.capabilities = FeatureSet::blink_mvp(),
         |key| key.port.max_stack += 1,
         |key| key.epoch = next_counter(key.epoch),
     ];

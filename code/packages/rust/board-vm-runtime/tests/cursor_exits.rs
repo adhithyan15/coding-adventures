@@ -30,58 +30,28 @@
 //! other row was written against the interpreter when it checked the budget
 //! before each instruction, and passes unchanged.
 
-use board_vm_ir::{encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
+use board_vm_ir::{encode_op, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
-    Value,
+    GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind, Value,
 };
 
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
+
 const STACK: usize = 4;
+
+type TestHal = FakeHal<TestHalModel>;
 
 /// A board whose pin writes fail when `fail_writes` is set, so a HAL error
 /// can end a run; everything else succeeds.
 #[derive(Default)]
-struct TestHal {
+struct TestHalModel {
     fail_writes: bool,
 }
 
-impl BoardHal for TestHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+impl HalModel for TestHalModel {
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Ok(pin as u32)
     }
@@ -91,18 +61,6 @@ impl BoardHal for TestHal {
         } else {
             Ok(())
         }
-    }
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Ok(Level::Low)
-    }
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
 }
 
@@ -432,7 +390,7 @@ fn a_hal_error_counts_the_call_and_leaves_its_operands_popped() {
         Op::PushTrue,
         Op::CallU8(CAP_GPIO_WRITE as u8),
     ];
-    let mut vm = Vm::new(TestHal { fail_writes: true });
+    let mut vm = Vm::new(FakeHal::from_model(TestHalModel { fail_writes: true }));
     // The write is at offset 7 (2 + 2 + 2 + 1).
     assert_eq!(
         slice(&mut vm, &assemble(&ops), &mut RunCursor::new(), 10),

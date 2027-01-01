@@ -50,6 +50,7 @@ LOCAL_CLOSURE = {
     "board-vm-device": ("0.1.0", "board-vm-device"),
     "board-vm-host": ("0.1.0", "board-vm-host"),
     "board-vm-ir": ("0.1.0", "board-vm-ir"),
+    "board-vm-link-faults": ("0.1.0", "board-vm-link-faults"),
     "board-vm-loopback": ("0.1.0", "board-vm-loopback"),
     "board-vm-protocol": ("0.1.0", "board-vm-protocol"),
     "board-vm-runtime": ("0.1.0", "board-vm-runtime"),
@@ -62,7 +63,8 @@ TESTS = (
     "reset_vm_rejects_nonempty_ack_and_uses_next_request_id_after_refusal",
     "reset_vm_keeps_wrong_envelopes_as_typed_refusals",
     "reset_vm_returns_correlated_cleanup_error_and_can_retry",
-    "reset_vm_cleans_up_device_runtime_and_reports_retryable_cleanup_failure",
+    "reset_vm_cleans_up_device_runtime_even_when_a_close_fails",
+    "reset_vm_surfaces_an_abandoned_socket_and_a_retry_succeeds",
 )
 MUTANTS = (
     {
@@ -671,7 +673,59 @@ def _dependency_tables(package_doc: dict) -> list[tuple[str, str | None, dict]]:
     return tables
 
 
-def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
+# Cargo features a selected crate may declare. The gate builds with none of
+# them: the closure walk below admits no `default` key and no dependency edge
+# that names a feature, and `isolated_metadata` checks that Cargo resolved none.
+# Each listed feature must be a bare switch (`[]`), so that declaring it cannot
+# pull in a dependency or turn on another crate's feature. Both of these change
+# only how `board-vm-runtime` is compiled for a particular chip.
+ALLOWED_DECLARED_FEATURES: dict[str, tuple[str, ...]] = {
+    "board-vm-runtime": ("hot-path-in-ram", "meter-in-memory"),
+}
+
+
+def declared_unselected_features(
+    package_name: str,
+    package_doc: dict,
+    allowed: dict[str, tuple[str, ...]] = ALLOWED_DECLARED_FEATURES,
+) -> list[str]:
+    """Return the feature names a selected manifest declares, or refuse it.
+
+    | manifest declares                    | result  |
+    |--------------------------------------|---------|
+    | no features                          | []      |
+    | a listed name with value `[]`        | [name]  |
+    | a name not listed for this package   | refused |
+    | a listed name with a non-empty value | refused |
+    | `default`, whatever its value        | refused |
+    """
+    declared = package_doc.get("features", {})
+    if not isinstance(declared, dict):
+        raise TypeError("selected RESET manifest features must be a table")
+    for name, value in declared.items():
+        if name == "default":
+            raise RuntimeError(f"bounded RESET gate refuses default features in {package_name}")
+        if name not in allowed.get(package_name, ()):
+            raise RuntimeError(f"bounded RESET gate refuses the unlisted feature {package_name}/{name}")
+        if value != []:
+            raise RuntimeError(f"bounded RESET gate refuses a non-empty feature {package_name}/{name}")
+    return sorted(declared)
+
+
+def declared_unselected_feature_receipt() -> dict[str, list[str]]:
+    """Name what each selected crate declares and the gate leaves unselected."""
+    receipt = {}
+    for name, (_, directory) in sorted(LOCAL_CLOSURE.items()):
+        manifest = committed_file_bytes(f"code/packages/rust/{directory}/Cargo.toml")
+        declared = declared_unselected_features(name, tomllib.loads(manifest.decode("utf-8")))
+        if declared:
+            receipt[name] = declared
+    return receipt
+
+
+def selected_manifest_projection(
+    allowed_features: dict[str, tuple[str, ...]] = ALLOWED_DECLARED_FEATURES,
+) -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
     """Derive the RESET client's bounded local dependency graph from real manifests and Cargo.lock."""
     metadata = load_verified_metadata_module()
     workspace_manifest_path = "code/packages/rust/Cargo.toml"
@@ -721,8 +775,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             continue
         visited[package_name] = (manifest, package_doc, manifest_bytes)
         visited_identities[package_name] = manifest_identity
-        if package_doc.get("features"):
-            raise RuntimeError("bounded RESET gate requires selected crates to declare no Cargo features")
+        declared_unselected_features(package_name, package_doc, allowed_features)
         for kind, target, table in _dependency_tables(package_doc):
             alias, spec = next(iter(table.items()))
             if isinstance(spec, str):
@@ -1251,6 +1304,7 @@ def main() -> int:
         (receipt / "canonical-Cargo.lock").write_bytes(committed_file_bytes("code/packages/rust/Cargo.lock"))
         (receipt / "canonical-Cargo.toml").write_bytes(committed_file_bytes("code/packages/rust/Cargo.toml"))
         record_selected_projection_receipt(receipt_data, projection)
+        receipt_data["declared_unselected_features"] = declared_unselected_feature_receipt()
         receipt_data["canonical_resolver"] = resolver
         receipt_data["expected_local_closure"] = expected_local
         receipt_data["expected_resolved_graph"] = expected_resolved

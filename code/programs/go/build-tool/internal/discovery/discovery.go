@@ -95,6 +95,9 @@ var knownLanguages = map[string]bool{
 	"c": true, "cpp": true, "ocaml": true,
 	"wasm": true, "mosaic": true, "twig": true, "starlark": true,
 	"dotnet": true,
+	// AWK packages (#24274 follow-up): no manifest of their own, so the
+	// hasher takes every file (internal/hasher/whole_directory.go).
+	"awk": true,
 	// ADJ rulebook packages (code/specs/ADJ-PACKAGES.md): data only, nested
 	// two or more directories below packages/adj.
 	"adj": true,
@@ -129,6 +132,12 @@ var skipDirs = map[string]bool{
 	".gradle":       true, // Gradle build cache and wrapper metadata
 	"gradle-build":  true, // Gradle output dir (renamed from "build" to avoid BUILD file conflict)
 	".tools":        true, // CI receipt staging: BVMS-58 write-control runs materialize full source projections here mid-build, and the projected package copies surface as duplicate identities
+}
+
+// IsSkippedDirectory reports whether discovery never enters a directory of
+// this name, so that a check can refuse a package hidden inside one.
+func IsSkippedDirectory(name string) bool {
+	return skipDirs[name]
 }
 
 // readLines reads a file and returns non-blank, non-comment,

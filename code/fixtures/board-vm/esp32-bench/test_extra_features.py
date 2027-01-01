@@ -23,10 +23,10 @@ from pathlib import Path
 
 import analyze
 import compare
-import compare_interp
-from test_compare_interp import sealed, write_runs
+from test_compare_interp import compare_main, compare_runs, sealed, write_runs
 
 HERE = Path(__file__).resolve().parent
+FLASH_FIELDS = {"flash_hz": "80000000", "flash_mode": "qio"}
 sys.path.insert(0, str(HERE / "interp" / "micropython"))
 import sweep
 
@@ -43,7 +43,10 @@ def fake_toolchain(root: Path) -> dict[str, str]:
     gcc = root / "arduino/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin"
     path.mkdir()
     gcc.mkdir(parents=True)
-    host = script(path / "bvm-bench", 'mkdir -p "$2" && : >"$2/bvm_native.h"\n')
+    host = script(
+        path / "bvm-bench",
+        'mkdir -p "$2" && : >"$2/bvm_native.h" && printf module >"$2/toggle.bvm"\n',
+    )
     script(
         path / "cargo",
         'echo "$@" >"$FAKE_LOG"\n'
@@ -51,13 +54,25 @@ def fake_toolchain(root: Path) -> dict[str, str]:
         'mkdir -p "$d" && echo elf >"$d/bvm-bench-pico"\n',
     )
     script(path / "rustc", "exit 1\n")
-    script(gcc / "arm-none-eabi-objcopy", 'echo image >"${@: -1}"\n')
+    script(
+        gcc / "arm-none-eabi-objcopy",
+        'head -c 300 /dev/zero >"${@: -1}"\n'
+        'if [[ -n ${BVM_BENCH_EMBEDDED_MODULE:-} ]]; then '
+        'cat "$BVM_BENCH_EMBEDDED_MODULE" >>"${@: -1}"; fi\n',
+    )
     script(
         gcc / "arm-none-eabi-size",
         'if [[ $1 == -B ]]; then printf "h\\n1 2 3 6 6 x\\n"; '
         'else echo ".text 10 268435456"; fi\n',
     )
     script(gcc / "arm-none-eabi-nm", ":\n")
+    # What placement.py reads: the live image's interpreter loop, in RAM.
+    script(
+        gcc / "arm-none-eabi-objdump",
+        'printf "20000000 g     F .data\\t00000400 run_code_slice_with_const_pool\\n"\n'
+        'if [[ -n ${FAKE_FAST_ADDRESS:-} ]]; then '
+        'printf "%s g     F .fast\\t00000400 execute_fast\\n" "$FAKE_FAST_ADDRESS"; fi\n',
+    )
     env = dict(os.environ)
     env.update(
         PATH=f"{path}:{env['PATH']}",
@@ -67,14 +82,18 @@ def fake_toolchain(root: Path) -> dict[str, str]:
         FAKE_LOG=str(root / "cargo.log"),
     )
     env.pop("BVM_BENCH_EXTRA_FEATURES", None)
+    env.pop("BVM_BENCH_EMBEDDED_MODULE", None)
+    env.pop("FAKE_FAST_ADDRESS", None)
     return env
 
 
-def build(env: dict, mode: str, out: Path, features: str | None):
+def build(
+    env: dict, mode: str, out: Path, features: str | None, board: str = "pico"
+):
     if features is not None:
         env = {**env, "BVM_BENCH_EXTRA_FEATURES": features}
     return subprocess.run(
-        [str(HERE / "build.sh"), "pico", mode, "toggle", str(out)],
+        [str(HERE / "build.sh"), board, mode, "toggle", str(out)],
         env=env,
         capture_output=True,
         text=True,
@@ -93,6 +112,37 @@ class Build(unittest.TestCase):
                 self.assertIn("unset it", r.stderr, mode)
                 self.assertFalse((Path(d) / mode).exists(), mode)
 
+    def test_embedded_fast_requires_an_allowed_board_and_fast_loop_in_ram(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            env = fake_toolchain(root)
+            uno = build(env, "embedded", root / "uno", "embedded-fast", board="uno_r4")
+            self.assertEqual(uno.returncode, 2, uno.stderr)
+            self.assertIn("memory qualification", uno.stderr)
+            live = build(env, "live", root / "live", "embedded-fast")
+            self.assertEqual(live.returncode, 2, live.stderr)
+
+            flash = build(
+                {**env, "FAKE_FAST_ADDRESS": "10000400"},
+                "embedded",
+                root / "flash",
+                "embedded-fast",
+            )
+            self.assertNotEqual(flash.returncode, 0)
+            self.assertIn("does not run entirely from ram", flash.stderr)
+
+            out = root / "ram"
+            ram = build(
+                {**env, "FAKE_FAST_ADDRESS": "20000400"}, "embedded", out, "embedded-fast"
+            )
+            self.assertEqual(ram.returncode, 0, ram.stderr)
+            facts = analyze.footprint(out / "footprint.txt")
+            self.assertEqual(facts["extra_features"], "embedded-fast")
+            self.assertEqual(facts["fast_dispatch_region"], "ram")
+            config = (out / "src/bvm_bench/bench_config.h").read_text()
+            self.assertIn("#define BVM_BENCH_EMBEDDED_FAST 1", config)
+            self.assertIn("embedded,embedded-fast", (root / "cargo.log").read_text())
+
     def test_a_value_that_is_not_a_feature_list_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             r = build(fake_toolchain(Path(d)), "live", Path(d) / "out", 'x" y')
@@ -109,6 +159,9 @@ class Build(unittest.TestCase):
                 out = Path(d) / "out"
                 r = build(fake_toolchain(Path(d)), "live", out, features)
                 self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(
+                    "\ndispatch_region=ram\n", (out / "footprint.txt").read_text()
+                )
                 self.assertIn(
                     f"\nextra_features={recorded}\n",
                     (out / "footprint.txt").read_text(),
@@ -128,6 +181,7 @@ class Comparisons(unittest.TestCase):
     def test_analyze_refuses_a_run_whose_images_differ(self):
         def cell(mode, features):
             boot = {"extra_features": features} if features else {}
+            boot.update(FLASH_FIELDS)
             return {
                 "mode": mode,
                 "workload": "mix",
@@ -141,9 +195,17 @@ class Comparisons(unittest.TestCase):
         cells = [cell("live", "small-endpoint"), cell("native", None)]
         with tempfile.TemporaryDirectory() as d:
             problems = analyze.run_problems(Path(d), cells, {})
-            varied = analyze.run_problems(Path(d), cells, {}, features_vary=True)
+            varied = analyze.run_problems(
+                Path(d), cells, {}, vary=frozenset({"extra_features"})
+            )
             footprints = analyze.run_problems(
-                Path(d), [], {}, {"live": {"extra_features": "x"}, "native-mix": {}}
+                Path(d),
+                [],
+                {},
+                {
+                    "live": {"extra_features": "x", **FLASH_FIELDS},
+                    "native-mix": dict(FLASH_FIELDS),
+                },
             )
         self.assertTrue(any("extra_features" in p for p in problems))
         self.assertFalse(any("extra_features" in p for p in varied))
@@ -157,9 +219,10 @@ class Comparisons(unittest.TestCase):
                 run.mkdir()
                 summary = {
                     "cells": [],
-                    "footprint": {"live": {"extra_features": features}},
+                    "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
+                (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
                 runs.append(str(run))
             err = io.StringIO()
             with (
@@ -181,8 +244,8 @@ class Comparisons(unittest.TestCase):
             end = text.index("#BVMTRACE")
             line = text[start:end].split("\n")[0] + " extra_features=small-endpoint\n"
             path.write_text(text[:start] + sealed(line) + text[end:])
-            _, problems = compare_interp.compare(a, b)
-            _, varied = compare_interp.compare(a, b, features_vary=True)
+            _, problems = compare_runs(a, b)
+            _, varied = compare_runs(a, b, vary=frozenset({"extra_features"}))
         self.assertTrue(any("extra_features" in p for p in problems), problems)
         self.assertEqual(varied, [])
 
@@ -208,9 +271,10 @@ class Comparisons(unittest.TestCase):
                 run.mkdir()
                 summary = {
                     "cells": [],
-                    "footprint": {"live": {"extra_features": features}},
+                    "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
+                (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
                 runs.append(str(run))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -224,6 +288,7 @@ class Comparisons(unittest.TestCase):
             run, _ = write_runs(Path(d))
             (run / "raw" / "footprint-live.txt").write_text(
                 "extra_features=small-endpoint\nstatic_ram_bytes=1\n"
+                "flash_hz=80000000\nflash_mode=qio\n"
             )
             subprocess.run(
                 [
@@ -244,14 +309,14 @@ class Comparisons(unittest.TestCase):
         self.assert_on_every_table(
             text, "footprint live: small-endpoint", "native mix: none"
         )
-        self.assertIn("small-endpoint", data["extra_features_variable"])
+        self.assertIn("small-endpoint", data["declared_variables"])
 
     def test_compare_interp_table_carries_the_declaration(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             out = Path(d) / "t.md"
             with contextlib.redirect_stdout(io.StringIO()):
-                compare_interp.main(
+                compare_main(
                     [
                         "x",
                         str(a),
@@ -265,7 +330,7 @@ class Comparisons(unittest.TestCase):
             text = out.read_text()
             data = json.loads(out.with_suffix(".json").read_text())
         self.assert_on_every_table(text, "live mix: none")
-        self.assertIn("live mix", data["extra_features_variable"])
+        self.assertIn("live mix", data["declared_variables"])
 
     def test_the_sweep_refuses_a_cell_that_names_features(self):
         with tempfile.TemporaryDirectory() as d:

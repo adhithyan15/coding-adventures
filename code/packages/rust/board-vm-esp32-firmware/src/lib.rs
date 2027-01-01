@@ -3,12 +3,12 @@
 use board_vm_device::{
     DeviceByteStream, DeviceStreamEndpoint, DeviceStreamError, DeviceStreamPoll,
 };
-use board_vm_esp32::{devkit_v1_device, Esp32Backend, Esp32Device};
+use board_vm_esp32::{devkit_v1_device, Esp32Backend, Esp32Device, ESP32_WIRE_FRAME_BYTES};
 use board_vm_runtime::BoardHal;
 
 pub const ESP32_DEFAULT_BOARD_NONCE: u32 = 0xE532_0001;
 
-pub type Esp32ServerEndpoint<S> = DeviceStreamEndpoint<S, 1024, 512, 256>;
+pub type Esp32ServerEndpoint<S> = DeviceStreamEndpoint<S, ESP32_WIRE_FRAME_BYTES, 512, 256>;
 
 pub fn devkit_v1_server<B>(backend: B, board_nonce: u32) -> Esp32Device<B>
 where
@@ -52,18 +52,24 @@ extern crate std;
 mod tests {
     use super::*;
     use board_vm_device::DeviceByteStream;
-    use board_vm_esp32::Esp32Backend;
+    use board_vm_esp32::{
+        Esp32AdcBackend, Esp32Backend, Esp32I2cBackend, Esp32PwmBackend, Present,
+    };
     use board_vm_protocol::{
         decode_frame, decode_hello_ack, decode_wire_frame, encode_frame, encode_hello,
         encode_wire_frame, Frame, Hello, MessageType, FLAG_RESPONSE_REQUIRED,
     };
-    use board_vm_runtime::{GpioMode, HalError, Level};
+    use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
     use std::vec::Vec;
 
     #[derive(Default)]
     struct FakeBackend;
 
     impl Esp32Backend for FakeBackend {
+        type I2c = board_vm_esp32::Absent;
+        type Adc = board_vm_esp32::Absent;
+        type Pwm = board_vm_esp32::Absent;
+
         fn configure_gpio(&mut self, _pin: u8, _mode: GpioMode) -> Result<(), HalError> {
             Ok(())
         }
@@ -159,6 +165,150 @@ mod tests {
             serve_esp32_available(&mut endpoint, &mut device),
             Ok(DeviceStreamPoll::Idle)
         );
+    }
+
+    /// One CAPS_QUERY to a board over `backend`, and the answer's type and
+    /// payload length.
+    fn caps_answer<B>(backend: B) -> (MessageType, usize)
+    where
+        B: Esp32Backend,
+        board_vm_esp32::Esp32Board<B>: BoardHal,
+    {
+        let mut raw = [0u8; 32];
+        let raw_len = encode_frame(
+            &Frame {
+                flags: FLAG_RESPONSE_REQUIRED,
+                message_type: MessageType::CAPS_QUERY,
+                request_id: 8,
+                payload: &[],
+            },
+            &mut raw,
+        )
+        .unwrap();
+        let mut wire = [0u8; 48];
+        let wire_len = encode_wire_frame(&raw[..raw_len], &mut wire).unwrap();
+
+        let mut endpoint = esp32_endpoint(ScriptedStream::with_read(&wire[..wire_len]));
+        let mut device = devkit_v1_server(backend, ESP32_DEFAULT_BOARD_NONCE);
+        serve_esp32_once(&mut endpoint, &mut device).unwrap();
+
+        let written = endpoint.into_inner().written;
+        let mut raw = [0u8; 512];
+        let raw_len = decode_wire_frame(&written, &mut raw).unwrap();
+        let frame = decode_frame(&raw[..raw_len]).unwrap();
+        (frame.message_type, frame.payload.len())
+    }
+
+    /// A known limit (BVM28, "The capability report does not fit"): with
+    /// I2C, ADC and PWM together the report is longer than one frame, and the
+    /// board says so with an error instead of sending part of it. BVM22 step
+    /// 3.4 removes the report. E5 must not ship an image with all three while
+    /// this test still passes.
+    #[test]
+    fn the_report_of_every_feature_does_not_fit_one_frame() {
+        assert_eq!(caps_answer(Full).0, MessageType::ERROR);
+    }
+
+    /// A backend with the slots a test names; nothing is called by these
+    /// tests but the clock. It implements every trait, and only a `Present`
+    /// slot puts a trait to use.
+    macro_rules! slot_backend {
+        ($name:ident, $i2c:ty, $adc:ty, $pwm:ty) => {
+            struct $name;
+
+            impl Esp32Backend for $name {
+                type I2c = $i2c;
+                type Adc = $adc;
+                type Pwm = $pwm;
+
+                fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn write_gpio(&mut self, _: u8, _: Level) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn read_gpio(&mut self, _: u8) -> Result<Level, HalError> {
+                    Ok(Level::Low)
+                }
+                fn sleep_ms(&mut self, _: u16) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn now_ms(&self) -> u32 {
+                    0
+                }
+                fn release_gpio(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+            }
+
+            impl Esp32PwmBackend for $name {
+                fn write_pwm(&mut self, _: u8, _: u16) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+            }
+
+            impl Esp32AdcBackend for $name {
+                fn read_adc(&mut self, _: u8) -> Result<u16, HalError> {
+                    Ok(0)
+                }
+            }
+
+            impl Esp32I2cBackend for $name {
+                fn open_i2c(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn write_i2c_u8(&mut self, _: u8, _: u16, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn write_i2c(&mut self, _: u8, _: u16, _: &[u8]) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn read_i2c_u8(&mut self, _: u8, _: u16) -> Result<u8, HalError> {
+                    Ok(0)
+                }
+                fn read_i2c(&mut self, _: u8, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
+                    Ok(ByteBuffer::empty())
+                }
+                fn transfer_i2c(
+                    &mut self,
+                    _: u8,
+                    _: u16,
+                    _: &[u8],
+                    _: u8,
+                ) -> Result<ByteBuffer, HalError> {
+                    Ok(ByteBuffer::empty())
+                }
+                fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+            }
+        };
+    }
+
+    slot_backend!(Full, Present, Present, Present);
+    // The combinations BVM28's plan puts on a wire: E4's qualification build
+    // and E5's released image. E3b's (GPIO and time) is `FakeBackend`.
+    slot_backend!(
+        WithI2c,
+        Present,
+        board_vm_esp32::Absent,
+        board_vm_esp32::Absent
+    );
+    slot_backend!(WithAdcPwm, board_vm_esp32::Absent, Present, Present);
+
+    #[test]
+    fn the_reports_the_plan_relies_on_fit_one_frame() {
+        for (report, payload_len) in [
+            caps_answer(FakeBackend),
+            caps_answer(WithI2c),
+            caps_answer(WithAdcPwm),
+        ] {
+            assert_eq!(report, MessageType::CAPS_REPORT);
+            assert!(payload_len <= 256, "{payload_len}");
+        }
     }
 
     fn hello_wire_request() -> Vec<u8> {

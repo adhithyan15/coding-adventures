@@ -15,6 +15,11 @@ extern "C" {
 
 uint32_t port_cycles(void) { return DWT->CYCCNT; }
 uint32_t port_cpu_hz(void) { return SystemCoreClock; }
+uint32_t port_core(void) { return 0u; } /* the RA4M1 has one core */
+/* The RA4M1 runs from its own internal flash: there is no flash bus clock
+ * or read mode to set. */
+uint32_t port_flash_hz(void) { return BENCH_FLASH_NOT_APPLICABLE; }
+const char *port_flash_mode(void) { return "n/a"; }
 
 int port_pin_mode(uint8_t pin, uint8_t mode) {
   /* The RA4M1 has no internal pull-down, so mode 3 is refused rather than
@@ -99,9 +104,16 @@ extern "C" void uno_paint_stack(void) {
   for (uint32_t i = 0; i < BENCH_STACK_WORDS; i++) bench_stack[i] = STACK_PAINT;
 }
 
-/* Lowest word the stack has ever written, scanning up from the paint floor. */
+/* Lowest word the stack has ever written. The scan starts at the heap's
+ * end now, not at boot: the heap grows up into the painted gap (malloc
+ * through sbrk), and what it writes there is not stack. Between the heap's
+ * end and the stack's limit is memory nobody owns, so a word written there
+ * can only be the stack overflowing. (Scanning from the boot-time floor
+ * read a WebAssembly runtime's 4 KB of heap as a 16 KB stack overflow,
+ * BVM21 run uno_r4-wasm3-a.) */
 static const uint32_t *stack_lowest(void) {
-  const uint32_t *word = paint_floor;
+  const uint32_t *heap_end = (const uint32_t *)(((uintptr_t)sbrk(0) + 3u) & ~(uintptr_t)3u);
+  const uint32_t *word = heap_end > paint_floor ? heap_end : paint_floor;
   while (word < &__StackTop && *word == STACK_PAINT) word++;
   return word;
 }

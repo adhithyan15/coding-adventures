@@ -102,34 +102,36 @@ macro_rules! backend {
         }
     };
 }
-backend!(board_vm_esp32::Esp32Backend);
+// Braces, as below: the ESP32 slots are `Absent` too.
+backend! {
+    board_vm_esp32::Esp32Backend,
+    type I2c = board_vm_esp32::Absent;
+    type Adc = board_vm_esp32::Absent;
+    type Pwm = board_vm_esp32::Absent;
+}
 backend!(board_vm_pico::PicoBackend);
-// The chip offers no PWM, DAC, matrix or buses (every `supports_*` stays
-// `false`), so there is never anything for these to undrive.
-// Braces, not parentheses: rustfmt would put commas between the methods.
+// The chip offers no PWM, DAC, matrix or buses: every slot of the Uno R4
+// backend is `Absent`, so the board refuses those calls and there is nothing
+// to undrive. Braces, not parentheses: rustfmt would put commas between the
+// items.
 backend! {
     board_vm_uno_r4::UnoR4Backend,
-    fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn release_dac(&mut self, _: u8) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn release_led_matrix(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn close_spi(&mut self, _: u8) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn close_uart(&mut self, _: u8) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn close_can(&mut self, _: u8) -> Result<(), HalError> {
-        Ok(())
-    }
+    type LedMatrix = board_vm_uno_r4::Absent;
+    type Pwm = board_vm_uno_r4::Absent;
+    type Adc = board_vm_uno_r4::Absent;
+    type Dac = board_vm_uno_r4::Absent;
+    type I2c = board_vm_uno_r4::Absent;
+    type Spi = board_vm_uno_r4::Absent;
+    type Uart = board_vm_uno_r4::Absent;
+    type Can = board_vm_uno_r4::Absent;
+    type Rtc = board_vm_uno_r4::Absent;
+    type Watchdog = board_vm_uno_r4::Absent;
+    type Storage = board_vm_uno_r4::Absent;
+    type Tcp = board_vm_uno_r4::Absent;
+    type Udp = board_vm_uno_r4::Absent;
+    type Wifi = board_vm_uno_r4::Absent;
+    type Dns = board_vm_uno_r4::Absent;
+    type Bootloader = board_vm_uno_r4::Absent;
 }
 
 /// The board's end of the cable.

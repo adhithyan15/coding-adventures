@@ -25,10 +25,28 @@ LED, INPUT = 2, 4
 OPEN, WRITE, READ, CLOSE, SLEEP = 1, 2, 3, 4, 5
 
 
-def mix():
+MIX_ITERATIONS, TOGGLE_WRITES, PULSES = 256, 500, 5
+
+
+def iterations(name) -> int:
+    """How many times the workload's loop body runs: what a region of cycles
+    is divided by to give "cycles per iteration".
+
+        mix     256  (one read and one write each)
+        toggle  500  (one write each)
+        pulse     5  (two writes and two sleeps each)
+        edit<N>  10 + 2N  (a toggle with that many writes)
+    """
+    if name.startswith("edit"):
+        return 10 + 2 * int(name[4:])
+    return {"mix": MIX_ITERATIONS, "toggle": TOGGLE_WRITES, "pulse": PULSES}[name]
+
+
+def mix(count=MIX_ITERATIONS):
+    """mix, run for `count` rounds (the flashed control runs one short)."""
     events = [(OPEN, LED, 1), (OPEN, INPUT, 2)]
     state = 0x1234_5678
-    for _ in range(256):
+    for _ in range(count):
         level = 1  # pull-up, nothing attached
         events.append((READ, INPUT, level))
         state = (state * 1_664_525 + 1_013_904_223 + level) & MASK
@@ -38,7 +56,7 @@ def mix():
     return events, (4, state)
 
 
-def toggle(count=500):
+def toggle(count=TOGGLE_WRITES):
     events = [(OPEN, LED, 1)]
     for n in range(count, 0, -1):
         events.append((WRITE, LED, 1 if n % 2 == 0 else 0))
@@ -48,7 +66,7 @@ def toggle(count=500):
 
 def pulse():
     events = [(OPEN, LED, 1)]
-    for _ in range(5):
+    for _ in range(PULSES):
         events += [(WRITE, LED, 1), (SLEEP, 0, 100), (WRITE, LED, 0), (SLEEP, 0, 200)]
     events.append((CLOSE, LED, 0))
     return events, (0, 0)
@@ -59,7 +77,7 @@ WORKLOADS = {"mix": mix, "toggle": toggle, "pulse": pulse}
 
 def expected(name):
     if name.startswith("edit"):
-        return toggle(10 + 2 * int(name[4:]))
+        return toggle(iterations(name))
     return WORKLOADS[name]()
 
 

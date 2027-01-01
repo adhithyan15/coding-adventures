@@ -14,7 +14,7 @@ use board_vm_pico::{pico_device, OnboardLed, PicoBackend, PICO};
 use board_vm_protocol::{RunStatus, CAP_FLAG_BYTECODE_CALLABLE};
 use board_vm_qualification_lab::FakeBoard;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
-use board_vm_uno_r4::{UnoR4Backend, UnoR4Board, UNO_R4_WIFI};
+use board_vm_uno_r4::{Absent, UnoR4Backend, UnoR4Board, UNO_R4_WIFI};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Effect {
@@ -77,30 +77,29 @@ macro_rules! impl_recorded_io {
     };
 }
 
-impl_recorded_io!(Esp32Backend);
+impl_recorded_io!(Esp32Backend {
+    type I2c = board_vm_esp32::Absent;
+    type Adc = board_vm_esp32::Absent;
+    type Pwm = board_vm_esp32::Absent;
+});
 impl_recorded_io!(PicoBackend);
 impl_recorded_io!(UnoR4Backend {
-    fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
-        unreachable!("no PWM is driven")
-    }
-    fn release_dac(&mut self, _: u8) -> Result<(), HalError> {
-        unreachable!("no DAC is driven")
-    }
-    fn release_led_matrix(&mut self) -> Result<(), HalError> {
-        unreachable!("the matrix is not driven")
-    }
-    fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
-        unreachable!("no bus is open")
-    }
-    fn close_spi(&mut self, _: u8) -> Result<(), HalError> {
-        unreachable!("no bus is open")
-    }
-    fn close_uart(&mut self, _: u8) -> Result<(), HalError> {
-        unreachable!("no bus is open")
-    }
-    fn close_can(&mut self, _: u8) -> Result<(), HalError> {
-        unreachable!("no bus is open")
-    }
+    type LedMatrix = Absent;
+    type Pwm = Absent;
+    type Adc = Absent;
+    type Dac = Absent;
+    type I2c = Absent;
+    type Spi = Absent;
+    type Uart = Absent;
+    type Can = Absent;
+    type Rtc = Absent;
+    type Watchdog = Absent;
+    type Storage = Absent;
+    type Tcp = Absent;
+    type Udp = Absent;
+    type Wifi = Absent;
+    type Dns = Absent;
+    type Bootloader = Absent;
 });
 
 fn exercise<H: BoardHal, const PROGRAM: usize, const STACK: usize, const HANDLES: usize>(

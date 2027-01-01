@@ -29,11 +29,12 @@
 //! ```
 
 use super::*;
+use crate::fake_hal::{FakeHal, HalModel};
 use board_vm_ir::signature::{
     call_signature, CallResult, CallSignature, FaultCause, FaultKind, HandleKind,
     InstructionEffect, InstructionSignature, Output, TypeSet, CALLS, INSTRUCTIONS,
 };
-use board_vm_ir::{encode_op, stack_effect};
+use board_vm_ir::{encode_op, stack_effect, Feature};
 use core::cell::Cell;
 use std::format;
 use std::string::{String, ToString};
@@ -50,10 +51,12 @@ const COPY: u8 = 7;
 const SENTINELS: usize = 2;
 const PIN: u16 = 5;
 
+type TableHal = FakeHal<TableHalModel>;
+
 /// A board that does nothing, records what it was asked, and fails one named
 /// method on demand once a program has called `time.now_ms`.
 #[derive(Default)]
-struct TableHal {
+struct TableHalModel {
     fail: Option<(String, HalError)>,
     armed: Cell<bool>,
     fired: bool,
@@ -61,7 +64,7 @@ struct TableHal {
     tokens: u32,
 }
 
-impl TableHal {
+impl TableHalModel {
     /// A failing close or release fails once, so that the release after the
     /// fault can succeed; anything else fails every time it is asked.
     fn enter(&mut self, method: &'static str, args: &[u32]) -> Result<(), HalError> {
@@ -129,12 +132,9 @@ impl Arg32 for &[u8] {
     }
 }
 
-impl BoardHal for TableHal {
+impl HalModel for TableHalModel {
     const PIN_COUNT: u16 = 64;
-
-    fn capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.open("gpio_open", &[pin.into()])
     }
@@ -144,12 +144,6 @@ impl BoardHal for TableHal {
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
         self.enter("gpio_read", &[token])?;
         Ok(Level::High)
-    }
-    fn bus_lines(&self, _kind: BusKind, _bus: u16) -> BusLines {
-        BusLines::NONE
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
     }
     fn now_ms(&self) -> u32 {
         self.armed.set(true);
@@ -255,23 +249,23 @@ impl BoardHal for TableHal {
 
 type Vm = Runtime<TableHal, STACK, HANDLES>;
 
-fn all_capabilities() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_led_matrix()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+const fn all_capabilities() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::LedMatrix)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
 
 // ---------------------------------------------------------------- programs
@@ -543,10 +537,10 @@ fn run(
     program: &Program,
     fail: Option<(String, HalError)>,
 ) -> (Result<RunReport, RuntimeError>, Vm) {
-    let mut vm = Vm::new(TableHal {
+    let mut vm = Vm::new(FakeHal::from_model(TableHalModel {
         fail,
-        ..TableHal::default()
-    });
+        ..Default::default()
+    }));
     let outcome = vm.run_code_slice_with_const_pool(
         &program.code,
         &program.pool,
@@ -568,10 +562,10 @@ fn run_public(
         const_pool: &program.pool,
     };
     assert_eq!(validate(&module, all_capabilities(), STACK as u8), Ok(()));
-    let mut vm = Vm::new(TableHal {
+    let mut vm = Vm::new(FakeHal::from_model(TableHalModel {
         fail,
-        ..TableHal::default()
-    });
+        ..Default::default()
+    }));
     vm.run_module(&module, 100_000)
 }
 

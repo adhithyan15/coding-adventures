@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use board_vm_ir::{decode_next, parse_module, validate, CapabilitySet, Module, Op};
+use board_vm_ir::{decode_next, parse_module, validate, Feature, FeatureSet, Module, Op};
 use board_vm_runtime::fast::{form_of, Port, Workspace, MAX_CODE_WORDS};
 
 /// The bench's workload builders are a module of another (hardware) crate;
@@ -79,23 +79,23 @@ fn literals(source: &str) -> Vec<Vec<u8>> {
 
 /// Everything a board could offer, so that no program is refused for a
 /// capability.
-fn every_capability() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_led_matrix()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+fn every_capability() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::LedMatrix)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
 
 fn instructions(module: &Module<'_>) -> (u32, bool) {

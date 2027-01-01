@@ -14,9 +14,23 @@
 //! bvm-bench live-iterate <board> <port> <edits> <out>
 //!     The live edit loop; one CSV row per edit.
 //!
+//! bvm-bench faults <board> <port> <out>
+//!     Live image only: programs that run out of stack, store or handles
+//!     must each get a typed error and leave the board controllable
+//!     (faults.rs). Exits non-zero if any does not.
+//!
 //! bvm-bench w0 <board> <port> <part> <out>
 //!     BVM27 W0's measurements (w0.rs): stack, turn, clock, tick, ips,
 //!     upload, rx, tx or drift.
+//!
+//! bvm-bench espruino-put <board>-espruino <port> <name>=<file>...
+//! bvm-bench espruino-setup <board>-espruino <port>
+//!     BVM21: put files in an Espruino board's Storage and reboot it; switch
+//!     its radios off.
+//!
+//! bvm-bench info <board> <port> <out>
+//!     BVM21: save the board's boot chunk ("#I") without resetting it, to
+//!     read its facts after a run (the Uno R4's stack high-water marks).
 //!
 //! bvm-bench touch <port>       open at 1200 baud and drop DTR (Pico: enter
 //!                              the USB bootloader)
@@ -29,8 +43,14 @@
 //! clock. Everything below it takes those as injected interfaces.
 
 mod bench;
+mod espruino;
+#[cfg(test)]
+mod espruino_linux_tests;
+#[cfg(test)]
+mod espruino_tests;
 #[cfg(test)]
 mod fake;
+mod faults;
 mod link;
 mod os;
 mod rawrepl;
@@ -61,8 +81,13 @@ use os::{OsPorts, SystemClock};
 /// `<board>-mpy` is the same board running MicroPython with the bvmbench
 /// module (BVM21): it reports the same board name, but its console, which
 /// carries the bench protocol there, runs at MicroPython's 115,200 baud.
+/// `esp32-espruino` is the ESP32 running Espruino with the bvmbench library,
+/// whose console runs at 115,200 baud too.
 fn target(name: &str) -> Fallible<Target> {
-    if let Some(board) = name.strip_suffix("-mpy") {
+    let interpreter = name
+        .strip_suffix("-mpy")
+        .or_else(|| name.strip_suffix("-espruino"));
+    if let Some(board) = interpreter {
         let mut target = target(board)?;
         target.line.baud = 115_200;
         return Ok(target);
@@ -119,6 +144,26 @@ fn emit(dir: &Path, names: &[String]) -> Fallible<()> {
     Ok(())
 }
 
+/// The `<board-name>=<local-file>` arguments, each file read.
+fn read_specs(specs: &[String]) -> Fallible<Vec<(String, Vec<u8>)>> {
+    specs
+        .iter()
+        .map(|spec| {
+            let (name, file) = spec
+                .split_once('=')
+                .ok_or_else(|| format!("{spec}: expected <board-name>=<local-file>"))?;
+            Ok((name.to_string(), fs::read(file)?))
+        })
+        .collect()
+}
+
+fn borrowed(files: &[(String, Vec<u8>)]) -> Vec<(&str, &[u8])> {
+    files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect()
+}
+
 fn main() -> Fallible<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let ports = OsPorts;
@@ -160,24 +205,30 @@ fn main() -> Fallible<()> {
             )?;
             Ok(fs::write(&args[4], log)?)
         }
+        Some("faults") if args.len() == 4 => {
+            let target = target(&args[1])?;
+            let (log, passed) = faults::faults(&ports, &clock, &target, &args[2])?;
+            fs::write(&args[3], &log)?;
+            print!("{}", faults::printable(&log));
+            if passed {
+                Ok(())
+            } else {
+                Err("a fault case failed".into())
+            }
+        }
         // BVM21: write files to a MicroPython board through its raw REPL and
         // soft-reset it, e.g. `mpy-put esp32-mpy <port> main.py=main.py`.
         Some("mpy-put") if args.len() >= 4 => {
             let target = target(&args[1])?;
             let path = resolve(&ports, &clock, &args[2], Duration::from_secs(5))?;
-            let mut owned = Vec::new();
-            for spec in &args[3..] {
-                let (name, file) = spec
-                    .split_once('=')
-                    .ok_or_else(|| format!("{spec}: expected <board-name>=<local-file>"))?;
-                owned.push((name.to_string(), fs::read(file)?));
-            }
-            let files: Vec<(&str, &[u8])> = owned
-                .iter()
-                .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
-                .collect();
+            let owned = read_specs(&args[3..])?;
             let mut link = ports.open(&path, target.line)?;
-            rawrepl::put_files(&mut *link, &clock, &files, Duration::from_secs(10))?;
+            rawrepl::put_files(
+                &mut *link,
+                &clock,
+                &borrowed(&owned),
+                Duration::from_secs(10),
+            )?;
             Ok(())
         }
         // BVM21: reboot a MicroPython board into its ROM loader to flash it
@@ -188,6 +239,40 @@ fn main() -> Fallible<()> {
             let mut link = ports.open(&path, target.line)?;
             rawrepl::enter_bootloader(&mut *link, &clock, Duration::from_secs(10))?;
             Ok(())
+        }
+        // BVM21: write files to an Espruino board's Storage through its REPL
+        // and reboot it, e.g.
+        // `espruino-put esp32-espruino <port> .bootcde=boot.js`.
+        Some("espruino-put") if args.len() >= 4 => {
+            let target = target(&args[1])?;
+            let path = resolve(&ports, &clock, &args[2], Duration::from_secs(5))?;
+            let owned = read_specs(&args[3..])?;
+            let mut link = ports.open(&path, target.line)?;
+            let sent = espruino::put_files(
+                &mut *link,
+                &clock,
+                &borrowed(&owned),
+                Duration::from_secs(10),
+            )?;
+            // Always said: the sweep records it, and refuses a silent upload.
+            eprintln!(
+                "espruino-put: took {} attempt(s), {} restart(s)",
+                sent.attempts, sent.restarts
+            );
+            Ok(())
+        }
+        // BVM21: switch an Espruino ESP32's radios off (stored on the board).
+        Some("espruino-setup") if args.len() == 3 => {
+            let target = target(&args[1])?;
+            let path = resolve(&ports, &clock, &args[2], Duration::from_secs(5))?;
+            let mut link = ports.open(&path, target.line)?;
+            espruino::disable_radios(&mut *link, &clock, Duration::from_secs(20))?;
+            Ok(())
+        }
+        Some("info") if args.len() == 4 => {
+            let target = target(&args[1])?;
+            let boot = link::ask_boot(&ports, &clock, &args[2], target.line)?;
+            Ok(fs::write(&args[3], boot)?)
         }
         Some("touch") if args.len() == 2 => {
             let path = resolve(&ports, &clock, &args[1], Duration::from_secs(5))?;
@@ -211,9 +296,13 @@ fn main() -> Fallible<()> {
         }
         _ => Err("usage: bvm-bench emit <dir> [wl...] \
                   | collect <board> <port> <mode> <wl> <trials> <out> \
+                  | faults <board> <port> <out> \
+                  | info <board> <port> <out> \
                   | live-iterate <board> <port> <edits> <out> \
                   | mpy-put <board>-mpy <port> <name>=<file>... \
-                  | mpy-bootloader <board>-mpy <port> | touch <port> \
+                  | mpy-bootloader <board>-mpy <port> \
+                  | espruino-put <board>-espruino <port> <name>=<file>... \
+                  | espruino-setup <board>-espruino <port> | touch <port> \
                   | resolve <port> [seconds]"
             .into()),
     }

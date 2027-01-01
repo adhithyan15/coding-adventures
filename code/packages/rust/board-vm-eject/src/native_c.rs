@@ -66,7 +66,7 @@ use core::fmt::{self, Write};
 
 use board_vm_host::crc32_ieee;
 use board_vm_ir::{
-    decode_next, parse_module, validate, CapabilitySet, ModuleError, Op, ValidateError,
+    decode_next, parse_module, validate, FeatureSet, ModuleError, Op, ValidateError,
     CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_NOW_MS,
     CAP_TIME_SLEEP_MS, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_LOCALS,
 };
@@ -814,7 +814,7 @@ pub fn eject_native_c<W: Write>(
     let max_depth = target.max_stack.min(MAX_NATIVE_DEPTH as u8);
     // The same structural validation the VM performs, against the only
     // capabilities this ejector can lower.
-    validate(&module, CapabilitySet::blink_mvp(), max_depth).map_err(NativeEjectError::Validate)?;
+    validate(&module, FeatureSet::blink_mvp(), max_depth).map_err(NativeEjectError::Validate)?;
     let mut program = decode_program(module.code)?;
     let entry = analyse(&program, target, max_depth)?;
 
@@ -1145,6 +1145,7 @@ mod tests {
     extern crate std;
     use super::*;
     use board_vm_asm::Assembler;
+    use board_vm_ir::Feature;
     use std::string::String;
 
     const OPEN: Op = Op::CallU8(CAP_GPIO_OPEN as u8);
@@ -1154,7 +1155,7 @@ mod tests {
     const SLEEP: Op = Op::CallU8(CAP_TIME_SLEEP_MS as u8);
 
     fn module(asm: &Assembler) -> std::vec::Vec<u8> {
-        asm.finish(8, 0, CapabilitySet::blink_mvp(), 16).unwrap()
+        asm.finish(8, 0, FeatureSet::blink_mvp(), 16).unwrap()
     }
 
     fn eject(bytes: &[u8]) -> Result<String, NativeEjectError> {
@@ -1273,7 +1274,7 @@ mod tests {
         asm.op(Op::PushTrue).jump_if_true(join).op(Op::PushU8(1));
         asm.bind(join).op(Op::Halt);
         assert!(matches!(
-            asm.finish(8, 0, CapabilitySet::blink_mvp(), 16),
+            asm.finish(8, 0, FeatureSet::blink_mvp(), 16),
             Err(board_vm_asm::AsmError::Validate(
                 board_vm_ir::ValidateError::StackDepthMismatch(5)
             ))
@@ -1415,7 +1416,7 @@ mod tests {
             .op(Op::CallU8(0x20))
             .op(Op::Halt);
         let bytes = asm
-            .finish(4, 0, CapabilitySet::blink_mvp().with_pwm(), 16)
+            .finish(4, 0, FeatureSet::blink_mvp().with(Feature::Pwm), 16)
             .unwrap();
         assert!(matches!(eject(&bytes), Err(NativeEjectError::Validate(_))));
     }

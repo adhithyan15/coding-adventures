@@ -7,5 +7,9 @@ description = "Reusable UART byte-stream adapter for Board VM device transports"
 [dependencies]
 board-vm-device = { path = "../board-vm-device" }
 
+[dev-dependencies]
+board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-link-faults = { path = "../board-vm-link-faults" }
+
 [lib]
 path = "src/lib.rs"

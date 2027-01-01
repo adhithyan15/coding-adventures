@@ -5152,7 +5152,7 @@ fn browser_readiness_cases_extract_browser_document_facts() {
     assert!(!suite.cases.is_empty(), "fixture should contain cases");
 
     for case in suite.cases {
-        let actual = parse_browser_document(&case.input)
+        let mut actual = parse_browser_document(&case.input)
             .unwrap_or_else(|error| panic!("{} should parse: {error}", case.id));
         let tracks_aria_name_descriptors = case.expected.aria_name_descriptors.is_some();
         let tracks_aria_description_descriptors =
@@ -5238,6 +5238,7 @@ fn browser_readiness_cases_extract_browser_document_facts() {
             expected.aria_collection_descriptors = actual.aria_collection_descriptors.clone();
         }
 
+        actual.forms = unnumbered(actual.forms);
         assert_eq!(
             actual, expected,
             "{} extracted browser facts should match",
@@ -6572,7 +6573,7 @@ fn browser_form_validation_metadata_tracks_constraint_candidates() {
         .expect("form accessibility fixture should parse into browser document facts");
 
     assert_eq!(
-        actual.forms,
+        unnumbered(actual.forms),
         case.expected.into_browser_document().forms,
         "form controls should preserve validation candidate metadata",
     );
@@ -6593,7 +6594,8 @@ fn browser_form_validation_descriptor_metadata_tracks_constraint_attributes_and_
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form controls should preserve validation attributes and barred validation reasons",
     );
 }
@@ -6729,7 +6731,7 @@ fn browser_form_control_descriptors_track_state_values_and_labels() {
     assert_eq!(query.label_count, 1);
     assert_eq!(query.value.as_deref(), Some("rust"));
     assert_eq!(query.submission_values, vec!["rust"]);
-    assert_eq!(query.datalist_options, vec!["Rust", "HTML"]);
+    assert_eq!(query.datalist_options[..], ["Rust", "HTML"]);
     assert!(query.required);
     assert!(query.successful);
     assert!(query.will_validate);
@@ -6950,7 +6952,8 @@ fn browser_form_fieldset_metadata_disables_descendant_controls() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form controls should reflect disabled fieldset ancestry",
     );
 }
@@ -6970,7 +6973,8 @@ fn browser_form_fieldset_group_metadata_tracks_legends_disabled_state_and_contro
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form summaries should preserve fieldset legends, disabled state, and grouped controls",
     );
 }
@@ -6990,7 +6994,8 @@ fn browser_form_successful_control_metadata_tracks_submission_values() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form controls should preserve successful-control and submission value metadata",
     );
 }
@@ -7295,7 +7300,7 @@ fn browser_form_descriptor_metadata_tracks_accept_and_autocomplete_tokens() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "form metadata should preserve tokenized accept-charset, autocomplete, and file accept descriptors",
     );
 }
@@ -7315,7 +7320,8 @@ fn browser_text_control_descriptor_metadata_tracks_editing_and_layout_hints() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "text controls should preserve spellcheck, autocorrect, rows, cols, and wrapping hints",
     );
 }
@@ -7375,7 +7381,7 @@ fn browser_form_text_entry_descriptor_metadata_tracks_textual_controls_and_editi
     assert_eq!(search.spellcheck.as_deref(), Some("false"));
     assert_eq!(search.autocorrect.as_deref(), Some("off"));
     assert_eq!(search.list.as_deref(), Some("suggestions"));
-    assert_eq!(search.datalist_options, vec!["Rust", "HTML"]);
+    assert_eq!(search.datalist_options[..], ["Rust", "HTML"]);
 
     let bio = &form.text_entries[2];
     assert_eq!(bio.control_type, "textarea");
@@ -7567,7 +7573,7 @@ fn browser_select_option_descriptor_metadata_tracks_values_labels_groups_and_sta
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "select controls should preserve option values, labels, optgroup labels, selected state, and disabled state",
     );
 }
@@ -8101,7 +8107,7 @@ fn browser_accessible_description_metadata_tracks_describedby_text() {
     let actual_form = parse_browser_document(&form.input)
         .expect("form describedby fixture should parse into browser document facts");
     assert_eq!(
-        actual_form.forms,
+        unnumbered(actual_form.forms),
         form.expected.into_browser_document().forms,
         "form controls should resolve aria-describedby text into accessible descriptions",
     );
@@ -8360,7 +8366,7 @@ fn browser_navigation_attribution_metadata_tracks_links_areas_and_form_targets()
     let forms_actual = parse_browser_document(&forms.input)
         .expect("form accessibility fixture should parse into browser document facts");
     assert_eq!(
-        forms_actual.forms,
+        unnumbered(forms_actual.forms),
         forms.expected.into_browser_document().forms,
         "form metadata should preserve rel tokens and base-target effective submitter targets",
     );
@@ -9435,6 +9441,7 @@ impl ExpectedBrowserDocument {
             .collect();
 
         BrowserDocument {
+            diagnostics: Vec::new(),
             title: self.title,
             base_href: self.base_href,
             base_target: self.base_target,
@@ -11210,7 +11217,7 @@ fn expected_input_planning_descriptor_from_editing_host(
         cols: None,
         wrap: None,
         list: None,
-        datalist_options: Vec::new(),
+        datalist_options: Default::default(),
         focusable: element.focusable.unwrap_or(false),
         input_handlers: expected_event_handlers_by_kind(
             &element.event_handlers,
@@ -15205,7 +15212,7 @@ impl ExpectedFormControlDescriptor {
             submission_value_count: self.submission_value_count,
             placeholder: self.placeholder,
             autocomplete_tokens: self.autocomplete_tokens,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             option_count: self.option_count,
             selected_options: self.selected_options,
             checked: self.checked,
@@ -17464,7 +17471,7 @@ impl ExpectedInputPlanningDescriptor {
             cols: self.cols,
             wrap: self.wrap,
             list: self.list,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             focusable: self.focusable,
             input_handlers: self.input_handlers,
             disabled: self.disabled,
@@ -17743,6 +17750,14 @@ impl ExpectedDisclosureStateDescriptor {
     }
 }
 
+/// The fixtures do not write where each element sits in its source.
+fn unnumbered(mut forms: Vec<BrowserForm>) -> Vec<BrowserForm> {
+    for control in forms.iter_mut().flat_map(|form| &mut form.controls) {
+        control.source_node = None;
+    }
+    forms
+}
+
 impl ExpectedForm {
     fn into_browser_form(self) -> BrowserForm {
         BrowserForm {
@@ -17874,9 +17889,9 @@ impl ExpectedFormLabel {
             id: self.id,
             for_control: self.for_control,
             text: self.text,
-            control_id: self.control_id,
-            control_name: self.control_name,
-            control_type: self.control_type,
+            control_id: self.control_id.map(Into::into),
+            control_name: self.control_name.map(Into::into),
+            control_type: self.control_type.map(Into::into),
             association: self.association,
         }
     }
@@ -18066,7 +18081,7 @@ impl ExpectedFormTextEntry {
             cols: self.cols,
             wrap: self.wrap,
             list: self.list,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             disabled: self.disabled,
             required: self.required,
             readonly: self.readonly,
@@ -18178,6 +18193,7 @@ impl ExpectedFormImageControl {
 impl ExpectedFormControl {
     fn into_browser_form_control(self) -> BrowserFormControl {
         BrowserFormControl {
+            source_node: None,
             id: self.id,
             control_type: self.control_type,
             name: self.name,
@@ -18213,7 +18229,7 @@ impl ExpectedFormControl {
             cols: self.cols,
             wrap: self.wrap,
             list: self.list,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             output_for: self.output_for,
             form_action: self.form_action,
             resolved_form_action: self.resolved_form_action,

@@ -32,7 +32,7 @@
 mod common;
 
 use board_vm_device::ERROR_INVALID_PROGRAM;
-use board_vm_ir::{validate, CapabilitySet, Module, Op, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES};
+use board_vm_ir::{validate, FeatureSet, Module, Op, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES};
 use board_vm_protocol::*;
 use common::*;
 
@@ -83,7 +83,7 @@ fn admitted(rng: &mut Rng) -> (u8, Vec<u8>) {
             code: &code,
             const_pool: &[],
         };
-        if validate(&candidate, CapabilitySet::blink_mvp(), STACK).is_ok() {
+        if validate(&candidate, FeatureSet::blink_mvp(), STACK).is_ok() {
             return (flags, module(flags, STACK, &code, &[]));
         }
     }

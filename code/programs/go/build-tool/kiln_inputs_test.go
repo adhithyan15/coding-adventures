@@ -44,6 +44,7 @@ func TestRepositoryInputPredicatesAreCoveredByDeclaredInputs(t *testing.T) {
 		"code/scripts/warrant_syntax_corpus.py", "code/scripts/tests/test_warrant_syntax_corpus.py",
 		"code/scripts/warrant_negctl.py", "code/scripts/tests/test_warrant_negctl.py",
 		"code/specs/VER04-warrant-language.md", "code/specs/VER04a-warrant-source-admission.md",
+		"code/specs/BVM22-static-capability-tables.md",
 		"code/a.mil", "code/x/y/Z.mll", "code/x/mosaic-package.toml", "code/q/r/s/t.msl",
 	}
 	root := toolchainFixtureRepoRoot(t)

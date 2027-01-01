@@ -85,10 +85,12 @@ after device destruction.
 
 ## Which capabilities a program may call
 
-A program is admitted only if every capability id it calls is both advertised as
-bytecode-callable in the `DeviceDescriptor` and supported by the HAL. A HAL that
-can do more than the descriptor offers does not widen what bytecode may do. See
-BVM03, "Callable capabilities and admission".
+A program is admitted only if the HAL's `FEATURES` constant has the feature of
+every capability id it calls (the `dns.exchange_udp*` calls need `udp` too).
+The check is made once, at `PROGRAM_END`; `STORE_PROGRAM` and `RUN` rely on it.
+The `DeviceDescriptor`'s list is what `CAPS_REPORT` tells the host, and
+`table_lists_exactly` is what a board crate's tests hold it to. See BVM03,
+"Callable capabilities and admission".
 
 ## PING endpoint behavior
 

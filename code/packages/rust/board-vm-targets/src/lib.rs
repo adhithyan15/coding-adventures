@@ -1197,7 +1197,7 @@ const fn esp32_digital_pin(pin: board_vm_esp32::DigitalPinDescriptor) -> Digital
         supports_pullup: pin.supports_pullup,
         supports_pulldown: pin.supports_pulldown,
         supports_adc: pin.supports_adc,
-        supports_pwm: pin.supports_output,
+        supports_pwm: pin.supports_pwm,
         supports_dac: false,
         supports_touch: pin.supports_touch,
         supports_interrupt: pin.supports_input,
@@ -1625,6 +1625,7 @@ pub const BOARD_TARGETS: [BoardTargetInfo; 31] = [
         led_matrix: None,
         digital_pin_count: ESP32_DIGITAL_PINS.len(),
         digital_pins: &ESP32_DIGITAL_PINS,
+        // No I2C until it has hardware evidence (BVM28, step E8).
         i2c_buses: &[],
         i2c_connectors: &[],
         spi_buses: &[],
@@ -1722,6 +1723,56 @@ pub fn find_target(board_id: &str) -> Option<&'static BoardTargetInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The released ESP32 image's features are what this table says of the
+    /// board: a feature is in both or in neither (BVM28, "One backend and a
+    /// policy"). A step that releases one has to change both.
+    #[test]
+    fn the_esp32_table_shows_what_the_released_image_offers() {
+        use board_vm_ir::Feature;
+        use board_vm_line_backend::fake::FakeLines;
+        type Released =
+            board_vm_esp32::Esp32Board<board_vm_esp32::DevKitV1Released<FakeLines>>;
+        let features = <Released as board_vm_runtime::BoardHal>::FEATURES;
+
+        let esp32 = find_target("esp32-devkit-v1").unwrap();
+        let shows = |prefix: &str| {
+            esp32
+                .capabilities
+                .iter()
+                .any(|capability| capability.starts_with(prefix))
+        };
+        assert_eq!(features.contains(Feature::Gpio), shows("gpio."));
+        assert_eq!(features.contains(Feature::Time), shows("time."));
+        assert_eq!(features.contains(Feature::I2c), shows("i2c."));
+        assert_eq!(features.contains(Feature::I2c), !esp32.i2c_buses.is_empty());
+        assert_eq!(features.contains(Feature::Adc), shows("adc."));
+        assert_eq!(features.contains(Feature::Pwm), shows("pwm."));
+    }
+
+    /// The same for both Picos and `PicoReleased`.
+    #[test]
+    fn the_pico_tables_show_what_the_released_image_offers() {
+        use board_vm_ir::Feature;
+        use board_vm_line_backend::fake::FakeLines;
+        type Released = board_vm_pico::PicoBoard<board_vm_pico::PicoReleased<FakeLines>>;
+        let features = <Released as board_vm_runtime::BoardHal>::FEATURES;
+
+        for id in ["raspberry-pi-pico", "raspberry-pi-pico-w"] {
+            let pico = find_target(id).unwrap();
+            let shows = |prefix: &str| {
+                pico.capabilities
+                    .iter()
+                    .any(|capability| capability.starts_with(prefix))
+            };
+            assert_eq!(features.contains(Feature::Gpio), shows("gpio."));
+            assert_eq!(features.contains(Feature::Time), shows("time."));
+            assert_eq!(features.contains(Feature::I2c), shows("i2c."));
+            assert_eq!(features.contains(Feature::I2c), !pico.i2c_buses.is_empty());
+            assert_eq!(features.contains(Feature::Adc), shows("adc."));
+            assert_eq!(features.contains(Feature::Pwm), shows("pwm."));
+        }
+    }
 
     #[test]
     fn registry_lists_current_board_families() {
@@ -2284,7 +2335,50 @@ mod tests {
         let esp32 = find_target("esp32-devkit-v1").unwrap();
         let boot = esp32.digital_pins.iter().find(|pin| pin.pin == 0).unwrap();
         assert!(boot.boot_strap);
-        assert!(boot.supports_touch);
+        // A strapping pin has no mode (BVM28).
+        assert!(!boot.supports_input && !boot.supports_output && !boot.supports_touch);
+
+        // P12: the host's table says what the port's says, pin by pin.
+        assert_eq!(
+            esp32.digital_pins.len(),
+            board_vm_esp32::ESP32_DEVKIT_V1_DIGITAL_PINS.len()
+        );
+        for (host, port) in esp32
+            .digital_pins
+            .iter()
+            .zip(board_vm_esp32::ESP32_DEVKIT_V1_DIGITAL_PINS)
+        {
+            assert_eq!(
+                (
+                    host.pin,
+                    host.label,
+                    host.supports_input,
+                    host.supports_output,
+                    host.supports_pullup,
+                    host.supports_pulldown,
+                    host.supports_adc,
+                    host.supports_pwm,
+                    host.supports_touch,
+                    host.boot_strap,
+                    host.notes,
+                ),
+                (
+                    port.gpio,
+                    port.label,
+                    port.supports_input,
+                    port.supports_output,
+                    port.supports_pullup,
+                    port.supports_pulldown,
+                    port.supports_adc,
+                    port.supports_pwm,
+                    port.supports_touch,
+                    port.boot_strap,
+                    port.notes,
+                )
+            );
+            assert!(!host.supports_dac);
+        }
+        assert!(esp32.i2c_buses.is_empty());
     }
 
     #[test]

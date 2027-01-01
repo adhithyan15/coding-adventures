@@ -17,11 +17,19 @@ What it answers, per board:
 * Speed: the median effect region of each mode relative to native, and native
   relative to hand-written C. Ratios are unitless, so they compare across
   boards with different clocks.
+* Cost per loop iteration: the effect region in CPU cycles divided by the
+  loop's iterations. This is the primary figure for mix, whose gaps are two
+  groups (see analyze.py).
 * Per-effect overhead: the median gap between consecutive effects, in CPU
   cycles and in nanoseconds at that board's clock.
 * Footprint: program storage and static RAM per mode, and what the VM costs
   over native on the same board.
 * Iteration: seconds from an edit to its first trace, live against native.
+
+Images of one board must run their flash at one clock and read mode
+(--variable flash_hz / flash_mode to compare two on purpose); boards differ
+from each other by nature, and each is checked on its own. A board with no
+flash controller to read needs --allow-unknown-flash-hz.
 
 Boards are compared with each other only as ratios and as each board's own
 toolchain reports footprint; the absolute numbers come from different clocks,
@@ -35,14 +43,27 @@ import sys
 from pathlib import Path
 
 import analyze
+from board_text import printable
 
 MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
 
 
+def escaped(value):
+    """A summary.json value with all its text made printable: it carries what
+    the boards said, and the file may have been written by anything."""
+    if isinstance(value, str):
+        return printable(value)
+    if isinstance(value, list):
+        return [escaped(v) for v in value]
+    if isinstance(value, dict):
+        return {printable(k): escaped(v) for k, v in value.items()}
+    return value
+
+
 def load(run: Path) -> dict:
     """Read one run's summary and the board it ran on."""
-    summary = json.loads((run / "summary.json").read_text())
+    summary = escaped(json.loads((run / "summary.json").read_text()))
     meta_path = run / "meta.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     cells = summary["cells"]
@@ -55,16 +76,13 @@ def load(run: Path) -> dict:
         "run": run,
         "board": board,
         "cpu_hz": int(hz) if hz else None,
-        "commit": meta.get("commit", "?"),
+        # "" if none is recorded, which comparison_problems refuses.
+        "commit": meta.get("commit") or "",
         "by": {(c["mode"], c["workload"]): c for c in cells},
         "footprint": summary.get("footprint", {}),
         "iteration": summary.get("iteration", {}),
-        "extra_features": [
-            analyze.extra_features(b)
-            for c in cells
-            for b in c.get("boots", [c.get("boot", {})])
-        ]
-        + [analyze.extra_features(f) for f in summary.get("footprint", {}).values()],
+        "images": [b for c in cells for b in c.get("boots", [c.get("boot", {})])]
+        + list(summary.get("footprint", {}).values()),
     }
 
 
@@ -89,12 +107,11 @@ def fidelity(runs: list[dict]) -> list[str]:
     ]
     for r in runs:
         cells = list(r["by"].values())
-        # The pilot's analyzer (4eb80ccfcb7) predates chunk sums: it records
-        # no "requested" or "corrupt", so received trials stand in for both.
-        requested = sum(c.get("requested", c["trials"]) for c in cells)
-        intact = sum(c["trials"] - len(c.get("corrupt", [])) for c in cells)
+        # comparison_problems has refused a cell without these counts.
+        requested = sum(c["requested"] for c in cells)
+        intact = sum(c["trials"] - len(c["corrupt"]) for c in cells)
         match = sum(c["match"] for c in cells)
-        every = all(c["match"] == c.get("requested", c["trials"]) for c in cells)
+        every = all(c["match"] == c["requested"] for c in cells)
         md.append(
             f"| {r['board']} | {r['commit']} | {len(cells)} | {requested} | {intact} | "
             f"{match} | {'yes' if every else '**no**'} |"
@@ -105,6 +122,8 @@ def fidelity(runs: list[dict]) -> list[str]:
 def speed(runs: list[dict]) -> list[str]:
     md = [
         "## Median effect region relative to native",
+        "",
+        "Gross: in-hook time included, which pulls each ratio toward 1.",
         "",
         "| Board | Workload | live/native | embedded/native | native/handwritten |",
         "| --- | --- | --- | --- | --- |",
@@ -123,11 +142,59 @@ def speed(runs: list[dict]) -> list[str]:
     return md
 
 
+def per_iteration(runs: list[dict]) -> list[str]:
+    """Region cycles per loop iteration: mix first, the figure to quote."""
+    md = [
+        "## CPU cycles per loop iteration (effect region / iterations)",
+        "",
+        "For mix this is the figure to quote: its median gap is not a per-operation cost.",
+        "",
+        "| Board | Workload | " + " | ".join(MODES) + " |",
+        "| --- | --- |" + " --- |" * len(MODES),
+    ]
+    for r in runs:
+        for w in WORKLOADS:
+            md.append(
+                f"| {r['board']} | {w} | "
+                + " | ".join(
+                    num(
+                        median(r["by"].get((m, w), {}).get("cycles_per_iteration")),
+                        0,
+                    )
+                    for m in MODES
+                )
+                + " |"
+            )
+    return md
+
+
+def flash(runs: list[dict]) -> list[str]:
+    md = [
+        "## Flash clock (read back from each board)",
+        "",
+        "| Board | Run | flash_hz | flash_mode |",
+        "| --- | --- | --- | --- |",
+    ]
+    for r in runs:
+        named = [
+            sorted({b.get(k, "-") for b in r["images"]}) for k in analyze.FLASH_FIELDS
+        ]
+        md.append(
+            f"| {r['board']} | {r['run'].name} | "
+            f"{', '.join(named[0])} | {', '.join(named[1])} |"
+        )
+    return md
+
+
 def overhead(runs: list[dict]) -> list[str]:
     md = [
         "## Median gap between consecutive effects (mix)",
         "",
-        "Cycles at each board's own clock, and the same in nanoseconds.",
+        (
+            "Secondary: mix's gaps are two groups, so this is not a per-operation "
+            "cost (see cycles per iteration). Cycles at each board's own clock, and "
+            "the same in nanoseconds."
+        ),
         "",
         "| Board | Clock | " + " | ".join(f"{m} cycles | {m} ns" for m in MODES) + " |",
         "| --- | --- |" + " --- | --- |" * len(MODES),
@@ -213,15 +280,61 @@ def iteration(runs: list[dict]) -> list[str]:
     return md
 
 
+def comparison_problems(
+    runs: list[dict], vary: frozenset, allow_unknown: bool
+) -> list[str]:
+    """Why these runs may not be put side by side.
+
+    extra_features must agree across every run; the flash fields within each
+    board (two boards' flash controllers differ by nature).
+    """
+    everything = [(r["run"].name, image) for r in runs for image in r["images"]]
+    problems = []
+    if "extra_features" not in vary:
+        mismatch = analyze.value_mismatch(
+            "extra_features",
+            [(w, analyze.extra_features(i)) for w, i in everything],
+        )
+        if mismatch:
+            problems.append(mismatch)
+    for board in sorted({r["board"] for r in runs}):
+        images = [
+            (r["run"].name, image)
+            for r in runs
+            if r["board"] == board
+            for image in r["images"]
+        ]
+        problems += analyze.image_problems(
+            images, vary | {"extra_features"}, allow_unknown, board=board
+        )
+    for r in runs:
+        if not isinstance(r["commit"], str) or not r["commit"]:
+            problems.append(f"{r['run'].name}: meta.json names no commit")
+        # How many trials were asked for, and which arrived damaged, is never
+        # assumed from how many arrived. (The pilot's analyzer, 4eb80ccfcb7,
+        # recorded neither: its summaries are refused.)
+        for key in ("requested", "corrupt"):
+            lacking = [c for c in r["by"].values() if key not in c]
+            if lacking:
+                problems.append(
+                    f"{r['run'].name}: summary.json records no {key!r} for "
+                    f"{len(lacking)} cell(s)"
+                )
+        problems += [
+            f"{r['run'].name}: {why}"
+            for why in analyze.flash_readback_problems(
+                list(r["by"].values()), r["footprint"]
+            )
+        ]
+    return problems
+
+
 def main(argv: list[str]) -> int:
-    features_vary = False
-    if "--variable" in argv:
-        i = argv.index("--variable")
-        if argv[i + 1 : i + 2] != ["extra_features"]:
-            print("--variable takes one value: extra_features", file=sys.stderr)
-            return 2
-        features_vary = True
-        argv = argv[:i] + argv[i + 2 :]
+    try:
+        argv, vary, allow_unknown = analyze.take_flags(argv)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     out = None
     if "--out" in argv:
         i = argv.index("--out")
@@ -231,11 +344,10 @@ def main(argv: list[str]) -> int:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     runs = [load(Path(a)) for a in argv]
-    mismatch = analyze.feature_mismatch(
-        [(r["run"].name, f) for r in runs for f in r["extra_features"]]
-    )
-    if mismatch and not features_vary:
-        print(f"refused: {mismatch}", file=sys.stderr)
+    problems = comparison_problems(runs, vary, allow_unknown)
+    if problems:
+        for problem in problems:
+            print(f"refused: {problem}", file=sys.stderr)
         return 1
     md = [
         "# BVM20 across boards",
@@ -249,13 +361,17 @@ def main(argv: list[str]) -> int:
         "Runs: " + ", ".join(f"{r['board']} ({r['run'].name})" for r in runs) + ".",
         "",
     ]
-    for section in (fidelity, speed, overhead, footprint, iteration):
+    sections = (fidelity, flash, per_iteration, speed, overhead, footprint, iteration)
+    for section in sections:
         md += section(runs) + [""]
-    if features_vary:
-        note = analyze.variable_note(
-            [(r["run"].name, f) for r in runs for f in r["extra_features"]]
-        )
-        md = analyze.annotate(md, note)
+    md = analyze.annotate(
+        md,
+        analyze.variable_note(
+            [(r["run"].name, i) for r in runs for i in r["images"]],
+            vary,
+            allow_unknown,
+        ),
+    )
     text = "\n".join(md)
     if out:
         out.write_text(text)

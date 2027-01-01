@@ -147,6 +147,10 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Keep all seven, five, and four existing version sections, respectively.
+  "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
+  "code/packages/typescript/lexer/CHANGELOG.md": 4,
+  "code/packages/typescript/parser/CHANGELOG.md": 3,
   "code/packages/rust/board-vm-browser/CHANGELOG.md": 0,
   // Four measured version sections; preserve this per-path history floor.
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
@@ -155,11 +159,16 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // Sharded for the IIR work, whose branches each add an entry.
+  "code/packages/rust/aot-core/CHANGELOG.md": 7,
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
   // A 0.1.0 and an Unreleased section each; sharded before the #23619 change.
   "code/packages/rust/html-lexer/CHANGELOG.md": 2,
   "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
   // One Unreleased section; sharded before the #23619 change.
   "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
+  // Six shards; sharded in b7e8f3c1587 with only its DOC_SHARD_PLANS entry.
+  "code/packages/rust/venture-browser-windows/CHANGELOG.md": 5,
   // Board VM IR (one Unreleased section) and runtime (0.1.0 and Unreleased);
   // sharded before the locals and u32 operation entries.
   "code/packages/rust/board-vm-ir/CHANGELOG.md": 0,
@@ -169,18 +178,50 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-device/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-protocol/CHANGELOG.md": 1,
   "code/packages/ruby/board_vm/CHANGELOG.md": 1,
+  // Board VM transport crates, sharded before their fault-test entries; each
+  // held one section at migration.
+  "code/packages/rust/board-vm-client/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-tcp-server/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4-usb-cdc/CHANGELOG.md": 0,
   // Board VM board crates, started sharded with their first entry.
   "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
+  // Board VM V2 train C: the line backend's shards.
+  "code/packages/rust/board-vm-line-backend/CHANGELOG.md": 5,
+  // Board VM V2 train B: shard directories that started sharded and had no plan.
+  "code/fixtures/board-vm/devices/CHANGELOG.md": 5,
+  "code/fixtures/board-vm/esp32-bench/CHANGELOG.md": 4,
+  "code/packages/rust/board-vm-arduino/CHANGELOG.md": 5,
+  "code/packages/rust/board-vm-esp32-firmware/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-fake-peripherals/CHANGELOG.md": 1,
+  "code/packages/rust/board-vm-pico-firmware/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-targets/CHANGELOG.md": 0,
+  // Board VM V2 train A: shard directories that started sharded and had no plan.
+  "code/packages/awk/board_vm_session/CHANGELOG.md": 1,
+  "code/packages/elixir/board_vm/CHANGELOG.md": 3,
+  "code/packages/lua/board_vm_session/CHANGELOG.md": 3,
+  "code/packages/python/board-vm-native/CHANGELOG.md": 2,
+  "code/packages/rust/board-vm-asm/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-cli/CHANGELOG.md": 2,
+  "code/packages/rust/board-vm-eject/CHANGELOG.md": 3,
+  "code/packages/rust/board-vm-port-tests/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-serial/CHANGELOG.md": 1,
+  "code/packages/rust/board-vm-session/CHANGELOG.md": 9,
+  "code/packages/rust/board-vm-stream/CHANGELOG.md": 0,
   // One `## Unreleased` section each when they were sharded.
-  "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md": 0,
-  "code/packages/rust/board-vm-tcp-server/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-host/CHANGELOG.md": 0,
-  "code/packages/rust/board-vm-client/CHANGELOG.md": 0,
-  "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-language-core/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
+  // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
+  "code/packages/ruby/css_lexer/CHANGELOG.md": 1,
+  "code/packages/ruby/css_parser/CHANGELOG.md": 2,
+  "code/packages/rust/css-lexer/CHANGELOG.md": 1,
+  "code/packages/rust/css-parser/CHANGELOG.md": 2,
+  "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
   // The gate-level package has three preserved historical sections.
@@ -214,6 +255,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/dom-core/CHANGELOG.md": 1,
   // Sharded so concurrent GIF codec fixes add separate files (#23224).
   "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
+  // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+  "code/packages/rust/image-codec-jpeg/CHANGELOG.md": 2,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,

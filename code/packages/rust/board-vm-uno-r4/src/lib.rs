@@ -1,5 +1,7 @@
 #![no_std]
 
+use core::marker::PhantomData;
+
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES,
     BLINK_MVP_WITH_ADC_AND_DAC_CAPABILITIES, BLINK_MVP_WITH_ADC_AND_LED_MATRIX_CAPABILITIES,
@@ -31,8 +33,11 @@ use board_vm_device::{
     BLINK_MVP_WITH_PWM_AND_LED_MATRIX_CAPABILITIES, BLINK_MVP_WITH_PWM_CAPABILITIES,
     BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::{Feature, FeatureSet};
 use board_vm_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
+
+mod backend;
+pub use backend::*;
 
 pub const UNO_R4_CLOCK_HZ: u32 = 48_000_000;
 pub const UNO_R4_FLASH_BYTES: u32 = 256 * 1024;
@@ -50,25 +55,62 @@ pub const UNO_R4_PROGRAM_STORE_LAYOUT_VERSION: u8 = 1;
 pub const UNO_R4_PROGRAM_STORE_FORMAT_BVM_MODULE: u8 = 1;
 pub const UNO_R4_PROGRAM_STORE_HEADER_BYTES: usize = 20;
 
-pub type UnoR4Device<B> = BoardVmDevice<
+pub type UnoR4Device<V, B> = BoardVmDevice<
     'static,
-    UnoR4Board<B>,
+    UnoR4Board<V, B>,
     UNO_R4_VM_MAX_PROGRAM_BYTES,
     UNO_R4_VM_MAX_STACK_VALUES,
     UNO_R4_VM_MAX_HANDLES,
 >;
 
+/// Which board a [`TargetDescriptor`] describes, as a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnoR4Variant {
+pub enum UnoR4Model {
     Minima,
     Wifi,
+}
+
+/// Which board a [`UnoR4Board`] is, as a type (BVM22a, "The Uno R4").
+///
+/// What a board has is fixed when its firmware is built, so it is a type
+/// parameter and not a field: [`Minima`] or [`Wifi`]. Everything that
+/// differs between them, the pin table and the bus lists included, is read
+/// from [`Self::TARGET`] or chosen by [`Self::MODEL`]. The trait is sealed:
+/// a table brought from outside this crate could say anything.
+pub trait UnoR4Variant: variant_sealed::Sealed {
+    const MODEL: UnoR4Model;
+    const TARGET: &'static TargetDescriptor;
+}
+
+/// The Uno R4 Minima.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Minima;
+
+/// The Uno R4 WiFi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wifi;
+
+mod variant_sealed {
+    pub trait Sealed {}
+    impl Sealed for super::Minima {}
+    impl Sealed for super::Wifi {}
+}
+
+impl UnoR4Variant for Minima {
+    const MODEL: UnoR4Model = UnoR4Model::Minima;
+    const TARGET: &'static TargetDescriptor = &UNO_R4_MINIMA;
+}
+
+impl UnoR4Variant for Wifi {
+    const MODEL: UnoR4Model = UnoR4Model::Wifi;
+    const TARGET: &'static TargetDescriptor = &UNO_R4_WIFI;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TargetDescriptor {
     pub board_id: &'static str,
     pub display_name: &'static str,
-    pub variant: UnoR4Variant,
+    pub variant: UnoR4Model,
     pub mcu: &'static str,
     pub core: &'static str,
     pub isa: &'static str,
@@ -81,7 +123,7 @@ pub struct TargetDescriptor {
     pub onboard_led_pin: u8,
     pub supports_wifi_module: bool,
     pub supports_led_matrix: bool,
-    pub capabilities: CapabilitySet,
+    pub features: FeatureSet,
     pub digital_pins: &'static [DigitalPinDescriptor],
     pub i2c_buses: &'static [I2cBusDescriptor],
     pub spi_buses: &'static [SpiBusDescriptor],
@@ -601,7 +643,7 @@ pub const UNO_R4_STORAGE_REGIONS: [StorageRegionDescriptor; 1] = [UNO_R4_EEPROM_
 pub const UNO_R4_MINIMA: TargetDescriptor = TargetDescriptor {
     board_id: "arduino-uno-r4-minima",
     display_name: "Arduino Uno R4 Minima",
-    variant: UnoR4Variant::Minima,
+    variant: UnoR4Model::Minima,
     mcu: "Renesas RA4M1 R7FA4M1AB3CFM",
     core: "Arm Cortex-M4F",
     isa: "Armv7E-M Thumb-2",
@@ -614,17 +656,17 @@ pub const UNO_R4_MINIMA: TargetDescriptor = TargetDescriptor {
     onboard_led_pin: UNO_R4_ONBOARD_LED_PIN,
     supports_wifi_module: false,
     supports_led_matrix: false,
-    capabilities: CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_uart()
-        .with_spi()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage(),
+    features: FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Uart)
+        .with(Feature::Spi)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage),
     digital_pins: &UNO_R4_DIGITAL_PINS,
     i2c_buses: &UNO_R4_MINIMA_I2C_BUSES,
     spi_buses: &UNO_R4_SPI_BUSES,
@@ -638,7 +680,7 @@ pub const UNO_R4_MINIMA: TargetDescriptor = TargetDescriptor {
 pub const UNO_R4_WIFI: TargetDescriptor = TargetDescriptor {
     board_id: "arduino-uno-r4-wifi",
     display_name: "Arduino Uno R4 WiFi",
-    variant: UnoR4Variant::Wifi,
+    variant: UnoR4Model::Wifi,
     mcu: "Renesas RA4M1 R7FA4M1AB3CFM",
     core: "Arm Cortex-M4F",
     isa: "Armv7E-M Thumb-2",
@@ -651,22 +693,22 @@ pub const UNO_R4_WIFI: TargetDescriptor = TargetDescriptor {
     onboard_led_pin: UNO_R4_ONBOARD_LED_PIN,
     supports_wifi_module: true,
     supports_led_matrix: true,
-    capabilities: CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_led_matrix()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns(),
+    features: FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::LedMatrix)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns),
     digital_pins: &UNO_R4_DIGITAL_PINS,
     i2c_buses: &UNO_R4_WIFI_I2C_BUSES,
     spi_buses: &UNO_R4_SPI_BUSES,
@@ -677,358 +719,69 @@ pub const UNO_R4_WIFI: TargetDescriptor = TargetDescriptor {
     watchdog: Some(UNO_R4_WATCHDOG),
 };
 
-/// The chip-level operations an Uno R4 needs, implemented by firmware over
-/// the RA4M1's registers or the Arduino core, and by fakes in tests.
-///
-/// The backend sees only pins and buses that [`UnoR4Board`] has already
-/// checked against this crate's tables. Opening a bus returns nothing: the
-/// board issues the token (the bus number) itself and maps it back, so a
-/// backend cannot hand the runtime a token the board would misread.
-pub trait UnoR4Backend {
-    fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError>;
-    fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError>;
-    fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
-    fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
-    fn now_ms(&self) -> u32;
-
-    // ## Release (BVM22, "Run-time faults and release")
-    //
-    // Each returns what it names to the safe state: every pin involved
-    // undriven (input, no pull, its pin function select back to plain
-    // GPIO, so no peripheral drives it) and the peripheral stopped. The
-    // board calls them for a closed handle, for an open that failed part
-    // way (`close_*` after a failed `open_*`), from the runtime's
-    // `release_all` and from the fault-stop hook. Each must be harmless on
-    // something never opened or driven.
-    //
-    // None has a default, unlike the operations above: a backend that
-    // forgot one would leave that output driven through `STOP`, which is
-    // the bug these replace, so a backend without them does not compile. A
-    // backend that offers no such peripheral says so in its own body.
-
-    /// Undrive a pin opened as GPIO.
-    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
-    /// Stop the pin's PWM output and undrive the pin.
-    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError>;
-    /// Stop the DAC and undrive its pin.
-    fn release_dac(&mut self, pin: u8) -> Result<(), HalError>;
-    /// Blank the LED matrix and undrive its pins.
-    fn release_led_matrix(&mut self) -> Result<(), HalError>;
-    /// Stop the I²C controller and undrive its pins.
-    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError>;
-    /// Stop the SPI controller and undrive its pins and every chip select
-    /// it drove.
-    fn close_spi(&mut self, bus: u8) -> Result<(), HalError>;
-    /// Stop the UART and undrive its pins.
-    fn close_uart(&mut self, bus: u8) -> Result<(), HalError>;
-    /// Stop the CAN controller and undrive its pins.
-    fn close_can(&mut self, bus: u8) -> Result<(), HalError>;
-
-    fn supports_pwm(&self) -> bool {
-        false
+/// `set`, plus each feature of `rows` that is present.
+const fn offer(mut set: FeatureSet, rows: &[(Feature, bool)]) -> FeatureSet {
+    let mut index = 0;
+    while index < rows.len() {
+        let (feature, present) = rows[index];
+        if present {
+            set = set.with(feature);
+        }
+        index += 1;
     }
-
-    fn supports_adc(&self) -> bool {
-        false
-    }
-
-    fn supports_dac(&self) -> bool {
-        false
-    }
-
-    fn supports_i2c(&self) -> bool {
-        false
-    }
-
-    fn supports_spi(&self) -> bool {
-        false
-    }
-
-    fn supports_uart(&self) -> bool {
-        false
-    }
-
-    fn supports_can(&self) -> bool {
-        false
-    }
-
-    fn supports_rtc(&self) -> bool {
-        false
-    }
-
-    fn supports_watchdog(&self) -> bool {
-        false
-    }
-
-    fn supports_storage(&self) -> bool {
-        false
-    }
-
-    fn supports_network_tcp(&self) -> bool {
-        false
-    }
-
-    fn supports_network_udp(&self) -> bool {
-        false
-    }
-
-    fn supports_network_wifi(&self) -> bool {
-        false
-    }
-
-    fn supports_network_dns(&self) -> bool {
-        false
-    }
-
-    fn led_matrix_frame(&mut self, _frame: [u32; 3]) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_pwm(&mut self, _pin: u8, _duty: u16) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_adc(&mut self, _pin: u8) -> Result<u16, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_dac_u12(&mut self, _pin: u8, _sample: u16) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn open_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn open_spi(&mut self, _bus: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn open_uart(&mut self, _bus: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_uart(&mut self, _bus: u8, _byte: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_uart(&mut self, _bus: u8) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn open_can(&mut self, _bus: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_can(&mut self, _bus: u8, _byte: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_can(&mut self, _bus: u8) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn rtc_now(&mut self) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn rtc_set(&mut self, _epoch_seconds: u32) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn watchdog_configure(&mut self, _timeout_ms: u32) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn watchdog_kick(&mut self) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn storage_write(&mut self, _region: u8, _offset: u16, _bytes: &[u8]) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn storage_read(
-        &mut self,
-        _region: u8,
-        _offset: u16,
-        _len: u8,
-    ) -> Result<ByteBuffer, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn open_network_tcp(
-        &mut self,
-        _interface: u8,
-        _remote_ipv4: u32,
-        _remote_port: u16,
-    ) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_network_tcp(&mut self, _socket: u8, _byte: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_network_tcp(&mut self, _socket: u8) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn connected_network_tcp(&mut self, _socket: u8) -> Result<bool, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn available_network_tcp(&mut self, _socket: u8) -> Result<bool, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn close_network_tcp(&mut self, _socket: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn open_network_udp(
-        &mut self,
-        _interface: u8,
-        _remote_ipv4: u32,
-        _remote_port: u16,
-    ) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_network_udp(&mut self, _socket: u8, _byte: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_network_udp(&mut self, _socket: u8) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_network_udp_bytes(&mut self, _socket: u8, _bytes: &[u8]) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_network_udp_bytes(&mut self, _socket: u8, _len: u8) -> Result<ByteBuffer, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn available_network_udp(&mut self, _socket: u8) -> Result<bool, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn close_network_udp(&mut self, _socket: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn associate_network_wifi(
-        &mut self,
-        _interface: u8,
-        _ssid: &[u8],
-        _passphrase: &[u8],
-    ) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn disconnect_network_wifi(&mut self, _interface: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn status_network_wifi(&mut self, _interface: u8) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn resolve_network_dns(&mut self, _interface: u8, _hostname: &[u8]) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn set_network_dns_server(
-        &mut self,
-        _interface: u8,
-        _server_ipv4: u32,
-    ) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn transfer_spi(
-        &mut self,
-        _bus: u8,
-        _cs_pin: u8,
-        _write_bytes: &[u8],
-        _read_len: u8,
-    ) -> Result<ByteBuffer, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_i2c_u8(&mut self, _bus: u8, _address: u16, _byte: u8) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn write_i2c(&mut self, _bus: u8, _address: u16, _bytes: &[u8]) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_i2c_u8(&mut self, _bus: u8, _address: u16) -> Result<u8, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn read_i2c(&mut self, _bus: u8, _address: u16, _len: u8) -> Result<ByteBuffer, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn transfer_i2c(
-        &mut self,
-        _bus: u8,
-        _address: u16,
-        _write_bytes: &[u8],
-        _read_len: u8,
-    ) -> Result<ByteBuffer, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn supports_bootloader_reboot(&self) -> bool {
-        false
-    }
-
-    fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
+    set
 }
 
-/// The Board VM HAL for an Uno R4 Minima or WiFi.
+/// The Board VM HAL for an Uno R4: variant `V` ([`Minima`] or [`Wifi`]) over
+/// backend `B`.
 ///
-/// It records which of the two boards it is and nothing else about the
-/// target. Every pin and bus check reads this crate's compile-time tables
+/// Both are types, so what a board can do is fixed when it is built. Every
+/// pin and bus check reads this crate's compile-time tables
 /// ([`UNO_R4_DIGITAL_PINS`] and the variant's bus lists), the same tables the
 /// host's tables are built from (BVM22, "The HAL checks every pin and bus").
 /// There is no constructor that takes a descriptor: a table passed in at run
 /// time could say anything.
-pub struct UnoR4Board<B>
+pub struct UnoR4Board<V, B>
 where
+    V: UnoR4Variant,
     B: UnoR4Backend,
 {
-    variant: UnoR4Variant,
+    variant: PhantomData<V>,
     backend: B,
 }
 
-impl<B> UnoR4Board<B>
+impl<B> UnoR4Board<Minima, B>
 where
     B: UnoR4Backend,
 {
     pub const fn minima(backend: B) -> Self {
-        Self {
-            variant: UnoR4Variant::Minima,
-            backend,
-        }
+        Self::new(backend)
     }
+}
 
+impl<B> UnoR4Board<Wifi, B>
+where
+    B: UnoR4Backend,
+{
     pub const fn wifi(backend: B) -> Self {
+        Self::new(backend)
+    }
+}
+
+impl<V, B> UnoR4Board<V, B>
+where
+    V: UnoR4Variant,
+    B: UnoR4Backend,
+{
+    const fn new(backend: B) -> Self {
         Self {
-            variant: UnoR4Variant::Wifi,
+            variant: PhantomData,
             backend,
         }
     }
 
     pub fn target(&self) -> &'static TargetDescriptor {
-        variant_target(self.variant)
+        V::TARGET
     }
 
     pub fn backend(&self) -> &B {
@@ -1037,6 +790,18 @@ where
 
     pub fn backend_mut(&mut self) -> &mut B {
         &mut self.backend
+    }
+
+    /// `UnsupportedMode` unless this board offers the feature. The slot
+    /// already answers for a backend without it; this also answers for a
+    /// variant without it, on the calls that name no interface (a socket
+    /// token is not checked against the variant otherwise).
+    fn offered(feature: Feature) -> Result<(), HalError> {
+        if <Self as BoardHal>::FEATURES.contains(feature) {
+            Ok(())
+        } else {
+            Err(HalError::UnsupportedMode)
+        }
     }
 
     /// The error a failed open returns: its own, if the release that undid
@@ -1051,45 +816,63 @@ where
         error
     }
 
-    pub fn into_device(self, board_nonce: u32) -> UnoR4Device<B> {
-        let capabilities = self.resolved_capabilities();
-        let descriptor =
-            uno_r4_device_descriptor_for_capabilities(self.target(), board_nonce, capabilities);
+    pub fn into_device(self, board_nonce: u32) -> UnoR4Device<V, B> {
+        let descriptor = uno_r4_device_descriptor_for_capabilities(
+            self.target(),
+            board_nonce,
+            <Self as BoardHal>::FEATURES,
+        );
         BoardVmDevice::new(descriptor, self)
-    }
-
-    fn resolved_capabilities(&self) -> CapabilitySet {
-        let target = self.target();
-        let mut capabilities = target.capabilities;
-        capabilities.pwm = self.backend.supports_pwm();
-        capabilities.adc = self.backend.supports_adc();
-        capabilities.dac = self.backend.supports_dac();
-        capabilities.i2c = self.backend.supports_i2c();
-        capabilities.spi = self.backend.supports_spi();
-        capabilities.uart = self.backend.supports_uart();
-        capabilities.can = self.backend.supports_can();
-        capabilities.rtc = self.backend.supports_rtc();
-        capabilities.watchdog = self.backend.supports_watchdog();
-        capabilities.storage = self.backend.supports_storage();
-        capabilities.network_tcp =
-            target.supports_wifi_module && self.backend.supports_network_tcp();
-        capabilities.network_udp =
-            target.supports_wifi_module && self.backend.supports_network_udp();
-        capabilities.network_wifi =
-            target.supports_wifi_module && self.backend.supports_network_wifi();
-        capabilities.network_dns =
-            target.supports_wifi_module && self.backend.supports_network_dns();
-        capabilities
     }
 }
 
-impl<B> BoardHal for UnoR4Board<B>
+impl<V, B> BoardHal for UnoR4Board<V, B>
 where
+    V: UnoR4Variant,
     B: UnoR4Backend,
 {
-    fn capabilities(&self) -> CapabilitySet {
-        self.resolved_capabilities()
-    }
+    /// What this board runs, computed from the two types: the variant's
+    /// facts, and the backend's slots.
+    ///
+    /// | feature                     | set when                                     |
+    /// |-----------------------------|----------------------------------------------|
+    /// | gpio, time                  | the target says so (every Uno R4)            |
+    /// | pwm, adc, dac, i2c, spi,    | the backend's slot is [`Present`]            |
+    /// | uart, can, rtc, watchdog,   |                                              |
+    /// | storage                     |                                              |
+    /// | led_matrix                  | the variant has one **and** the slot is      |
+    /// | tcp, udp, wifi, dns         | [`Present`]                                  |
+    const FEATURES: FeatureSet = {
+        let target = V::TARGET;
+        let matrix = target.supports_led_matrix;
+        let radio = target.supports_wifi_module;
+        let facts = target.features;
+        offer(
+            FeatureSet::EMPTY,
+            &[
+                (Feature::Gpio, facts.contains(Feature::Gpio)),
+                (Feature::Time, facts.contains(Feature::Time)),
+                (Feature::Pwm, <B::Pwm as PwmSlot<B>>::PRESENT),
+                (Feature::Adc, <B::Adc as AdcSlot<B>>::PRESENT),
+                (Feature::Dac, <B::Dac as DacSlot<B>>::PRESENT),
+                (Feature::I2c, <B::I2c as I2cSlot<B>>::PRESENT),
+                (Feature::Spi, <B::Spi as SpiSlot<B>>::PRESENT),
+                (Feature::Uart, <B::Uart as UartSlot<B>>::PRESENT),
+                (Feature::Can, <B::Can as CanSlot<B>>::PRESENT),
+                (Feature::Rtc, <B::Rtc as RtcSlot<B>>::PRESENT),
+                (Feature::Watchdog, <B::Watchdog as WatchdogSlot<B>>::PRESENT),
+                (Feature::Storage, <B::Storage as StorageSlot<B>>::PRESENT),
+                (
+                    Feature::LedMatrix,
+                    matrix && <B::LedMatrix as LedMatrixSlot<B>>::PRESENT,
+                ),
+                (Feature::Tcp, radio && <B::Tcp as TcpSlot<B>>::PRESENT),
+                (Feature::Udp, radio && <B::Udp as UdpSlot<B>>::PRESENT),
+                (Feature::Wifi, radio && <B::Wifi as WifiSlot<B>>::PRESENT),
+                (Feature::Dns, radio && <B::Dns as DnsSlot<B>>::PRESENT),
+            ],
+        )
+    };
 
     // Every method below that takes a pin, a bus, or a token standing for
     // one checks it against this crate's tables before the backend hears of
@@ -1101,9 +884,9 @@ where
     // | `gpio_open`                 | pin table, and the pin's GPIO modes   |
     // | `gpio_write` / `gpio_read`  | token narrowed exactly to a pin; the  |
     // |                             | pin can drive / can read              |
-    // | `pwm_write`                 | pin table, `supports_pwm`             |
-    // | `adc_read`                  | pin table, `supports_adc`             |
-    // | `dac_write_u12`             | pin table, `supports_dac`             |
+    // | `pwm_write`                 | pin table (backend slot)             |
+    // | `adc_read`                  | pin table (backend slot)             |
+    // | `dac_write_u12`             | pin table (backend slot)             |
     // | `*_open` (I2C, SPI, UART,   | the variant's bus list                |
     // | CAN)                        |                                       |
     // | bus calls taking a token    | token narrowed exactly to a bus on    |
@@ -1156,12 +939,12 @@ where
 
     fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
         let pin = normalize_pwm_pin(pin)?;
-        self.backend.write_pwm(pin, duty)
+        <B::Pwm>::write_pwm(&mut self.backend, pin, duty)
     }
 
     fn adc_read(&mut self, pin: u16) -> Result<u16, HalError> {
         let pin = normalize_adc_pin(pin)?;
-        self.backend.read_adc(pin)
+        <B::Adc>::read_adc(&mut self.backend, pin)
     }
 
     fn dac_write_u12(&mut self, pin: u16, sample: u16) -> Result<(), HalError> {
@@ -1169,91 +952,91 @@ where
             return Err(HalError::UnsupportedMode);
         }
         let pin = normalize_dac_pin(pin)?;
-        self.backend.write_dac_u12(pin, sample)
+        <B::Dac>::write_dac_u12(&mut self.backend, pin, sample)
     }
 
     fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_i2c_bus(self.variant, bus)?;
-        if let Err(error) = self.backend.open_i2c(bus) {
-            let released = self.backend.close_i2c(bus);
+        let bus = normalize_i2c_bus(V::MODEL, bus)?;
+        if let Err(error) = <B::I2c>::open_i2c(&mut self.backend, bus) {
+            let released = <B::I2c>::close_i2c(&mut self.backend, bus);
             return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
 
     fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_spi_bus(self.variant, bus)?;
-        if let Err(error) = self.backend.open_spi(bus) {
-            let released = self.backend.close_spi(bus);
+        let bus = normalize_spi_bus(V::MODEL, bus)?;
+        if let Err(error) = <B::Spi>::open_spi(&mut self.backend, bus) {
+            let released = <B::Spi>::close_spi(&mut self.backend, bus);
             return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
 
     fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_uart_bus(self.variant, bus)?;
-        if let Err(error) = self.backend.open_uart(bus) {
-            let released = self.backend.close_uart(bus);
+        let bus = normalize_uart_bus(V::MODEL, bus)?;
+        if let Err(error) = <B::Uart>::open_uart(&mut self.backend, bus) {
+            let released = <B::Uart>::close_uart(&mut self.backend, bus);
             return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
 
     fn uart_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
-        let bus = normalize_uart_token(self.variant, token)?;
-        self.backend.write_uart(bus, byte)
+        let bus = normalize_uart_token(V::MODEL, token)?;
+        <B::Uart>::write_uart(&mut self.backend, bus, byte)
     }
 
     fn uart_read(&mut self, token: u32) -> Result<u8, HalError> {
-        let bus = normalize_uart_token(self.variant, token)?;
-        self.backend.read_uart(bus)
+        let bus = normalize_uart_token(V::MODEL, token)?;
+        <B::Uart>::read_uart(&mut self.backend, bus)
     }
 
     fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_can_bus(self.variant, bus)?;
-        if let Err(error) = self.backend.open_can(bus) {
-            let released = self.backend.close_can(bus);
+        let bus = normalize_can_bus(V::MODEL, bus)?;
+        if let Err(error) = <B::Can>::open_can(&mut self.backend, bus) {
+            let released = <B::Can>::close_can(&mut self.backend, bus);
             return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
 
     fn can_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
-        let bus = normalize_can_token(self.variant, token)?;
-        self.backend.write_can(bus, byte)
+        let bus = normalize_can_token(V::MODEL, token)?;
+        <B::Can>::write_can(&mut self.backend, bus, byte)
     }
 
     fn can_read(&mut self, token: u32) -> Result<u8, HalError> {
-        let bus = normalize_can_token(self.variant, token)?;
-        self.backend.read_can(bus)
+        let bus = normalize_can_token(V::MODEL, token)?;
+        <B::Can>::read_can(&mut self.backend, bus)
     }
 
     fn rtc_now(&mut self) -> Result<u32, HalError> {
         if self.target().rtc.is_none() {
             return Err(HalError::UnsupportedMode);
         }
-        self.backend.rtc_now()
+        <B::Rtc>::rtc_now(&mut self.backend)
     }
 
     fn rtc_set(&mut self, epoch_seconds: u32) -> Result<(), HalError> {
         if self.target().rtc.is_none() {
             return Err(HalError::UnsupportedMode);
         }
-        self.backend.rtc_set(epoch_seconds)
+        <B::Rtc>::rtc_set(&mut self.backend, epoch_seconds)
     }
 
     fn watchdog_configure(&mut self, timeout_ms: u32) -> Result<(), HalError> {
         if self.target().watchdog.is_none() {
             return Err(HalError::UnsupportedMode);
         }
-        self.backend.watchdog_configure(timeout_ms)
+        <B::Watchdog>::watchdog_configure(&mut self.backend, timeout_ms)
     }
 
     fn watchdog_kick(&mut self) -> Result<(), HalError> {
         if self.target().watchdog.is_none() {
             return Err(HalError::UnsupportedMode);
         }
-        self.backend.watchdog_kick()
+        <B::Watchdog>::watchdog_kick(&mut self.backend)
     }
 
     fn storage_write(&mut self, region: u16, offset: u16, bytes: &[u8]) -> Result<(), HalError> {
@@ -1261,15 +1044,18 @@ where
             return Err(HalError::InvalidPin);
         }
         let region = normalize_storage_region(self.target(), region, offset, bytes.len() as u8)?;
-        self.backend.storage_write(region, offset, bytes)
+        <B::Storage>::storage_write(&mut self.backend, region, offset, bytes)
     }
 
     fn storage_read(&mut self, region: u16, offset: u16, len: u8) -> Result<ByteBuffer, HalError> {
         let region = normalize_storage_region(self.target(), region, offset, len)?;
-        self.backend.storage_read(region, offset, len)
+        <B::Storage>::storage_read(&mut self.backend, region, offset, len)
     }
 
+    /// Answered from the table, not the backend, but only by a board that
+    /// has storage.
     fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
+        Self::offered(Feature::Storage)?;
         storage_region_size(self.target(), region)
     }
 
@@ -1283,33 +1069,37 @@ where
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
-        self.backend
-            .open_network_tcp(interface, remote_ipv4, remote_port)
+        <B::Tcp>::open_network_tcp(&mut self.backend, interface, remote_ipv4, remote_port)
     }
 
     fn network_tcp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.write_network_tcp(socket, byte)
+        <B::Tcp>::write_network_tcp(&mut self.backend, socket, byte)
     }
 
     fn network_tcp_read(&mut self, token: u32) -> Result<u8, HalError> {
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.read_network_tcp(socket)
+        <B::Tcp>::read_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_connected(&mut self, token: u32) -> Result<bool, HalError> {
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.connected_network_tcp(socket)
+        <B::Tcp>::connected_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_available(&mut self, token: u32) -> Result<bool, HalError> {
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.available_network_tcp(socket)
+        <B::Tcp>::available_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.close_network_tcp(socket)
+        <B::Tcp>::close_network_tcp(&mut self.backend, socket)
     }
 
     fn network_udp_open(
@@ -1322,38 +1112,43 @@ where
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
-        self.backend
-            .open_network_udp(interface, remote_ipv4, remote_port)
+        <B::Udp>::open_network_udp(&mut self.backend, interface, remote_ipv4, remote_port)
     }
 
     fn network_udp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.write_network_udp(socket, byte)
+        <B::Udp>::write_network_udp(&mut self.backend, socket, byte)
     }
 
     fn network_udp_read(&mut self, token: u32) -> Result<u8, HalError> {
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.read_network_udp(socket)
+        <B::Udp>::read_network_udp(&mut self.backend, socket)
     }
 
     fn network_udp_write_bytes(&mut self, token: u32, bytes: &[u8]) -> Result<(), HalError> {
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.write_network_udp_bytes(socket, bytes)
+        <B::Udp>::write_network_udp_bytes(&mut self.backend, socket, bytes)
     }
 
     fn network_udp_read_bytes(&mut self, token: u32, len: u8) -> Result<ByteBuffer, HalError> {
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.read_network_udp_bytes(socket, len)
+        <B::Udp>::read_network_udp_bytes(&mut self.backend, socket, len)
     }
 
     fn network_udp_available(&mut self, token: u32) -> Result<bool, HalError> {
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.available_network_udp(socket)
+        <B::Udp>::available_network_udp(&mut self.backend, socket)
     }
 
     fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
-        self.backend.close_network_udp(socket)
+        <B::Udp>::close_network_udp(&mut self.backend, socket)
     }
 
     fn network_wifi_associate(
@@ -1369,8 +1164,7 @@ where
         if ssid.is_empty() {
             return Err(HalError::InvalidPin);
         }
-        self.backend
-            .associate_network_wifi(interface, ssid, passphrase)
+        <B::Wifi>::associate_network_wifi(&mut self.backend, interface, ssid, passphrase)
     }
 
     fn network_wifi_disconnect(&mut self, interface: u16) -> Result<(), HalError> {
@@ -1378,7 +1172,7 @@ where
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
-        self.backend.disconnect_network_wifi(interface)
+        <B::Wifi>::disconnect_network_wifi(&mut self.backend, interface)
     }
 
     fn network_wifi_status(&mut self, interface: u16) -> Result<u8, HalError> {
@@ -1386,7 +1180,7 @@ where
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
-        self.backend.status_network_wifi(interface)
+        <B::Wifi>::status_network_wifi(&mut self.backend, interface)
     }
 
     fn network_dns_resolve(&mut self, interface: u16, hostname: &[u8]) -> Result<u32, HalError> {
@@ -1397,7 +1191,7 @@ where
         if hostname.is_empty() {
             return Err(HalError::InvalidPin);
         }
-        self.backend.resolve_network_dns(interface, hostname)
+        <B::Dns>::resolve_network_dns(&mut self.backend, interface, hostname)
     }
 
     fn network_dns_set_server(&mut self, interface: u16, server_ipv4: u32) -> Result<(), HalError> {
@@ -1405,7 +1199,7 @@ where
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
-        self.backend.set_network_dns_server(interface, server_ipv4)
+        <B::Dns>::set_network_dns_server(&mut self.backend, interface, server_ipv4)
     }
 
     fn store_program(
@@ -1466,44 +1260,43 @@ where
         write_bytes: &[u8],
         read_len: u8,
     ) -> Result<ByteBuffer, HalError> {
-        let bus = normalize_spi_token(self.variant, token)?;
+        let bus = normalize_spi_token(V::MODEL, token)?;
         let cs_pin = normalize_gpio_pin(cs_pin, GpioMode::Output)?;
         // The chip select must not be one of the bus's own lines: driving
         // it as a GPIO would fight the controller, and the bus's close
         // would release it twice (BVM22, "The SPI chip select").
-        if spi_buses(self.variant)
+        if spi_buses(V::MODEL)
             .iter()
             .filter(|d| d.bus == bus)
             .any(|d| [d.copi_pin, d.cipo_pin, d.sck_pin].contains(&cs_pin))
         {
             return Err(HalError::ResourceBusy);
         }
-        self.backend
-            .transfer_spi(bus, cs_pin, write_bytes, read_len)
+        <B::Spi>::transfer_spi(&mut self.backend, bus, cs_pin, write_bytes, read_len)
     }
 
     fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
-        let bus = normalize_i2c_token(self.variant, token)?;
+        let bus = normalize_i2c_token(V::MODEL, token)?;
         normalize_i2c_address(address)?;
-        self.backend.write_i2c_u8(bus, address, byte)
+        <B::I2c>::write_i2c_u8(&mut self.backend, bus, address, byte)
     }
 
     fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
-        let bus = normalize_i2c_token(self.variant, token)?;
+        let bus = normalize_i2c_token(V::MODEL, token)?;
         normalize_i2c_address(address)?;
-        self.backend.write_i2c(bus, address, bytes)
+        <B::I2c>::write_i2c(&mut self.backend, bus, address, bytes)
     }
 
     fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
-        let bus = normalize_i2c_token(self.variant, token)?;
+        let bus = normalize_i2c_token(V::MODEL, token)?;
         normalize_i2c_address(address)?;
-        self.backend.read_i2c_u8(bus, address)
+        <B::I2c>::read_i2c_u8(&mut self.backend, bus, address)
     }
 
     fn i2c_read(&mut self, token: u32, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
-        let bus = normalize_i2c_token(self.variant, token)?;
+        let bus = normalize_i2c_token(V::MODEL, token)?;
         normalize_i2c_address(address)?;
-        self.backend.read_i2c(bus, address, len)
+        <B::I2c>::read_i2c(&mut self.backend, bus, address, len)
     }
 
     fn i2c_transfer(
@@ -1513,17 +1306,16 @@ where
         write_bytes: &[u8],
         read_len: u8,
     ) -> Result<ByteBuffer, HalError> {
-        let bus = normalize_i2c_token(self.variant, token)?;
+        let bus = normalize_i2c_token(V::MODEL, token)?;
         normalize_i2c_address(address)?;
-        self.backend
-            .transfer_i2c(bus, address, write_bytes, read_len)
+        <B::I2c>::transfer_i2c(&mut self.backend, bus, address, write_bytes, read_len)
     }
 
     fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
         if !self.target().supports_led_matrix {
             return Err(HalError::UnsupportedMode);
         }
-        self.backend.led_matrix_frame(frame)
+        <B::LedMatrix>::led_matrix_frame(&mut self.backend, frame)
     }
 
     // ## Release (BVM22, "Run-time faults and release")
@@ -1547,44 +1339,44 @@ where
 
     fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
         match normalize_pwm_pin(pin) {
-            Ok(pin) => self.backend.release_pwm(pin),
+            Ok(pin) => <B::Pwm>::release_pwm(&mut self.backend, pin),
             Err(_) => Ok(()),
         }
     }
 
     fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
         match normalize_dac_pin(pin) {
-            Ok(pin) => self.backend.release_dac(pin),
+            Ok(pin) => <B::Dac>::release_dac(&mut self.backend, pin),
             Err(_) => Ok(()),
         }
     }
 
     fn led_matrix_release(&mut self) -> Result<(), HalError> {
         if self.target().supports_led_matrix {
-            self.backend.release_led_matrix()
+            <B::LedMatrix>::release_led_matrix(&mut self.backend)
         } else {
             Ok(())
         }
     }
 
     fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
-        let bus = normalize_i2c_token(self.variant, token)?;
-        self.backend.close_i2c(bus)
+        let bus = normalize_i2c_token(V::MODEL, token)?;
+        <B::I2c>::close_i2c(&mut self.backend, bus)
     }
 
     fn spi_close(&mut self, token: u32) -> Result<(), HalError> {
-        let bus = normalize_spi_token(self.variant, token)?;
-        self.backend.close_spi(bus)
+        let bus = normalize_spi_token(V::MODEL, token)?;
+        <B::Spi>::close_spi(&mut self.backend, bus)
     }
 
     fn uart_close(&mut self, token: u32) -> Result<(), HalError> {
-        let bus = normalize_uart_token(self.variant, token)?;
-        self.backend.close_uart(bus)
+        let bus = normalize_uart_token(V::MODEL, token)?;
+        <B::Uart>::close_uart(&mut self.backend, bus)
     }
 
     fn can_close(&mut self, token: u32) -> Result<(), HalError> {
-        let bus = normalize_can_token(self.variant, token)?;
-        self.backend.close_can(bus)
+        let bus = normalize_can_token(V::MODEL, token)?;
+        <B::Can>::close_can(&mut self.backend, bus)
     }
 
     /// Undrive everything a program could have driven, through every
@@ -1614,28 +1406,34 @@ where
         }
         for descriptor in UNO_R4_DIGITAL_PINS.iter() {
             if descriptor.supports_pwm {
-                note(self.backend.release_pwm(descriptor.arduino_pin));
+                note(<B::Pwm>::release_pwm(
+                    &mut self.backend,
+                    descriptor.arduino_pin,
+                ));
             }
         }
         for descriptor in UNO_R4_DIGITAL_PINS.iter() {
             if descriptor.supports_dac {
-                note(self.backend.release_dac(descriptor.arduino_pin));
+                note(<B::Dac>::release_dac(
+                    &mut self.backend,
+                    descriptor.arduino_pin,
+                ));
             }
         }
-        for bus in i2c_buses(self.variant) {
-            note(self.backend.close_i2c(bus.bus));
+        for bus in i2c_buses(V::MODEL) {
+            note(<B::I2c>::close_i2c(&mut self.backend, bus.bus));
         }
-        for bus in spi_buses(self.variant) {
-            note(self.backend.close_spi(bus.bus));
+        for bus in spi_buses(V::MODEL) {
+            note(<B::Spi>::close_spi(&mut self.backend, bus.bus));
         }
-        for bus in uart_buses(self.variant) {
-            note(self.backend.close_uart(bus.bus));
+        for bus in uart_buses(V::MODEL) {
+            note(<B::Uart>::close_uart(&mut self.backend, bus.bus));
         }
-        for bus in can_buses(self.variant) {
-            note(self.backend.close_can(bus.bus));
+        for bus in can_buses(V::MODEL) {
+            note(<B::Can>::close_can(&mut self.backend, bus.bus));
         }
         if self.target().supports_led_matrix {
-            note(self.backend.release_led_matrix());
+            note(<B::LedMatrix>::release_led_matrix(&mut self.backend));
         }
         all_released
     }
@@ -1658,19 +1456,19 @@ where
             return BusLines::NONE;
         };
         let found = match kind {
-            BusKind::I2c => i2c_buses(self.variant)
+            BusKind::I2c => i2c_buses(V::MODEL)
                 .iter()
                 .find(|d| d.bus == bus)
                 .map(|d| pins(&[d.sda_pin, d.scl_pin])),
-            BusKind::Spi => spi_buses(self.variant)
+            BusKind::Spi => spi_buses(V::MODEL)
                 .iter()
                 .find(|d| d.bus == bus)
                 .map(|d| pins(&[d.copi_pin, d.cipo_pin, d.sck_pin])),
-            BusKind::Uart => uart_buses(self.variant)
+            BusKind::Uart => uart_buses(V::MODEL)
                 .iter()
                 .find(|d| d.bus == bus)
                 .map(|d| pins(&[d.tx_pin, d.rx_pin])),
-            BusKind::Can => can_buses(self.variant)
+            BusKind::Can => can_buses(V::MODEL)
                 .iter()
                 .find(|d| d.bus == bus)
                 .map(|d| pins(&[d.tx_pin, d.rx_pin])),
@@ -1679,11 +1477,11 @@ where
     }
 
     fn supports_bootloader_reboot(&self) -> bool {
-        self.backend.supports_bootloader_reboot()
+        <B::Bootloader as BootloaderSlot<B>>::PRESENT
     }
 
     fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {
-        self.backend.reboot_to_bootloader()
+        <B::Bootloader>::reboot_to_bootloader(&mut self.backend)
     }
 }
 
@@ -1725,33 +1523,26 @@ fn normalize_dac_pin(pin: u16) -> Result<u8, HalError> {
 }
 
 /// The board a variant names, from this crate's constants.
-const fn variant_target(variant: UnoR4Variant) -> &'static TargetDescriptor {
+fn i2c_buses(variant: UnoR4Model) -> &'static [I2cBusDescriptor] {
     match variant {
-        UnoR4Variant::Minima => &UNO_R4_MINIMA,
-        UnoR4Variant::Wifi => &UNO_R4_WIFI,
+        UnoR4Model::Minima => &UNO_R4_MINIMA_I2C_BUSES,
+        UnoR4Model::Wifi => &UNO_R4_WIFI_I2C_BUSES,
     }
 }
 
-fn i2c_buses(variant: UnoR4Variant) -> &'static [I2cBusDescriptor] {
+fn uart_buses(variant: UnoR4Model) -> &'static [UartBusDescriptor] {
     match variant {
-        UnoR4Variant::Minima => &UNO_R4_MINIMA_I2C_BUSES,
-        UnoR4Variant::Wifi => &UNO_R4_WIFI_I2C_BUSES,
-    }
-}
-
-fn uart_buses(variant: UnoR4Variant) -> &'static [UartBusDescriptor] {
-    match variant {
-        UnoR4Variant::Minima => &UNO_R4_MINIMA_UART_BUSES,
-        UnoR4Variant::Wifi => &UNO_R4_WIFI_UART_BUSES,
+        UnoR4Model::Minima => &UNO_R4_MINIMA_UART_BUSES,
+        UnoR4Model::Wifi => &UNO_R4_WIFI_UART_BUSES,
     }
 }
 
 // Both variants have the one header SPI bus and the one CAN bus.
-fn spi_buses(_variant: UnoR4Variant) -> &'static [SpiBusDescriptor] {
+fn spi_buses(_variant: UnoR4Model) -> &'static [SpiBusDescriptor] {
     &UNO_R4_SPI_BUSES
 }
 
-fn can_buses(_variant: UnoR4Variant) -> &'static [CanBusDescriptor] {
+fn can_buses(_variant: UnoR4Model) -> &'static [CanBusDescriptor] {
     &UNO_R4_CAN_BUSES
 }
 
@@ -1774,35 +1565,35 @@ fn bus_token(token: u32) -> Result<u16, HalError> {
     u16::try_from(token).map_err(|_| HalError::InvalidPin)
 }
 
-fn normalize_i2c_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+fn normalize_i2c_bus(variant: UnoR4Model, bus: u16) -> Result<u8, HalError> {
     listed_bus(bus, i2c_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_i2c_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+fn normalize_i2c_token(variant: UnoR4Model, token: u32) -> Result<u8, HalError> {
     normalize_i2c_bus(variant, bus_token(token)?)
 }
 
-fn normalize_spi_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+fn normalize_spi_bus(variant: UnoR4Model, bus: u16) -> Result<u8, HalError> {
     listed_bus(bus, spi_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_spi_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+fn normalize_spi_token(variant: UnoR4Model, token: u32) -> Result<u8, HalError> {
     normalize_spi_bus(variant, bus_token(token)?)
 }
 
-fn normalize_uart_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+fn normalize_uart_bus(variant: UnoR4Model, bus: u16) -> Result<u8, HalError> {
     listed_bus(bus, uart_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_uart_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+fn normalize_uart_token(variant: UnoR4Model, token: u32) -> Result<u8, HalError> {
     normalize_uart_bus(variant, bus_token(token)?)
 }
 
-fn normalize_can_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+fn normalize_can_bus(variant: UnoR4Model, bus: u16) -> Result<u8, HalError> {
     listed_bus(bus, can_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_can_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+fn normalize_can_token(variant: UnoR4Model, token: u32) -> Result<u8, HalError> {
     normalize_can_bus(variant, bus_token(token)?)
 }
 
@@ -1880,7 +1671,7 @@ pub const fn uno_r4_device_descriptor(
     target: &'static TargetDescriptor,
     board_nonce: u32,
 ) -> DeviceDescriptor<'static> {
-    uno_r4_device_descriptor_for_capabilities(target, board_nonce, target.capabilities)
+    uno_r4_device_descriptor_for_capabilities(target, board_nonce, target.features)
 }
 
 /// The descriptor for a device that offers exactly `capabilities` of the
@@ -1891,244 +1682,267 @@ pub const fn uno_r4_device_descriptor(
 pub const fn uno_r4_device_descriptor_for_capabilities(
     target: &'static TargetDescriptor,
     board_nonce: u32,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
 ) -> DeviceDescriptor<'static> {
+    // Every table starts with the GPIO, sleep and clock calls, so a set
+    // without those two bits has no table that would not offer a call it
+    // lacks. No Uno R4 image has such a set.
+    assert!(
+        capabilities.contains(Feature::Gpio) && capabilities.contains(Feature::Time),
+        "an Uno R4 descriptor needs gpio and time"
+    );
     DeviceDescriptor {
         board_id: target.board_id,
         runtime_id: UNO_R4_VM_RUNTIME_ID,
         board_nonce,
         max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
-        supports_store_program: capabilities.storage,
+        supports_store_program: capabilities.contains(Feature::Storage),
         capabilities: if target.supports_wifi_module
-            && target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
-            && capabilities.network_tcp
-            && capabilities.network_udp
-            && capabilities.network_wifi
-            && capabilities.network_dns
+            && capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
+            && capabilities.contains(Feature::Tcp)
+            && capabilities.contains(Feature::Udp)
+            && capabilities.contains(Feature::Wifi)
+            && capabilities.contains(Feature::Dns)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_UDP_WIFI_DNS_AND_LED_MATRIX_CAPABILITIES
         } else if target.supports_wifi_module
-            && target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
-            && capabilities.network_tcp
-            && capabilities.network_udp
+            && capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
+            && capabilities.contains(Feature::Tcp)
+            && capabilities.contains(Feature::Udp)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_UDP_AND_LED_MATRIX_CAPABILITIES
         } else if target.supports_wifi_module
-            && target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
-            && capabilities.network_tcp
+            && capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
+            && capabilities.contains(Feature::Tcp)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_RTC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.pwm && capabilities.dac {
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Dac)
+        {
             &BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.adc && capabilities.dac {
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+        {
             &BLINK_MVP_WITH_ADC_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.dac {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.pwm && capabilities.adc {
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+        {
             &BLINK_MVP_WITH_PWM_ADC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.pwm {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Pwm) {
             &BLINK_MVP_WITH_PWM_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.adc {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_ADC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix {
+        } else if capabilities.contains(Feature::LedMatrix) {
             &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_AND_STORAGE_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_AND_WATCHDOG_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_AND_RTC_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_CAN_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_RTC_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_AND_UART_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_AND_SPI_CAPABILITIES
-        } else if capabilities.pwm && capabilities.adc && capabilities.dac && capabilities.i2c {
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+        {
             &BLINK_MVP_WITH_PWM_ADC_DAC_AND_I2C_CAPABILITIES
-        } else if capabilities.pwm && capabilities.adc && capabilities.dac {
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+        {
             &BLINK_MVP_WITH_PWM_ADC_AND_DAC_CAPABILITIES
-        } else if capabilities.pwm && capabilities.dac {
+        } else if capabilities.contains(Feature::Pwm) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_PWM_AND_DAC_CAPABILITIES
-        } else if capabilities.adc && capabilities.dac {
+        } else if capabilities.contains(Feature::Adc) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_ADC_AND_DAC_CAPABILITIES
-        } else if capabilities.dac {
+        } else if capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_DAC_CAPABILITIES
-        } else if capabilities.pwm && capabilities.adc {
+        } else if capabilities.contains(Feature::Pwm) && capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_PWM_AND_ADC_CAPABILITIES
-        } else if capabilities.pwm {
+        } else if capabilities.contains(Feature::Pwm) {
             &BLINK_MVP_WITH_PWM_CAPABILITIES
-        } else if capabilities.adc {
+        } else if capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_ADC_CAPABILITIES
         } else {
             &BLINK_MVP_CAPABILITIES
@@ -2136,14 +1950,14 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
     }
 }
 
-pub fn minima_device<B>(backend: B, board_nonce: u32) -> UnoR4Device<B>
+pub fn minima_device<B>(backend: B, board_nonce: u32) -> UnoR4Device<Minima, B>
 where
     B: UnoR4Backend,
 {
     UnoR4Board::minima(backend).into_device(board_nonce)
 }
 
-pub fn wifi_device<B>(backend: B, board_nonce: u32) -> UnoR4Device<B>
+pub fn wifi_device<B>(backend: B, board_nonce: u32) -> UnoR4Device<Wifi, B>
 where
     B: UnoR4Backend,
 {
@@ -2274,6 +2088,23 @@ mod tests {
     }
 
     impl UnoR4Backend for FakeBackend {
+        type LedMatrix = Present;
+        type Pwm = Present;
+        type Adc = Present;
+        type Dac = Present;
+        type I2c = Present;
+        type Spi = Present;
+        type Uart = Present;
+        type Can = Present;
+        type Rtc = Present;
+        type Watchdog = Present;
+        type Storage = Present;
+        type Tcp = Present;
+        type Udp = Present;
+        type Wifi = Present;
+        type Dns = Present;
+        type Bootloader = Present;
+
         fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
             self.events.push(Event::Configure(pin, mode));
             Ok(())
@@ -2288,6 +2119,11 @@ mod tests {
             Ok(Level::Low)
         }
 
+        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseGpio(pin));
+            Ok(())
+        }
+
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
             self.now_ms += duration_ms as u32;
             self.events.push(Event::Sleep(duration_ms));
@@ -2297,19 +2133,11 @@ mod tests {
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
+    }
 
-        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
-            self.events.push(Event::ReleaseGpio(pin));
-            Ok(())
-        }
-
-        fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
-            self.events.push(Event::ReleasePwm(pin));
-            Ok(())
-        }
-
-        fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
-            self.events.push(Event::ReleaseDac(pin));
+    impl UnoR4LedMatrixBackend for FakeBackend {
+        fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
+            self.events.push(Event::LedMatrixFrame(frame));
             Ok(())
         }
 
@@ -2317,112 +2145,124 @@ mod tests {
             self.events.push(Event::ReleaseLedMatrix);
             Ok(())
         }
+    }
+
+    impl UnoR4PwmBackend for FakeBackend {
+        fn write_pwm(&mut self, pin: u8, duty: u16) -> Result<(), HalError> {
+            self.events.push(Event::PwmWrite(pin, duty));
+            Ok(())
+        }
+
+        fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleasePwm(pin));
+            Ok(())
+        }
+    }
+
+    impl UnoR4AdcBackend for FakeBackend {
+        fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
+            self.events.push(Event::AdcRead(pin));
+            Ok(0x02aa)
+        }
+    }
+
+    impl UnoR4DacBackend for FakeBackend {
+        fn write_dac_u12(&mut self, pin: u8, sample: u16) -> Result<(), HalError> {
+            self.events.push(Event::DacWriteU12(pin, sample));
+            Ok(())
+        }
+
+        fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseDac(pin));
+            Ok(())
+        }
+    }
+
+    impl UnoR4I2cBackend for FakeBackend {
+        fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::I2cOpen(bus));
+            Ok(())
+        }
+
+        fn write_i2c_u8(&mut self, bus: u8, address: u16, byte: u8) -> Result<(), HalError> {
+            self.events.push(Event::I2cWriteU8(bus, address, byte));
+            Ok(())
+        }
+
+        fn write_i2c(&mut self, bus: u8, address: u16, bytes: &[u8]) -> Result<(), HalError> {
+            self.events
+                .push(Event::I2cWrite(bus, address, bytes.to_vec()));
+            Ok(())
+        }
+
+        fn read_i2c_u8(&mut self, bus: u8, address: u16) -> Result<u8, HalError> {
+            self.events.push(Event::I2cReadU8(bus, address));
+            Ok(0x5a)
+        }
+
+        fn read_i2c(&mut self, bus: u8, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
+            self.events.push(Event::I2cRead(bus, address, len));
+            ByteBuffer::from_slice(&[0xca, 0xfe, 0x42][..len as usize])
+                .map_err(|_| HalError::UnsupportedMode)
+        }
+
+        fn transfer_i2c(
+            &mut self,
+            bus: u8,
+            address: u16,
+            write_bytes: &[u8],
+            read_len: u8,
+        ) -> Result<ByteBuffer, HalError> {
+            self.events.push(Event::I2cTransfer(
+                bus,
+                address,
+                write_bytes.to_vec(),
+                read_len,
+            ));
+            ByteBuffer::from_slice(&[0x11, 0x22, 0x33][..read_len as usize])
+                .map_err(|_| HalError::UnsupportedMode)
+        }
 
         fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::CloseI2c(bus));
             Ok(())
+        }
+    }
+
+    impl UnoR4SpiBackend for FakeBackend {
+        fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::SpiOpen(bus));
+            Ok(())
+        }
+
+        fn transfer_spi(
+            &mut self,
+            bus: u8,
+            cs_pin: u8,
+            write_bytes: &[u8],
+            read_len: u8,
+        ) -> Result<ByteBuffer, HalError> {
+            self.events.push(Event::SpiTransfer(
+                bus,
+                cs_pin,
+                write_bytes.to_vec(),
+                read_len,
+            ));
+            let mut response = [0u8; MAX_BYTE_BUFFER_LEN];
+            response[0] = 0x9f;
+            response[1] = 0x01;
+            response[2] = 0x02;
+            ByteBuffer::from_slice(&response[..read_len as usize])
+                .map_err(|_| HalError::UnsupportedMode)
         }
 
         fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::CloseSpi(bus));
             Ok(())
         }
+    }
 
-        fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
-            self.events.push(Event::CloseUart(bus));
-            Ok(())
-        }
-
-        fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
-            self.events.push(Event::CloseCan(bus));
-            Ok(())
-        }
-
-        fn supports_pwm(&self) -> bool {
-            true
-        }
-
-        fn supports_adc(&self) -> bool {
-            true
-        }
-
-        fn supports_dac(&self) -> bool {
-            true
-        }
-
-        fn supports_i2c(&self) -> bool {
-            true
-        }
-
-        fn supports_spi(&self) -> bool {
-            true
-        }
-
-        fn supports_uart(&self) -> bool {
-            true
-        }
-
-        fn supports_can(&self) -> bool {
-            true
-        }
-
-        fn supports_rtc(&self) -> bool {
-            true
-        }
-
-        fn supports_watchdog(&self) -> bool {
-            true
-        }
-
-        fn supports_storage(&self) -> bool {
-            true
-        }
-
-        fn supports_network_tcp(&self) -> bool {
-            true
-        }
-
-        fn supports_network_udp(&self) -> bool {
-            true
-        }
-
-        fn supports_network_wifi(&self) -> bool {
-            true
-        }
-
-        fn supports_network_dns(&self) -> bool {
-            true
-        }
-
-        fn supports_bootloader_reboot(&self) -> bool {
-            true
-        }
-
-        fn write_pwm(&mut self, pin: u8, duty: u16) -> Result<(), HalError> {
-            self.events.push(Event::PwmWrite(pin, duty));
-            Ok(())
-        }
-
-        fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
-            self.events.push(Event::AdcRead(pin));
-            Ok(0x02aa)
-        }
-
-        fn write_dac_u12(&mut self, pin: u8, sample: u16) -> Result<(), HalError> {
-            self.events.push(Event::DacWriteU12(pin, sample));
-            Ok(())
-        }
-
-        fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
-            self.events.push(Event::I2cOpen(bus));
-            Ok(())
-        }
-
-        fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
-            self.events.push(Event::SpiOpen(bus));
-            Ok(())
-        }
-
+    impl UnoR4UartBackend for FakeBackend {
         fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::UartOpen(bus));
             Ok(())
@@ -2438,6 +2278,13 @@ mod tests {
             Ok(0x5a)
         }
 
+        fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseUart(bus));
+            Ok(())
+        }
+    }
+
+    impl UnoR4CanBackend for FakeBackend {
         fn open_can(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::CanOpen(bus));
             Ok(())
@@ -2453,6 +2300,13 @@ mod tests {
             Ok(0x5a)
         }
 
+        fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseCan(bus));
+            Ok(())
+        }
+    }
+
+    impl UnoR4RtcBackend for FakeBackend {
         fn rtc_now(&mut self) -> Result<u32, HalError> {
             self.events.push(Event::RtcNow);
             Ok(1_700_000_000)
@@ -2462,7 +2316,9 @@ mod tests {
             self.events.push(Event::RtcSet(epoch_seconds));
             Ok(())
         }
+    }
 
+    impl UnoR4WatchdogBackend for FakeBackend {
         fn watchdog_configure(&mut self, timeout_ms: u32) -> Result<(), HalError> {
             self.events.push(Event::WatchdogConfigure(timeout_ms));
             Ok(())
@@ -2472,7 +2328,9 @@ mod tests {
             self.events.push(Event::WatchdogKick);
             Ok(())
         }
+    }
 
+    impl UnoR4StorageBackend for FakeBackend {
         fn storage_write(&mut self, region: u8, offset: u16, bytes: &[u8]) -> Result<(), HalError> {
             self.events
                 .push(Event::StorageWrite(region, offset, bytes.to_vec()));
@@ -2493,7 +2351,9 @@ mod tests {
             }
             ByteBuffer::from_slice(&bytes).map_err(|_| HalError::UnsupportedMode)
         }
+    }
 
+    impl UnoR4TcpBackend for FakeBackend {
         fn open_network_tcp(
             &mut self,
             interface: u8,
@@ -2529,7 +2389,9 @@ mod tests {
             self.events.push(Event::NetworkTcpClose(socket));
             Ok(())
         }
+    }
 
+    impl UnoR4UdpBackend for FakeBackend {
         fn open_network_udp(
             &mut self,
             interface: u8,
@@ -2572,7 +2434,9 @@ mod tests {
             self.events.push(Event::NetworkUdpClose(socket));
             Ok(())
         }
+    }
 
+    impl UnoR4WifiBackend for FakeBackend {
         fn associate_network_wifi(
             &mut self,
             interface: u8,
@@ -2596,7 +2460,9 @@ mod tests {
             self.events.push(Event::NetworkWifiStatus(interface));
             Ok(6)
         }
+    }
 
+    impl UnoR4DnsBackend for FakeBackend {
         fn resolve_network_dns(&mut self, interface: u8, hostname: &[u8]) -> Result<u32, HalError> {
             self.events
                 .push(Event::NetworkDnsResolve(interface, hostname.to_vec()));
@@ -2612,75 +2478,103 @@ mod tests {
                 .push(Event::NetworkDnsSetServer(interface, server_ipv4));
             Ok(())
         }
+    }
 
-        fn transfer_spi(
-            &mut self,
-            bus: u8,
-            cs_pin: u8,
-            write_bytes: &[u8],
-            read_len: u8,
-        ) -> Result<ByteBuffer, HalError> {
-            self.events.push(Event::SpiTransfer(
-                bus,
-                cs_pin,
-                write_bytes.to_vec(),
-                read_len,
-            ));
-            let mut response = [0u8; MAX_BYTE_BUFFER_LEN];
-            response[0] = 0x9f;
-            response[1] = 0x01;
-            response[2] = 0x02;
-            ByteBuffer::from_slice(&response[..read_len as usize])
-                .map_err(|_| HalError::UnsupportedMode)
-        }
-
-        fn write_i2c_u8(&mut self, bus: u8, address: u16, byte: u8) -> Result<(), HalError> {
-            self.events.push(Event::I2cWriteU8(bus, address, byte));
-            Ok(())
-        }
-
-        fn write_i2c(&mut self, bus: u8, address: u16, bytes: &[u8]) -> Result<(), HalError> {
-            self.events
-                .push(Event::I2cWrite(bus, address, bytes.to_vec()));
-            Ok(())
-        }
-
-        fn read_i2c_u8(&mut self, bus: u8, address: u16) -> Result<u8, HalError> {
-            self.events.push(Event::I2cReadU8(bus, address));
-            Ok(0x5a)
-        }
-
-        fn read_i2c(&mut self, bus: u8, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
-            self.events.push(Event::I2cRead(bus, address, len));
-            ByteBuffer::from_slice(&[0xca, 0xfe, 0x42][..len as usize])
-                .map_err(|_| HalError::UnsupportedMode)
-        }
-
-        fn transfer_i2c(
-            &mut self,
-            bus: u8,
-            address: u16,
-            write_bytes: &[u8],
-            read_len: u8,
-        ) -> Result<ByteBuffer, HalError> {
-            self.events.push(Event::I2cTransfer(
-                bus,
-                address,
-                write_bytes.to_vec(),
-                read_len,
-            ));
-            ByteBuffer::from_slice(&[0x11, 0x22, 0x33][..read_len as usize])
-                .map_err(|_| HalError::UnsupportedMode)
-        }
-
-        fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
-            self.events.push(Event::LedMatrixFrame(frame));
-            Ok(())
-        }
-
+    impl UnoR4BootloaderBackend for FakeBackend {
         fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {
             self.events.push(Event::BootloaderReboot);
             Ok(())
+        }
+    }
+
+    /// No set gets a table that offers a call it lacks: every combination of
+    /// the features that have calls (gpio and time always set), on both
+    /// targets. Some combinations get a table that offers less than the set
+    /// has, because the tables were written for the sets boards use; the next
+    /// test holds those to equality.
+    #[test]
+    fn no_set_gets_a_table_that_offers_a_call_it_lacks() {
+        let mut optional = std::vec::Vec::new();
+        for call in board_vm_ir::features::CALL_FEATURES {
+            let base = matches!(call.feature, Feature::Gpio | Feature::Time);
+            if !base && !optional.contains(&call.feature) {
+                optional.push(call.feature);
+            }
+        }
+        assert!(optional.len() < 20, "enumeration would be too large");
+        for mask in 0..1u32 << optional.len() {
+            let mut set = FeatureSet::blink_mvp();
+            for (bit, feature) in optional.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    set = set.with(*feature);
+                }
+            }
+            for target in [&UNO_R4_MINIMA, &UNO_R4_WIFI] {
+                let descriptor = uno_r4_device_descriptor_for_capabilities(target, 0, set);
+                for entry in descriptor.capabilities {
+                    if entry.flags & board_vm_protocol::CAP_FLAG_BYTECODE_CALLABLE != 0 {
+                        assert!(
+                            set.runs_call(entry.id),
+                            "{} {} {:?}",
+                            target.board_id,
+                            entry.name,
+                            set.features().collect::<std::vec::Vec<_>>()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A set without the base features gets no table at all.
+    #[test]
+    #[should_panic(expected = "needs gpio and time")]
+    fn a_set_without_gpio_gets_no_descriptor() {
+        uno_r4_device_descriptor_for_capabilities(
+            &UNO_R4_WIFI,
+            0,
+            FeatureSet::EMPTY.with(Feature::Time),
+        );
+    }
+
+    /// Whatever set a board in this tree has, the table chosen for it lists
+    /// exactly those calls: the firmware's two backends (the LED one has
+    /// nothing but its matrix, the PWM one drives peripherals), the bench
+    /// image's GPIO and time, and each whole target.
+    #[test]
+    fn the_descriptor_table_lists_exactly_the_calls_the_set_has() {
+        let blink = FeatureSet::blink_mvp();
+        let peripherals = blink
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart);
+        for (target, set) in [
+            (&UNO_R4_MINIMA, blink),
+            (&UNO_R4_WIFI, blink),
+            (&UNO_R4_WIFI, blink.with(Feature::LedMatrix)),
+            (&UNO_R4_MINIMA, peripherals),
+            (&UNO_R4_WIFI, peripherals.with(Feature::LedMatrix)),
+            (&UNO_R4_MINIMA, UNO_R4_MINIMA.features),
+            (&UNO_R4_WIFI, UNO_R4_WIFI.features),
+            (
+                &UNO_R4_WIFI,
+                <UnoR4Board<Wifi, FakeBackend> as BoardHal>::FEATURES,
+            ),
+            (
+                &UNO_R4_MINIMA,
+                <UnoR4Board<Minima, FakeBackend> as BoardHal>::FEATURES,
+            ),
+        ] {
+            let descriptor = uno_r4_device_descriptor_for_capabilities(target, 0, set);
+            assert!(
+                board_vm_device::table_lists_exactly(descriptor.capabilities, set),
+                "{} {:?}",
+                target.board_id,
+                set.features().collect::<std::vec::Vec<_>>()
+            );
         }
     }
 
@@ -2841,7 +2735,7 @@ mod tests {
         use board_vm_protocol::{
             decode_caps_report_header, decode_error_payload, decode_frame, MessageType,
         };
-        let mut device: UnoR4Device<FakeBackend> =
+        let mut device: UnoR4Device<Wifi, FakeBackend> =
             BoardVmDevice::new(descriptor, UnoR4Board::wifi(FakeBackend::new()));
         let mut request = [0u8; 64];
         let caps = HostSession::new().caps_query_frame(&mut request).unwrap();
@@ -2861,20 +2755,13 @@ mod tests {
     #[test]
     fn a_descriptor_for_what_the_hal_runs_fits_one_caps_report() {
         let descriptor =
-            uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, 7, CapabilitySet::blink_mvp());
-        // GPIO, sleep and clock, plus `led_matrix.frame`, which the
-        // constructor adds for any target with a matrix. A HAL without one
-        // still never runs it: admission needs the HAL's support as well as
-        // the advertisement. Tightening that is a change to production
-        // descriptors, left to its own change.
-        assert_eq!(
-            descriptor.capabilities,
-            &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
-        );
-        assert_eq!(
-            caps_answer(descriptor),
-            Ok(BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES.len())
-        );
+            uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, 7, FeatureSet::blink_mvp());
+        // GPIO, sleep and clock. The target has an LED matrix, but the set
+        // has no `led_matrix`, so the table does not offer the call: the
+        // device admits by the HAL's set alone, and a table that listed more
+        // would promise a call that is then refused.
+        assert_eq!(descriptor.capabilities, &BLINK_MVP_CAPABILITIES);
+        assert_eq!(caps_answer(descriptor), Ok(BLINK_MVP_CAPABILITIES.len()));
     }
 
     /// The whole Uno R4 WiFi table does not fit a 256-byte frame. Until the
@@ -2971,253 +2858,265 @@ mod tests {
                 && capability.name == "network.dns.exchange_udp_fallback"
         }));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_PWM_WRITE));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_ADC_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_PWM_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_DAC_WRITE_U12));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_I2C_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_ADC_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_DAC_WRITE_U12));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_READ_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_I2C_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE_U8));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_TRANSFER));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_SPI_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ_U8));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_SPI_TRANSFER));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_TRANSFER));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_READ));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_CAN_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_WRITE));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_CAN_READ));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_RTC_NOW));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_RTC_SET));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_TRANSFER));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_KICK));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_SIZE));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_READ));
+        assert!(UNO_R4_WIFI.features.supports_call(board_vm_ir::CAP_RTC_NOW));
+        assert!(UNO_R4_WIFI.features.supports_call(board_vm_ir::CAP_RTC_SET));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_KICK));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_CLOSE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_SIZE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_CLOSE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_CLOSE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_DISCONNECT));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_STATUS));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_QUERY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_CLOSE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_DISCONNECT));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_STATUS));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_QUERY));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_OPEN));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_OPEN));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_QUERY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_QUERY));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_PWM_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_PWM_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_ADC_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_ADC_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_DAC_WRITE_U12));
+            .features
+            .supports_call(board_vm_ir::CAP_DAC_WRITE_U12));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE_U8));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_READ_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ_U8));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_TRANSFER));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_TRANSFER));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_SPI_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_SPI_TRANSFER));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_TRANSFER));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_RTC_NOW));
+            .features
+            .supports_call(board_vm_ir::CAP_RTC_NOW));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_RTC_SET));
+            .features
+            .supports_call(board_vm_ir::CAP_RTC_SET));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_KICK));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_KICK));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_SIZE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_SIZE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_LED_MATRIX_FRAME));
+            .features
+            .supports_call(board_vm_ir::CAP_LED_MATRIX_FRAME));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_LED_MATRIX_FRAME));
+            .features
+            .supports_call(board_vm_ir::CAP_LED_MATRIX_FRAME));
     }
 
     #[test]
@@ -3619,6 +3518,26 @@ mod tests {
         );
     }
 
+    /// The Minima has no WiFi module, so no socket call reaches even a
+    /// backend that has sockets, open or not.
+    #[test]
+    fn network_socket_token_calls_are_refused_without_a_wifi_module() {
+        let mut minima = UnoR4Board::minima(FakeBackend::new());
+        let refused = Err(HalError::UnsupportedMode);
+        assert_eq!(minima.network_tcp_write(1, 0), refused);
+        assert_eq!(minima.network_tcp_read(1).map(|_| ()), refused);
+        assert_eq!(minima.network_tcp_connected(1).map(|_| ()), refused);
+        assert_eq!(minima.network_tcp_available(1).map(|_| ()), refused);
+        assert_eq!(minima.network_tcp_close(1), refused);
+        assert_eq!(minima.network_udp_write(1, 0), refused);
+        assert_eq!(minima.network_udp_read(1).map(|_| ()), refused);
+        assert_eq!(minima.network_udp_write_bytes(1, &[0]), refused);
+        assert_eq!(minima.network_udp_read_bytes(1, 1).map(|_| ()), refused);
+        assert_eq!(minima.network_udp_available(1).map(|_| ()), refused);
+        assert_eq!(minima.network_udp_close(1), refused);
+        assert!(minima.backend().events.is_empty());
+    }
+
     #[test]
     fn network_wifi_association_rejects_non_wifi_target_unknown_interface_or_empty_ssid() {
         let mut minima = UnoR4Board::minima(FakeBackend::new());
@@ -3768,8 +3687,7 @@ mod tests {
     /// output mode pass.
     #[test]
     fn spi_transfer_refuses_a_chip_select_on_the_bus_lines() {
-        for variant in [UnoR4Board::wifi, UnoR4Board::minima] {
-            let mut board = variant(FakeBackend::new());
+        fn check<V: UnoR4Variant>(mut board: UnoR4Board<V, FakeBackend>) {
             for line in [11, 12, 13] {
                 assert_eq!(
                     board.spi_transfer(0, line, &[0x9f], 3),
@@ -3783,6 +3701,8 @@ mod tests {
             }
             assert_eq!(board.backend().events.len(), 3);
         }
+        check(UnoR4Board::wifi(FakeBackend::new()));
+        check(UnoR4Board::minima(FakeBackend::new()));
     }
 
     #[test]

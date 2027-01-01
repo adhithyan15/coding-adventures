@@ -34,6 +34,11 @@ metadata. Missing or invalid positive steps default to `1`; `step="any"`
 disables step-mismatch validation while retaining unit keyboard stepping. The
 step base is `min` when present and zero otherwise.
 
+Date, month, week, time and local date-time controls count steps in days,
+months, weeks or milliseconds. A step that is not a valid positive number, or
+that rounds to zero in that unit, uses the type's default step (one minute for
+times, otherwise one unit) and is reported as `invalid-step`.
+
 Arrow Up and accessibility Increment move to the next aligned value; Arrow
 Down and Decrement move to the previous aligned value. A mismatched current
 value first snaps in the requested direction, bounds clamp the result, and an

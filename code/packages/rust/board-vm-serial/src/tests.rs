@@ -1,4 +1,7 @@
+pub(crate) mod fake_port;
+
 use super::*;
+use fake_port::FakeSerial;
 use std::collections::VecDeque;
 use std::io;
 
@@ -164,4 +167,160 @@ fn exchanges_raw_frames_over_serial_byte_stream() {
     let mut decoded_request = [0; 64];
     let request_len = decode_wire_frame(&stream.written, &mut decoded_request).unwrap();
     assert_eq!(&decoded_request[..request_len], &request);
+}
+
+#[test]
+fn a_transport_receives_and_lends_its_stream() {
+    let response = raw_pong(3, 7);
+    let stream = ScriptedSerialStream::with_read(&wire_frame(&response));
+    let mut transport: BoardSerialTransport<_, 96> = BoardSerialTransport::from_stream(stream);
+    let mut out = [0; 64];
+    let length = transport.receive_raw_frame(&mut out).unwrap();
+    assert_eq!(&out[..length], &response);
+    let _: &StreamTransport<_, 96> = transport.stream_transport();
+
+    // The stream has ended: a second receive is an error, not a hang.
+    assert!(matches!(
+        transport.receive_raw_frame(&mut out),
+        Err(SerialTransportError::Stream(_))
+    ));
+}
+
+#[test]
+fn a_transport_is_a_raw_frame_transport() {
+    let request = raw_ping(4, 11);
+    let response = raw_pong(4, 11);
+    let stream = ScriptedSerialStream::with_read(&wire_frame(&response));
+    let mut transport: BoardSerialTransport<_, 96> = BoardSerialTransport::from_stream(stream);
+    let mut out = [0; 64];
+    let length = RawFrameTransport::exchange_raw_frame(&mut transport, &request, &mut out).unwrap();
+    assert_eq!(&out[..length], &response);
+}
+
+type Opened = Result<BoardSerialTransport<Box<dyn SerialPort>>, SerialTransportError>;
+
+/// Open `config` over `fake`, returning what was asked of the builder and the
+/// pauses taken.
+fn open_fake(
+    config: &SerialConfig,
+    fake: &FakeSerial,
+) -> (Opened, Option<SerialPortBuilder>, Vec<Duration>) {
+    let mut built = None;
+    let mut pauses = Vec::new();
+    let opened = BoardSerialTransport::open_with(
+        config,
+        |asked| {
+            built = Some(port_builder(asked));
+            Ok(fake.boxed())
+        },
+        |pause| pauses.push(pause),
+    );
+    (opened, built, pauses)
+}
+
+#[test]
+fn opening_applies_the_configuration_and_clears_either_side_of_the_settle() {
+    let fake = FakeSerial::default();
+    let config = SerialConfig::new("fake")
+        .dtr_on_open(true)
+        .clear_on_open(true)
+        .settle_on_open(Duration::from_millis(7));
+    let (opened, built, pauses) = open_fake(&config, &fake);
+    assert!(opened.is_ok());
+    assert_eq!(pauses, [Duration::from_millis(7)]);
+    assert_eq!(fake.calls("clear"), 2);
+    let expected = serialport::new("fake", DEFAULT_BAUD_RATE)
+        .timeout(config.timeout)
+        .data_bits(DataBits::Eight)
+        .flow_control(FlowControl::None)
+        .parity(Parity::None)
+        .stop_bits(StopBits::One)
+        .dtr_on_open(true);
+    assert_eq!(built, Some(expected));
+
+    // Without the options: no clear, no pause.
+    let fake = FakeSerial::default();
+    let (opened, _, pauses) = open_fake(&SerialConfig::new("fake"), &fake);
+    assert!(opened.is_ok());
+    assert!(pauses.is_empty());
+    assert_eq!(fake.calls("clear"), 0);
+
+    // A settle alone pauses and clears nothing.
+    let fake = FakeSerial::default();
+    let config = SerialConfig::new("fake").settle_on_open(Duration::from_millis(3));
+    let (opened, _, pauses) = open_fake(&config, &fake);
+    assert!(opened.is_ok());
+    assert_eq!(pauses, [Duration::from_millis(3)]);
+    assert_eq!(fake.calls("clear"), 0);
+}
+
+#[test]
+fn a_clear_that_fails_while_opening_is_a_configure_error() {
+    let config = SerialConfig::new("fake")
+        .clear_on_open(true)
+        .settle_on_open(Duration::from_millis(1));
+    for which in [1, 2] {
+        let fake = FakeSerial::failing("clear", which);
+        let (opened, _, pauses) = open_fake(&config, &fake);
+        assert!(matches!(opened, Err(SerialTransportError::Configure(_))));
+        assert_eq!(fake.calls("clear"), which);
+        assert_eq!(pauses.len(), which - 1);
+        assert_eq!(fake.calls("drop"), 1, "the port is closed again");
+    }
+}
+
+#[test]
+fn a_port_that_does_not_exist_is_an_open_error() {
+    let missing = "/nonexistent/board-vm-port";
+    let opened = BoardSerialTransport::<_, 1024>::open(&SerialConfig::new(missing));
+    assert!(matches!(opened, Err(SerialTransportError::Open(_))));
+    // The bootloader touch, with its default and explicit timings.
+    assert!(touch_arduino_bootloader(missing).is_err());
+    assert!(touch_arduino_bootloader_with_timing(missing, Duration::ZERO, Duration::ZERO).is_err());
+}
+
+fn touch(fake: &FakeSerial, settle: Duration) -> (bool, Vec<Duration>) {
+    let mut pauses = Vec::new();
+    let touched = touch_bootloader_with(
+        || Ok(fake.boxed()),
+        settle,
+        |pause| pauses.push(pause),
+    );
+    (touched.is_ok(), pauses)
+}
+
+#[test]
+fn a_bootloader_touch_drops_dtr_after_holding_it_then_settles() {
+    let hold = Duration::from_millis(ARDUINO_BOOTLOADER_TOUCH_DTR_HIGH_MS);
+    let settle = Duration::from_millis(9);
+    let fake = FakeSerial::default();
+    assert_eq!(touch(&fake, settle), (true, vec![hold, settle]));
+    assert_eq!(fake.log(), ["dtr true", "dtr false", "drop"]);
+
+    let fake = FakeSerial::default();
+    assert_eq!(touch(&fake, Duration::ZERO), (true, vec![hold]));
+}
+
+#[test]
+fn a_bootloader_touch_stops_at_the_first_failure() {
+    let fake = FakeSerial::failing("dtr", 1);
+    assert_eq!(touch(&fake, Duration::from_millis(9)), (false, vec![]));
+    assert_eq!(fake.log(), ["dtr true", "drop"]);
+
+    let fake = FakeSerial::failing("dtr", 2);
+    let (touched, pauses) = touch(&fake, Duration::from_millis(9));
+    assert!(!touched);
+    assert_eq!(pauses.len(), 1, "no settle after a failed touch");
+
+    let refused = touch_bootloader_with::<Box<dyn SerialPort>>(
+        || {
+            Err(serialport::Error::new(
+                serialport::ErrorKind::NoDevice,
+                "gone",
+            ))
+        },
+        Duration::ZERO,
+        |_| panic!("nothing to wait for"),
+    );
+    assert_eq!(refused.unwrap_err().kind(), serialport::ErrorKind::NoDevice);
 }

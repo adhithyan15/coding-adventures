@@ -1,11 +1,18 @@
 #!/bin/bash
-# check.sh: the hardware-free checks of the BVM20 bench and the Board VM qualification lab.
+# check.sh: the hardware-free checks of the BVM20 bench, the Board VM qualification lab
+# and the BVM22a proof of concept.
 # The build tool has no lane for code/fixtures (it builds code/packages/<lang> and
 # code/programs/<lang> only), so these crates are listed in code/BUILD-EXEMPTIONS and
 # checked here instead: run it before a hardware run and before any push.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
+# The BVM22a proof of concept; goes with the directory in BVM22 step 3.2.
+( cd "$here/../bvm22-image-poc"
+  cargo fmt -- --check
+  cargo clippy --locked --all-targets -- -D warnings
+  cargo test --locked -q
+)
 ( cd "$here/../qualification"
   cargo fmt -- --check
   cargo clippy --locked --all-targets -- -D warnings
@@ -25,6 +32,28 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_extra_features.py
   python3 ../test_fast_size.py
   python3 ../test_stack_depth.py
+  python3 ../test_measurement.py
+  python3 ../interp/wasm/test_sweep.py
+  python3 ../interp/espruino/test_workloads.py
+  # The Espruino harness under the real interpreter (about 3 minutes); needs
+  # its Linux build: interp/espruino/build_espruino.sh linux <emit> <out>.
+  python3 -I ../interp/espruino/test_espruino_linux.py \
+    "${BVM_ESPRUINO_LINUX:?set it to the Espruino Linux binary; see check.sh}"
+  # The network-denied build wrapper (macOS; needs cmake: BVM_CMAKE or PATH).
+  python3 ../test_nonet.py
+  python3 ../test_placement.py
+  python3 -I ../interp/test_controls.py
+  python3 -I ../interp/test_hosted_sweep.py
+  python3 -I ../interp/test_hosted_build.py
+  python3 -I ../interp/test_script_module.py
+  python3 -I ../interp/micropython/test_sweep.py
+  cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_flash.c -o target/test_bench_flash
+  target/test_bench_flash
+  cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_result.c -lm -o target/test_bench_result
+  target/test_bench_result
+  # The Pico port's flash decoding, a pure module of a no_std binary.
+  rustc --edition 2021 --test ../boards/pico/src/flash.rs -o target/test_pico_flash
+  target/test_pico_flash -q
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the
 # firmware does. Embedded builds compile one module in, taken from the bench host.

@@ -140,6 +140,23 @@ part of the CRC.
 Packet transports may omit COBS if the packet layer already preserves message
 boundaries, but they must preserve the same `raw_frame || crc16_le` bytes.
 
+### Host recovery on a byte stream
+
+A failed exchange must not shift later ones. The host stream transport
+(`board-vm-stream`) therefore:
+
+- ignores lone delimiters, and gives up after a bounded number of them;
+- discards an oversized reply up to its delimiter, within a byte budget;
+- after a write that stopped part way, sends a delimiter before the next
+  request so the two are not glued together;
+- skips, a bounded number of times, a late or repeated reply to an earlier
+  request, and while recovering also a damaged frame or the `request_id` 0
+  error a device sends for input it could not decode. Any other mismatched id
+  is returned to the caller.
+
+It does not retry requests, and it has no overall deadline: each read is
+bounded only by the stream's own timeout.
+
 ### Version
 
 Version is a single byte for v1:

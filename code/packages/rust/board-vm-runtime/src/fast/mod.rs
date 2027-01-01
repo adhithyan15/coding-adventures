@@ -36,7 +36,7 @@ pub mod run;
 pub mod translate;
 pub mod walk;
 
-use board_vm_ir::{decode_next, CapabilitySet, Module, Op};
+use board_vm_ir::{decode_next, FeatureSet, Module, Op};
 
 pub use run::{FastForm, FastRunError, ProgramId, RanIn, Refusal};
 pub use translate::Workspace;
@@ -211,7 +211,7 @@ pub struct ImageKey {
     pub slot: u8,
     /// That slot's upload generation. Never 0.
     pub generation: u32,
-    pub capabilities: CapabilitySet,
+    pub capabilities: FeatureSet,
     /// The port the image was translated for. A run takes its port from
     /// here, so translation and execution cannot disagree about the frame.
     pub port: Port,
@@ -239,7 +239,7 @@ pub struct Request<'a> {
     pub slot: u8,
     pub generation: u32,
     pub module: &'a Module<'a>,
-    pub capabilities: CapabilitySet,
+    pub capabilities: FeatureSet,
     pub port: Port,
 }
 
@@ -294,7 +294,7 @@ impl<'a> ImageSlot<'a> {
     }
 
     /// The board's capability set is now `capabilities`.
-    pub fn capabilities_are(&mut self, capabilities: CapabilitySet) {
+    pub fn capabilities_are(&mut self, capabilities: FeatureSet) {
         if self.key.is_some_and(|key| key.capabilities != capabilities) {
             self.key = None;
         }
@@ -374,7 +374,7 @@ impl<'a> ImageSlot<'a> {
 /// module bytes, the capability set and the port, and nothing else.
 pub fn form_of(
     module: &Module<'_>,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
     port: Port,
     words: &mut [u32],
     workspace: &mut Workspace,

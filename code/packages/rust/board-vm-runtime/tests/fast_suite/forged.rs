@@ -190,8 +190,10 @@ fn every_single_field_mutation_that_breaks_a_rule_is_refused() {
 // ---------------------------------------------------------------------------
 
 /// GPIO, time, I2C and UART, and nothing else.
-fn small_board() -> CapabilitySet {
-    CapabilitySet::blink_mvp().with_i2c().with_uart()
+const fn small_board() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::I2c)
+        .with(Feature::Uart)
 }
 
 /// One operation that decodes, with fields chosen so that it often does
@@ -287,10 +289,7 @@ fn unchecked_words_reach_only_the_boards_capabilities_with_live_handles() {
         let mut board = FastBoard::new(&mut cache);
         board.load_unchecked(&words, key, an_info());
         board.form.step_bound = Some(1_000);
-        let mut vm: Vm = Runtime::new(Rec {
-            board: Some(board_caps),
-            ..Rec::default()
-        });
+        let mut vm: Vm<{ small_board().bits() }> = Runtime::new(FakeHal::default());
         let end = RunEnd {
             background: round % 2 == 0,
             keep: false,
@@ -307,7 +306,7 @@ fn unchecked_words_reach_only_the_boards_capabilities_with_live_handles() {
             assert!(
                 allowed_ids(event.0)
                     .iter()
-                    .any(|&id| board_caps.supports(id)),
+                    .any(|&id| board_caps.runs_call(id)),
                 "round {round}: {event:?}{}",
                 listing(&words)
             );

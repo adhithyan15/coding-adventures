@@ -177,7 +177,7 @@ fn a_call_the_board_cannot_make_is_refused() {
     assert_eq!(
         check(
             &parse(&module),
-            CapabilitySet::blink_mvp(),
+            FeatureSet::blink_mvp(),
             port(),
             &words,
             &mut CheckWorkspace::new()
@@ -766,11 +766,11 @@ fn nothing_runs_after_a_call_that_has_no_check_point() {
 
 /// Whether `words` is well formed for `module`: BVM25's "The image check",
 /// written again, from the specification, with no code of the checker's.
-pub fn well_formed(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> bool {
+pub fn well_formed(module: &Module<'_>, capabilities: FeatureSet, words: &[u32]) -> bool {
     rules(module, capabilities, words).is_some()
 }
 
-fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Option<()> {
+fn rules(module: &Module<'_>, capabilities: FeatureSet, words: &[u32]) -> Option<()> {
     let size = words.len();
     let port = port();
     let need = |ok: bool| ok.then_some(());
@@ -778,7 +778,7 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
     let mut ids = [0u16; 64];
     let found = collect_required_capabilities(module, &mut ids).ok()?;
     let ids = &ids[..found];
-    need(ids.iter().all(|&id| capabilities.supports(id)))?;
+    need(ids.iter().all(|&id| capabilities.runs_call(id)))?;
     let mut instructions = 0u32;
     let mut ip = 0;
     while let Ok((_, next)) = decode_next(module.code, ip) {

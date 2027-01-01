@@ -10,6 +10,7 @@ board-vm-esp32 = { path = "../board-vm-esp32" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 
 [dev-dependencies]
+board-vm-line-backend = { path = "../board-vm-line-backend", features = ["fakes"] }
 board-vm-protocol = { path = "../board-vm-protocol" }
 
 [lib]

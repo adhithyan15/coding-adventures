@@ -1,0 +1,303 @@
+# Ingot-4 ISA conformance vectors: accumulator and carry instructions
+# (LDM, LD, XCH, CMA, CLC, CMC, TCC, TCS, CLB, RAL, RAR, NOP).
+# Hand-written from PF46 (code/specs/PF46-ingot-4-cpu.md).  Defaults: width 12, pc=0x100.
+# `after` lists only what the instruction changes; everything else must stay as in `before`.
+
+# ---------------------------------------------------------------- LDM  (PF46 4.2 row 1)
+vector LDM.zero
+  spec     PF46 4.2 row 1: ACC <- N (1101 NNNN); CY not mentioned, so unchanged
+  rom      D0
+  before   pc=0x100 acc=9 cy=1
+  after    pc=0x101 acc=0
+  consumed 1
+  clocks   1
+
+vector LDM.fifteen
+  spec     PF46 4.2 row 1
+  rom      DF
+  before   pc=0x100
+  after    pc=0x101 acc=0xF
+  consumed 1
+  clocks   1
+
+vector LDM.five-leaves-registers
+  spec     PF46 4.2 row 1
+  rom      D5
+  before   pc=0x100 acc=0xA r5=3
+  after    pc=0x101 acc=5
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- LD  (PF46 4.2 row 2)
+vector LD.r3
+  spec     PF46 4.2 row 2: ACC <- Rn (1010 RRRR), Rn unchanged
+  rom      A3
+  before   pc=0x100 acc=1 r3=9
+  after    pc=0x101 acc=9
+  consumed 1
+  clocks   1
+
+vector LD.r0-zero
+  spec     PF46 4.2 row 2
+  rom      A0
+  before   pc=0x100 acc=7
+  after    pc=0x101 acc=0
+  consumed 1
+  clocks   1
+
+vector LD.r15-keeps-carry
+  spec     PF46 4.2 row 2: CY not mentioned, unchanged
+  rom      AF
+  before   pc=0x100 r15=0xF cy=1
+  after    pc=0x101 acc=0xF
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- XCH  (PF46 4.2 row 3)
+vector XCH.r3
+  spec     PF46 4.2 row 3: swap ACC and Rn (1011 RRRR)
+  rom      B3
+  before   pc=0x100 acc=5 r3=9
+  after    pc=0x101 acc=9 r3=5
+  consumed 1
+  clocks   1
+
+vector XCH.r0
+  spec     PF46 4.2 row 3
+  rom      B0
+  before   pc=0x100 acc=0xF
+  after    pc=0x101 acc=0 r0=0xF
+  consumed 1
+  clocks   1
+
+vector XCH.r15-keeps-carry
+  spec     PF46 4.2 row 3; PF46 6.2 (both writes happen in the same clock)
+  rom      BF
+  before   pc=0x100 acc=1 r15=2 cy=1
+  after    pc=0x101 acc=2 r15=1
+  consumed 1
+  clocks   1
+
+vector XCH.equal-values
+  spec     PF46 4.2 row 3: swapping equal values changes nothing
+  rom      B1
+  before   pc=0x100 acc=6 r1=6
+  after    pc=0x101
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- CMA  (PF46 4.2 row 7)
+vector CMA.zero
+  spec     PF46 4.2 row 7: ACC <- ~ACC (1111 0100)
+  rom      F4
+  before   pc=0x100
+  after    pc=0x101 acc=0xF
+  consumed 1
+  clocks   1
+
+vector CMA.all-ones
+  spec     PF46 4.2 row 7
+  rom      F4
+  before   pc=0x100 acc=0xF
+  after    pc=0x101 acc=0
+  consumed 1
+  clocks   1
+
+vector CMA.pattern-keeps-carry
+  spec     PF46 4.2 row 7: ~0101 = 1010; CY not mentioned, unchanged
+  rom      F4
+  before   pc=0x100 acc=5 cy=1
+  after    pc=0x101 acc=0xA
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- CLC  (PF46 4.2 row 15)
+vector CLC.clears
+  spec     PF46 4.2 row 15: CY <- 0 (1111 0001); ACC unchanged
+  rom      F1
+  before   pc=0x100 acc=7 cy=1
+  after    pc=0x101 cy=0
+  consumed 1
+  clocks   1
+
+vector CLC.already-clear
+  spec     PF46 4.2 row 15
+  rom      F1
+  before   pc=0x100 acc=7
+  after    pc=0x101
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- CMC  (PF46 4.2 row 16)
+vector CMC.set
+  spec     PF46 4.2 row 16: CY <- ~CY (1111 0011)
+  rom      F3
+  before   pc=0x100 acc=7
+  after    pc=0x101 cy=1
+  consumed 1
+  clocks   1
+
+vector CMC.clear
+  spec     PF46 4.2 row 16
+  rom      F3
+  before   pc=0x100 acc=7 cy=1
+  after    pc=0x101 cy=0
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- TCC  (PF46 4.2 row 17)
+vector TCC.carry-set
+  spec     PF46 4.2 row 17: ACC <- CY ; CY <- 0 (1111 0111)
+  rom      F7
+  before   pc=0x100 acc=9 cy=1
+  after    pc=0x101 acc=1 cy=0
+  consumed 1
+  clocks   1
+
+vector TCC.carry-clear
+  spec     PF46 4.2 row 17
+  rom      F7
+  before   pc=0x100 acc=9
+  after    pc=0x101 acc=0
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- TCS  (PF46 4.2 row 8, tier B)
+vector TCS.carry-clear
+  spec     PF46 4.2 row 8: ACC <- 9 + CY ; CY <- 0 (1111 1001)
+  rom      F9
+  before   pc=0x100 acc=3
+  after    pc=0x101 acc=9
+  consumed 1
+  clocks   1
+
+vector TCS.carry-set
+  spec     PF46 4.2 row 8
+  rom      F9
+  before   pc=0x100 acc=3 cy=1
+  after    pc=0x101 acc=10 cy=0
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- CLB  (PF46 4.3 tier A2)
+vector CLB.clears-both
+  spec     PF46 4.3 A2: CLB (0xF0) ACC <- 0, CY <- 0
+  rom      F0
+  before   pc=0x100 acc=7 cy=1 r1=5
+  after    pc=0x101 acc=0 cy=0
+  consumed 1
+  clocks   1
+
+vector CLB.already-clear
+  spec     PF46 4.3 A2
+  rom      F0
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- RAL  (PF46 4.3 tier A2)
+# RAL (0xF5): {CY,ACC} <- {ACC,CY} rotated left through carry.  Think of the five bits
+# CY:ACC3:ACC2:ACC1:ACC0 as a ring that moves one place towards CY:
+#   new CY = old ACC3 ; new ACC = old ACC2 ACC1 ACC0 CY
+
+vector RAL.plain
+  spec     PF46 4.3 A2 (RAL, rotate left through carry)
+  rom      F5
+  before   pc=0x100 acc=0b0101
+  after    pc=0x101 acc=0b1010          # 0_0101 -> 0_1010
+  consumed 1
+  clocks   1
+
+vector RAL.top-bit-into-carry
+  spec     PF46 4.3 A2
+  rom      F5
+  before   pc=0x100 acc=0b1000
+  after    pc=0x101 acc=0 cy=1          # 0_1000 -> 1_0000
+  consumed 1
+  clocks   1
+
+vector RAL.carry-into-bottom
+  spec     PF46 4.3 A2
+  rom      F5
+  before   pc=0x100 cy=1
+  after    pc=0x101 acc=1 cy=0          # 1_0000 -> 0_0001
+  consumed 1
+  clocks   1
+
+vector RAL.all-ones-carry-set
+  spec     PF46 4.3 A2
+  rom      F5
+  before   pc=0x100 acc=0xF cy=1
+  after    pc=0x101                     # 1_1111 -> 1_1111 (unchanged)
+  consumed 1
+  clocks   1
+
+vector RAL.all-ones-carry-clear
+  spec     PF46 4.3 A2
+  rom      F5
+  before   pc=0x100 acc=0xF
+  after    pc=0x101 acc=0b1110 cy=1     # 0_1111 -> 1_1110
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- RAR  (PF46 4.3 tier A2)
+# RAR (0xF6): rotated right through carry: the same ring moving one place the other way:
+#   new ACC = old CY ACC3 ACC2 ACC1 ; new CY = old ACC0
+
+vector RAR.plain
+  spec     PF46 4.3 A2 (RAR, rotate right through carry)
+  rom      F6
+  before   pc=0x100 acc=0b0101
+  after    pc=0x101 acc=0b0010 cy=1     # 0_0101 -> 1_0010
+  consumed 1
+  clocks   1
+
+vector RAR.carry-into-top
+  spec     PF46 4.3 A2
+  rom      F6
+  before   pc=0x100 cy=1
+  after    pc=0x101 acc=0b1000 cy=0     # 1_0000 -> 0_1000
+  consumed 1
+  clocks   1
+
+vector RAR.bottom-bit-into-carry
+  spec     PF46 4.3 A2
+  rom      F6
+  before   pc=0x100 acc=1
+  after    pc=0x101 acc=0 cy=1          # 0_0001 -> 1_0000
+  consumed 1
+  clocks   1
+
+vector RAR.all-ones-carry-clear
+  spec     PF46 4.3 A2
+  rom      F6
+  before   pc=0x100 acc=0xF
+  after    pc=0x101 acc=0b0111 cy=1     # 0_1111 -> 1_0111
+  consumed 1
+  clocks   1
+
+vector RAR.alternating-carry-set
+  spec     PF46 4.3 A2
+  rom      F6
+  before   pc=0x100 acc=0b1010 cy=1
+  after    pc=0x101 acc=0b1101 cy=0     # 1_1010 -> 0_1101
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- NOP  (PF46 4.3 tier B)
+vector NOP.changes-only-pc
+  spec     PF46 4.3 B: NOP (0x00) decodes to "do nothing"
+  rom      00
+  before   pc=0x100 acc=5 cy=1 r2=3 sp=1 s0=0x111
+  after    pc=0x101
+  consumed 1
+  clocks   1
+
+vector NOP.from-reset
+  spec     PF46 5 (reset state: everything 0) and 4.3 B; also PF46d 2: an unprogrammed ROM reads 0x00
+  rom      00
+  before   pc=0
+  after    pc=1
+  consumed 1
+  clocks   1

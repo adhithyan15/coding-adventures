@@ -5,6 +5,9 @@ reference board (see [BVM14](BVM14-board-port-contract-and-qualification.md));
 the Arduino Uno R4 WiFi and the Raspberry Pi Pico are the other two.
 **Depends on:** the locals and `u32` operations in
 [BVM02](BVM02-board-vm-bytecode-ir.md#locals-and-unsigned-integer-operations).
+**Extended by:** [BVM24](BVM24-bus-sensor-and-interrupt-workloads.md), the
+same experiment with I²C and SPI sensors, an ADC loop and pin-edge latency
+(proposed).
 
 ## Question
 

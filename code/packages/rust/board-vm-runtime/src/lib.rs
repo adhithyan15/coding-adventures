@@ -5,7 +5,7 @@ use board_vm_ir::{
     signature::{
         call_signature, dns_response_length_fits, gpio_mode_is_valid, pin_exists, read_length_fits,
     },
-    validate, CapabilitySet, Module, Op, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
+    validate, FeatureSet, Module, Op, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
     CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
     CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
     CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP, CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
@@ -77,7 +77,7 @@ impl Default for ByteBuffer {
     // ESP32's size-optimised level, it was an out-of-line call that grew
     // the dispatch loop by 183 bytes and cost about 160 cycles per GPIO
     // write in the `toggle` workload (1,638 -> 1,794; see CHANGELOG.d).
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn default() -> Self {
         Self::empty()
     }
@@ -216,7 +216,14 @@ pub trait BoardHal {
     /// beyond it are refused with `InvalidPin` before the HAL is called.
     const PIN_COUNT: u16;
 
-    fn capabilities(&self) -> CapabilitySet;
+    /// Which calls this HAL runs: one bit per feature
+    /// ([`FeatureSet::supports_call`]). A constant of the type, so what a
+    /// board can do cannot differ between the upload of a program and a run
+    /// of it, and a program is validated once (BVM22a, step 3.1c).
+    ///
+    /// Stated by hand until step 3.2 computes it from the feature traits a
+    /// HAL implements. Required, with no default.
+    const FEATURES: FeatureSet;
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError>;
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError>;
@@ -762,7 +769,7 @@ enum Slot {
 
 impl Slot {
     /// Split a [`Value`] into its slot and, for `Bytes`, its buffer.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn split(value: Value) -> (Slot, Option<ByteBuffer>) {
         match value {
             Value::Unit => (Slot::Unit, None),
@@ -777,7 +784,7 @@ impl Slot {
     }
 
     /// Rebuild the [`Value`]; `bytes` is read only for a `Bytes` slot.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn join(self, bytes: &ByteBuffer) -> Value {
         match self {
             Slot::Unit => Value::Unit,
@@ -1232,16 +1239,16 @@ where
     ) -> Result<RunReport, RuntimeError> {
         self.forget_ran_in();
         self.ensure_cleanup_complete()?;
-        if validate(module, self.hal.capabilities(), MAX_STACK as u8).is_err() {
+        if validate(module, H::FEATURES, MAX_STACK as u8).is_err() {
             let refused = RuntimeError {
                 ip: 0,
                 kind: RuntimeErrorKind::ValidationFailed,
             };
             // A new run that fails validation never started: nothing to
             // release, and the refusal changes nothing. A *resumed* run that
-            // fails it (the board's capabilities changed under a paused
-            // background run) is over: it can never run on, so nothing owns
-            // what it holds, and it is released like a fault.
+            // fails it (the caller handed a different module to a paused
+            // cursor) is over: it can never run on, so nothing owns what it
+            // holds, and it is released like a fault.
             if is_fresh(cursor) {
                 return Err(refused);
             }
@@ -1261,31 +1268,19 @@ where
     /// has already validated, so that a long background run pays for
     /// validation once instead of once per slice.
     ///
-    /// The caller vouches that `module` passed [`validate`] against
-    /// `admitted_for` and this runtime's `MAX_STACK`, and that its bytes have
-    /// not changed since. The runtime cannot check the bytes, but it can check
-    /// the other input to validation: if the HAL's capabilities are no longer
-    /// `admitted_for`, the module is validated again.
-    ///
-    /// | HAL capabilities now   | validation     |
-    /// |------------------------|----------------|
-    /// | equal `admitted_for`   | skipped        |
-    /// | anything else          | runs again     |
-    ///
-    /// Skipping validation cannot make execution memory-unsafe: the
+    /// The caller vouches that `module` passed [`validate`] against this
+    /// HAL's [`BoardHal::FEATURES`] and this runtime's `MAX_STACK`, and that
+    /// its bytes have not changed since. The set cannot have changed: it is a
+    /// constant. Skipping validation cannot make execution memory-unsafe: the
     /// interpreter checks every instruction, as it does for [`Self::run_code`].
     pub fn run_admitted_module_slice(
         &mut self,
         module: &Module<'_>,
-        admitted_for: CapabilitySet,
         cursor: &mut RunCursor,
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
         self.forget_ran_in();
-        if self.hal.capabilities() != admitted_for {
-            return self.run_module_slice(module, cursor, instruction_budget, end);
-        }
         self.ensure_cleanup_complete()?;
         self.start(
             module.code,
@@ -1486,7 +1481,7 @@ where
         Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn run_loop(
         &mut self,
         code: &[u8],
@@ -2388,7 +2383,7 @@ where
 
     /// Pop `b`, then `a`, and push `op(a, b)` as a `u32`. Operands are
     /// zero-extended `u8`/`u16`/`u32`; anything else is a `TypeMismatch`.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn binary_u32(&mut self, ip: usize, op: impl Fn(u32, u32) -> u32) -> Result<(), RuntimeError> {
         self.binary_to_slot(ip, |a, b| Slot::U32(op(a, b)))
     }
@@ -2400,7 +2395,7 @@ where
     /// few slots, a non-integer) takes [`Self::binary_slow`], the pop, pop,
     /// push sequence itself, so every error, its kind, its ip and the stack
     /// it leaves are unchanged.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn binary_to_slot(
         &mut self,
         ip: usize,
@@ -2430,7 +2425,7 @@ where
     /// whether it did. Used by unary operators: the slot is rewritten where
     /// it is instead of popped and pushed. `None` (wrong type) and an empty
     /// stack leave everything untouched for the caller's checked path.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn rewrite_top(&mut self, update: impl Fn(Slot) -> Option<Slot>) -> bool {
         let Some(top) = self
             .stack_len
@@ -2470,7 +2465,7 @@ where
     /// `LOCAL_GET`: push a copy of local `index`. Validation already rejects
     /// out-of-range indexes; the check keeps `run_code`, which executes
     /// unvalidated code, memory safe.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn local_get(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
         let index = index as usize;
         let Some(&slot) = self.locals.get(index) else {
@@ -2488,7 +2483,7 @@ where
 
     /// `LOCAL_SET`: pop into local `index`. The pop comes first, so an empty
     /// stack reports `StackUnderflow` before a bad index, as it always has.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn local_set(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
         let slot = self.pop_slot(ip)?;
         let index = index as usize;
@@ -2531,7 +2526,7 @@ where
 
     /// Push a slot that is not `Bytes`: the interpreter's hot path, which
     /// moves eight bytes and never touches the side table.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn push_slot(&mut self, slot: Slot, ip: usize) -> Result<(), RuntimeError> {
         debug_assert!(slot != Slot::Bytes, "bytes go through push");
         if self.stack_len >= MAX_STACK {
@@ -2548,7 +2543,7 @@ where
     /// Pop the top slot. For a `Bytes` slot the buffer is still in the side
     /// table at the new `stack_len`: the caller takes it with
     /// [`Self::take_popped_bytes`] or wipes it with [`Self::discard_popped`].
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_slot(&mut self, ip: usize) -> Result<Slot, RuntimeError> {
         if self.stack_len == 0 {
             return Err(RuntimeError {
@@ -2569,7 +2564,7 @@ where
     }
 
     /// Drop a just-popped slot; a `Bytes` slot's buffer is wiped.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn discard_popped(&mut self, slot: Slot) {
         if slot == Slot::Bytes {
             self.take_popped_bytes();
@@ -2596,7 +2591,7 @@ where
 
     /// `DUP` (`depth` 1) and `OVER` (`depth` 2): push a copy of the slot
     /// `depth` places from the top, and of its bytes if it has any.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn copy_to_top(&mut self, depth: usize, ip: usize) -> Result<(), RuntimeError> {
         if self.stack_len < depth {
             return Err(RuntimeError {
@@ -2635,7 +2630,7 @@ where
         Ok(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_bool(&mut self, ip: usize) -> Result<bool, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::Bool(value) => Ok(value),
@@ -2643,7 +2638,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_u16(&mut self, ip: usize) -> Result<u16, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::U8(value) | Slot::U16(value) => Ok(value as u16),
@@ -2658,7 +2653,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_u32(&mut self, ip: usize) -> Result<u32, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::U8(value) | Slot::U16(value) | Slot::U32(value) => Ok(value),
@@ -2697,7 +2692,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_handle(&mut self, ip: usize) -> Result<Handle, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::Handle(handle) => Ok(handle),
@@ -3388,7 +3383,7 @@ impl BudgetMeter {
     }
 
     /// Called once per instruction: the whole per-instruction cost.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn count_instruction(&mut self) {
         self.block = self.block.wrapping_add(1);
     }
@@ -3396,7 +3391,7 @@ impl BudgetMeter {
     /// Take back the count of an instruction that did not decode. Only used
     /// when instructions are counted before decoding, so `block` is at least
     /// one here and this never wraps.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn uncount_instruction(&mut self) {
         self.block = self.block.wrapping_sub(1);
     }
@@ -3410,7 +3405,7 @@ impl BudgetMeter {
     /// | block >= remaining | true   | nothing changes; slice stops    |
     ///
     /// At slice entry the block is empty, so only a zero budget stops there.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn budget_is_spent(&mut self) -> bool {
         let block = self.block_as_u32();
         if block >= self.remaining {
@@ -3425,7 +3420,7 @@ impl BudgetMeter {
     /// a 64-bit host a block could in principle exceed `u32::MAX` (a code
     /// slice over 4 GiB); such a block exceeds any budget and saturates any
     /// count, which `u32::MAX` does too.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn block_as_u32(&self) -> u32 {
         u32::try_from(self.block).unwrap_or(u32::MAX)
     }
@@ -3480,7 +3475,7 @@ impl BudgetMeter {
 /// one on purpose. A capability added later is a check point until someone
 /// shows that it never waits, so forgetting to classify one costs a little
 /// time and never a bound.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 const fn returns_at_once(capability_id: u16) -> bool {
     matches!(
         capability_id,
@@ -3514,7 +3509,7 @@ const _: () = {
 ///
 /// The capability is tested first: for the five that return at once this
 /// function costs one comparison and never touches the meter.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn call_is_check_point(
     capability_id: u16,
     next_ip: usize,
@@ -3524,7 +3519,7 @@ fn call_is_check_point(
     !returns_at_once(capability_id) && next_ip < code_len && meter.budget_is_spent()
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn jump(
     ip: &mut usize,
     offset: i8,
@@ -3536,7 +3531,7 @@ fn jump(
     Ok(offset < 0 && meter.budget_is_spent())
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn jump_target(
     next_ip: usize,
     offset: i8,
@@ -3556,7 +3551,7 @@ fn jump_target(
     Ok(target)
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
@@ -3579,7 +3574,7 @@ fn entry_depth(module: &Module<'_>) -> usize {
 }
 
 /// A cursor that has executed nothing: the start of a new run, not a resume.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn is_fresh(cursor: &RunCursor) -> bool {
     #[cfg(feature = "fast-form")]
     if cursor.fast != 0 {
@@ -3607,6 +3602,14 @@ fn is_retryable_dns_udp_exchange_error(kind: RuntimeErrorKind) -> bool {
 #[cfg(test)]
 extern crate std;
 
+/// The one fake HAL, shared with the integration tests and other crates'
+/// tests. See the module's own documentation.
+#[cfg(test)]
+#[path = "../tests/support/fake_hal.rs"]
+mod fake_hal;
+#[cfg(test)]
+use crate as hal_runtime;
+
 /// Every row of the signature table, driven through this interpreter.
 #[cfg(test)]
 mod signature_tests;
@@ -3614,6 +3617,8 @@ mod signature_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_hal::{FakeHal as SharedFake, HalModel};
+    use board_vm_ir::Feature;
     use std::vec;
     use std::vec::Vec;
 
@@ -3693,7 +3698,9 @@ mod tests {
         Matrix,
     }
 
-    struct FakeHal {
+    type FakeHal = SharedFake<FakeHalModel>;
+
+    struct FakeHalModel {
         events: Vec<Event>,
         now_ms: u32,
         rtc_epoch_seconds: u32,
@@ -3709,7 +3716,7 @@ mod tests {
 
     impl FakeHal {
         fn new() -> Self {
-            Self {
+            SharedFake::from_model(FakeHalModel {
                 fault_stop_fails: false,
                 events: Vec::new(),
                 now_ms: 0,
@@ -3719,9 +3726,11 @@ mod tests {
                 udp_read_failures_remaining: 0,
                 sleep_failures_remaining: 0,
                 close_failures: Vec::new(),
-            }
+            })
         }
+    }
 
+    impl FakeHalModel {
         fn close_result(&mut self, kind: CloseKind, token: u32) -> Result<(), HalError> {
             if let Some(index) =
                 self.close_failures
@@ -3738,11 +3747,7 @@ mod tests {
         }
     }
 
-    impl BoardHal for FakeHal {
-        // BVM22 release operations: recorded, and they succeed unless
-        // `close_failures` names them (the release-failure paths are tested
-        // fully in `tests/release_p10.rs`).
-        const PIN_COUNT: u16 = 256;
+    impl HalModel for FakeHalModel {
         fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
             self.events.push(Event::PwmRelease(pin));
             self.close_result(CloseKind::Pwm, pin.into())
@@ -3776,50 +3781,34 @@ mod tests {
             self.events.push(Event::FaultStop);
             !self.fault_stop_fails
         }
-
-        /// No buses: nothing for a bus to hold.
-        fn bus_lines(&self, _kind: crate::BusKind, _bus: u16) -> crate::BusLines {
-            crate::BusLines::NONE
-        }
-
-        fn capabilities(&self) -> CapabilitySet {
-            CapabilitySet::blink_mvp()
-                .with_pwm()
-                .with_adc()
-                .with_dac()
-                .with_i2c()
-                .with_spi()
-                .with_uart()
-                .with_can()
-                .with_rtc()
-                .with_watchdog()
-                .with_storage()
-                .with_network_tcp()
-                .with_network_udp()
-                .with_network_wifi()
-                .with_network_dns()
-                .with_led_matrix()
-        }
-
+        const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart)
+            .with(Feature::Can)
+            .with(Feature::Rtc)
+            .with(Feature::Watchdog)
+            .with(Feature::Storage)
+            .with(Feature::Tcp)
+            .with(Feature::Udp)
+            .with(Feature::Wifi)
+            .with(Feature::Dns)
+            .with(Feature::LedMatrix);
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             self.events.push(Event::Open(pin, mode));
             Ok(pin as u32)
         }
-
         fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
             self.events.push(Event::Write(token, level));
             Ok(())
         }
-
-        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::GpioClose(token));
             self.close_result(CloseKind::Gpio, token)
         }
-
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
             self.events.push(Event::Sleep(duration_ms));
             if self.sleep_failures_remaining != 0 {
@@ -3829,36 +3818,29 @@ mod tests {
             self.now_ms += duration_ms as u32;
             Ok(())
         }
-
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
-
         fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
             self.events.push(Event::PwmWrite(pin, duty));
             Ok(())
         }
-
         fn adc_read(&mut self, pin: u16) -> Result<u16, HalError> {
             self.events.push(Event::AdcRead(pin));
             Ok(0x03ff)
         }
-
         fn dac_write_u12(&mut self, pin: u16, sample: u16) -> Result<(), HalError> {
             self.events.push(Event::DacWriteU12(pin, sample));
             Ok(())
         }
-
         fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::I2cOpen(bus));
             Ok(0x1_2000 | bus as u32)
         }
-
         fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::I2cWriteU8(token, address, byte));
             Ok(())
         }
-
         fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
             self.events.push(Event::I2cWrite(
                 token,
@@ -3867,18 +3849,15 @@ mod tests {
             ));
             Ok(())
         }
-
         fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
             self.events.push(Event::I2cReadU8(token, address));
             Ok(0x5a)
         }
-
         fn i2c_read(&mut self, token: u32, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
             self.events.push(Event::I2cRead(token, address, len));
             ByteBuffer::from_slice(&[0xca, 0xfe, 0x42][..len as usize])
                 .map_err(|_| HalError::UnsupportedMode)
         }
-
         fn i2c_transfer(
             &mut self,
             token: u32,
@@ -3895,12 +3874,10 @@ mod tests {
             ByteBuffer::from_slice(&[0x11, 0x22, 0x33][..read_len as usize])
                 .map_err(|_| HalError::UnsupportedMode)
         }
-
         fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::SpiOpen(bus));
             Ok(0x2_2000 | bus as u32)
         }
-
         fn spi_transfer(
             &mut self,
             token: u32,
@@ -3921,58 +3898,47 @@ mod tests {
             ByteBuffer::from_slice(&response[..read_len as usize])
                 .map_err(|_| HalError::UnsupportedMode)
         }
-
         fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::UartOpen(bus));
             Ok(0x3_2000 | bus as u32)
         }
-
         fn uart_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::UartWrite(token, byte));
             Ok(())
         }
-
         fn uart_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::UartRead(token));
             Ok(0x5a)
         }
-
         fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::CanOpen(bus));
             Ok(0x4_2000 | bus as u32)
         }
-
         fn can_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::CanWrite(token, byte));
             Ok(())
         }
-
         fn can_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::CanRead(token));
             Ok(0x5a)
         }
-
         fn rtc_now(&mut self) -> Result<u32, HalError> {
             self.events.push(Event::RtcNow);
             Ok(self.rtc_epoch_seconds)
         }
-
         fn rtc_set(&mut self, epoch_seconds: u32) -> Result<(), HalError> {
             self.rtc_epoch_seconds = epoch_seconds;
             self.events.push(Event::RtcSet(epoch_seconds));
             Ok(())
         }
-
         fn watchdog_configure(&mut self, timeout_ms: u32) -> Result<(), HalError> {
             self.events.push(Event::WatchdogConfigure(timeout_ms));
             Ok(())
         }
-
         fn watchdog_kick(&mut self) -> Result<(), HalError> {
             self.events.push(Event::WatchdogKick);
             Ok(())
         }
-
         fn storage_write(
             &mut self,
             region: u16,
@@ -3986,7 +3952,6 @@ mod tests {
             ));
             Ok(())
         }
-
         fn storage_read(
             &mut self,
             region: u16,
@@ -4001,12 +3966,10 @@ mod tests {
             }
             ByteBuffer::from_slice(&bytes).map_err(|_| HalError::UnsupportedMode)
         }
-
         fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
             self.events.push(Event::StorageSize(region));
             Ok(8192)
         }
-
         fn network_tcp_open(
             &mut self,
             interface: u16,
@@ -4017,32 +3980,26 @@ mod tests {
                 .push(Event::NetworkTcpOpen(interface, remote_ipv4, remote_port));
             Ok(0x5_2002)
         }
-
         fn network_tcp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::NetworkTcpWrite(token, byte));
             Ok(())
         }
-
         fn network_tcp_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::NetworkTcpRead(token));
             Ok(0x42)
         }
-
         fn network_tcp_connected(&mut self, token: u32) -> Result<bool, HalError> {
             self.events.push(Event::NetworkTcpConnected(token));
             Ok(true)
         }
-
         fn network_tcp_available(&mut self, token: u32) -> Result<bool, HalError> {
             self.events.push(Event::NetworkTcpAvailable(token));
             Ok(true)
         }
-
         fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::NetworkTcpClose(token));
             self.close_result(CloseKind::Tcp, token)
         }
-
         fn network_udp_open(
             &mut self,
             interface: u16,
@@ -4053,17 +4010,14 @@ mod tests {
                 .push(Event::NetworkUdpOpen(interface, remote_ipv4, remote_port));
             Ok(0x6_2003)
         }
-
         fn network_udp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpWrite(token, byte));
             Ok(())
         }
-
         fn network_udp_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::NetworkUdpRead(token));
             Ok(0x43)
         }
-
         fn network_udp_write_bytes(&mut self, token: u32, bytes: &[u8]) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpWriteBytes(
                 token,
@@ -4078,7 +4032,6 @@ mod tests {
             }
             Ok(())
         }
-
         fn network_udp_read_bytes(&mut self, token: u32, len: u8) -> Result<ByteBuffer, HalError> {
             if len as usize > MAX_BYTE_BUFFER_LEN {
                 return Err(HalError::UnsupportedMode);
@@ -4099,17 +4052,14 @@ mod tests {
             }
             ByteBuffer::from_slice(&bytes[..len as usize]).map_err(|_| HalError::UnsupportedMode)
         }
-
         fn network_udp_available(&mut self, token: u32) -> Result<bool, HalError> {
             self.events.push(Event::NetworkUdpAvailable(token));
             Ok(true)
         }
-
         fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpClose(token));
             self.close_result(CloseKind::Udp, token)
         }
-
         fn network_wifi_associate(
             &mut self,
             interface: u16,
@@ -4123,17 +4073,14 @@ mod tests {
             ));
             Ok(3)
         }
-
         fn network_wifi_disconnect(&mut self, interface: u16) -> Result<(), HalError> {
             self.events.push(Event::NetworkWifiDisconnect(interface));
             Ok(())
         }
-
         fn network_wifi_status(&mut self, interface: u16) -> Result<u8, HalError> {
             self.events.push(Event::NetworkWifiStatus(interface));
             Ok(6)
         }
-
         fn network_dns_resolve(
             &mut self,
             interface: u16,
@@ -4145,7 +4092,6 @@ mod tests {
             ));
             Ok(0xc0a8_012a)
         }
-
         fn network_dns_set_server(
             &mut self,
             interface: u16,
@@ -4155,7 +4101,6 @@ mod tests {
                 .push(Event::NetworkDnsSetServer(interface, server_ipv4));
             Ok(())
         }
-
         fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
             self.events.push(Event::LedMatrixFrame(frame));
             Ok(())
@@ -4205,15 +4150,8 @@ mod tests {
             const_pool: &pool,
         };
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
-        let admitted = runtime.hal().capabilities();
         let error = runtime
-            .run_admitted_module_slice(
-                &module,
-                admitted,
-                &mut RunCursor::new(),
-                100,
-                RunEnd::BACKGROUND,
-            )
+            .run_admitted_module_slice(&module, &mut RunCursor::new(), 100, RunEnd::BACKGROUND)
             .unwrap_err();
         assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch);
         // The fault released everything, locals included.
@@ -7315,63 +7253,7 @@ mod tests {
     /// close a TCP socket or reboot into its bootloader must not appear to.
     #[test]
     fn a_board_that_implements_only_the_required_methods_refuses_the_rest() {
-        struct BareHal;
-        impl BoardHal for BareHal {
-            // BVM22 release operations. This fake drives no real pins, so there is
-            // nothing to return to a safe state.
-            const PIN_COUNT: u16 = 256;
-            fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn led_matrix_release(&mut self) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn fault_stop(&mut self) -> bool {
-                true
-            }
-
-            /// No buses: nothing for a bus to hold.
-            fn bus_lines(&self, _kind: crate::BusKind, _bus: u16) -> crate::BusLines {
-                crate::BusLines::NONE
-            }
-
-            fn capabilities(&self) -> CapabilitySet {
-                CapabilitySet::blink_mvp()
-            }
-            fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-                Ok(1)
-            }
-            fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-                Ok(Level::Low)
-            }
-            fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn now_ms(&self) -> u32 {
-                0
-            }
-        }
+        use crate::fake_hal::BareHal;
         let mut hal = BareHal;
         // The release operations have no defaults: these are BareHal's own
         // answers, and a board that drives nothing has nothing to release.
@@ -7396,7 +7278,7 @@ mod tests {
         assert_eq!(hal.gpio_close(1), Ok(()));
         assert_eq!(hal.sleep_ms(1), Ok(()));
         assert_eq!(hal.now_ms(), 0);
-        assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
+        assert_eq!(BareHal::FEATURES, FeatureSet::blink_mvp());
     }
 
     // -----------------------------------------------------------------

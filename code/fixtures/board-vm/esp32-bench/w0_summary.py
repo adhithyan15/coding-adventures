@@ -35,6 +35,7 @@ import sys
 from pathlib import Path
 
 import analyze
+from board_text import printable
 
 CPU_HZ_RE = re.compile(r"#BVMBOOT .*?cpu_hz=(\d+)")
 
@@ -109,10 +110,14 @@ class Logs:
                 chunk.append(line)
         if chunk:
             self.reject(name, chunk)
-        return "".join(line.decode("utf-8", "replace") + "\n" for line in kept)
+        # Parsed and printed from here on, so escaped here (the sums above
+        # were taken over the bytes as sent).
+        return printable(
+            "".join(line.decode("utf-8", "replace") + "\n" for line in kept)
+        )
 
     def reject(self, name, chunk):
-        first = chunk[0][:40].decode("latin-1")
+        first = printable(chunk[0][:40].decode("latin-1"))
         # A damaged boot line can carry a MAC or unique ID: name the kind only.
         self.rejected.append(f"{self.board}/{name}.log: {first.split(' ')[0]}")
 

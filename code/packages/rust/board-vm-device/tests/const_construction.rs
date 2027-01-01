@@ -13,75 +13,30 @@
 //! (a regression is a compile error here), and `set_board_nonce` changes the
 //! nonce HELLO reports and nothing else.
 
+#![allow(clippy::declare_interior_mutable_const)]
+
 mod common;
+
+// Building in a `const` is what these tests are about. Each use of one is a
+// fresh value (the fake has a journal, which has interior mutability).
 
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, DeviceStreamEndpoint, BLINK_MVP_CAPABILITIES,
 };
-use board_vm_ir::CapabilitySet;
 use board_vm_protocol::*;
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Runtime};
+use board_vm_runtime::{BoardHal, Runtime};
 use common::*;
 
+type ConstHal = FakeHal<ConstHalModel>;
+
 /// A HAL with no state, so it can be built in a `const`.
-struct ConstHal;
+struct ConstHalModel;
 
-impl BoardHal for ConstHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
+// A `const` on purpose: firmware builds its device from one.
+#[allow(non_upper_case_globals)]
+const ConstHal: ConstHal = FakeHal::new_with(ConstHalModel);
 
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
-    fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-        Ok(1)
-    }
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Ok(Level::Low)
-    }
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
-    }
-}
+impl HalModel for ConstHalModel {}
 
 /// A stream with no state, for the endpoint's `const` constructor.
 struct NoStream;

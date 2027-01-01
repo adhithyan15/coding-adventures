@@ -233,3 +233,73 @@ pub fn module_digests(b: &dyn BrickProof) -> Result<Vec<(String, String)>, Strin
     }
     Ok(out)
 }
+
+/// # The structural lint of an asynchronous pin (ING05 4.1 and 9.8)
+///
+/// Simulation and SAT compare *values*; neither can see that a pin reached logic **without going
+/// through two flip-flops**, if the logic then happens to compute the right thing.  So the shape
+/// is checked on the flat netlist itself.  For every bit of the input port `port`:
+///
+/// ```text
+///   pin ──► D [flop A] Q ──► D [flop B] Q ──► (anything)
+///
+///   pin:    read by exactly one flop, as its D; by no cell, no output, no other flop pin
+///   A's Q:  read by exactly one flop, as its D; by no cell and no output
+///   A != B
+/// ```
+///
+/// Two-valued semantics cannot say anything about metastability; this is a structural claim only,
+/// under `gate.sequential.ideal-dff` and `gate.cdc.async-input-synchronised`.
+pub fn check_synchronised_input(net: &FlatNetlist, port: &str) -> Result<(), String> {
+    let mut first = 2u64; // ids 0 and 1 are the constants; input bits follow in port order
+    let mut bits = None;
+    for p in &net.inputs {
+        if p.name == port {
+            bits = Some((first, u64::from(p.width)));
+        }
+        first += u64::from(p.width);
+    }
+    let (start, width) = bits.ok_or_else(|| format!("no input port `{port}`"))?;
+    let q0 = net.first_flop_id();
+    for k in 0..width {
+        let pin = u32::try_from(start + k).map_err(|_| "id out of range".to_string())?;
+        let stage_one = only_flop_reading(net, pin, &format!("{port}[{k}]"))?;
+        let q_one = u32::try_from(q0 + stage_one as u64).map_err(|_| "id out of range")?;
+        let stage_two = only_flop_reading(net, q_one, &format!("stage one of {port}[{k}]"))?;
+        if stage_one == stage_two {
+            return Err(format!("{port}[{k}]: one flop feeds itself"));
+        }
+    }
+    Ok(())
+}
+
+/// The index of the one flop whose `D` is `id`, when nothing else reads `id`.
+fn only_flop_reading(net: &FlatNetlist, id: u32, what: &str) -> Result<usize, String> {
+    if net.cells.iter().any(|c| c.ins.contains(&id)) {
+        return Err(format!("{what} reaches combinational logic"));
+    }
+    if net.outputs.iter().any(|o| o.bits.contains(&id)) {
+        return Err(format!("{what} reaches an output port"));
+    }
+    if net
+        .flops
+        .iter()
+        .any(|f| f.clk == id || f.r == Some(id) || f.s == Some(id))
+    {
+        return Err(format!("{what} drives a clock, reset or set pin"));
+    }
+    let readers: Vec<usize> = net
+        .flops
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.d == id)
+        .map(|(k, _)| k)
+        .collect();
+    match readers[..] {
+        [one] => Ok(one),
+        _ => Err(format!(
+            "{what} must be the D of exactly one flop, and is the D of {}",
+            readers.len()
+        )),
+    }
+}

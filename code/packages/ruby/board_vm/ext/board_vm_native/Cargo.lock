@@ -24,6 +24,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-asm"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+]
+
+[[package]]
 name = "board-vm-bluetooth"
 version = "0.1.0"
 dependencies = [
@@ -31,6 +38,23 @@ dependencies = [
  "board-vm-protocol",
  "board-vm-stream",
  "objc-bridge",
+]
+
+[[package]]
+name = "board-vm-cli"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-eject",
+ "board-vm-esp-rom",
+ "board-vm-host",
+ "board-vm-language-core",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+ "board-vm-targets",
+ "board-vm-tcp",
 ]
 
 [[package]]
@@ -51,6 +75,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-eject"
+version = "0.1.0"
+dependencies = [
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-protocol",
+]
+
+[[package]]
 name = "board-vm-esp-rom"
 version = "0.1.0"
 dependencies = [
@@ -64,6 +97,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 
@@ -92,11 +126,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-line-backend"
+version = "0.1.0"
+dependencies = [
+ "board-vm-runtime",
+]
+
+[[package]]
+name = "board-vm-loopback"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-native-ruby"
 version = "0.1.0"
 dependencies = [
  "board-vm-host",
  "board-vm-language-core",
+ "board-vm-session",
  "ruby-bridge",
 ]
 
@@ -106,6 +157,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 
@@ -118,6 +170,32 @@ name = "board-vm-runtime"
 version = "0.1.0"
 dependencies = [
  "board-vm-ir",
+]
+
+[[package]]
+name = "board-vm-serial"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-protocol",
+ "board-vm-stream",
+ "libc",
+ "serialport",
+]
+
+[[package]]
+name = "board-vm-session"
+version = "0.1.0"
+dependencies = [
+ "board-vm-asm",
+ "board-vm-cli",
+ "board-vm-client",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+ "board-vm-stream",
 ]
 
 [[package]]
@@ -136,6 +214,14 @@ dependencies = [
  "board-vm-esp32",
  "board-vm-pico",
  "board-vm-uno-r4",
+]
+
+[[package]]
+name = "board-vm-tcp"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-stream",
 ]
 
 [[package]]

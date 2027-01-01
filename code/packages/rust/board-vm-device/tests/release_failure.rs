@@ -20,16 +20,18 @@ mod common;
 
 use board_vm_device::{BoardVmDevice, DeviceDescriptor, ERROR_BOARD_FAULT};
 use board_vm_ir::{
-    CapabilitySet, Op, CAP_GPIO_OPEN, CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_OPEN,
+    Feature, FeatureSet, Op, CAP_GPIO_OPEN, CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_OPEN,
     CAP_TIME_SLEEP_MS,
 };
 use board_vm_protocol::*;
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
-use common::{assemble, crc32, module};
+use board_vm_runtime::{GpioMode, HalError};
+use common::{assemble, crc32, module, FakeHal, HalModel};
+
+type DeadSocketBoard = FakeHal<DeadSocketBoardModel>;
 
 /// GPIO and TCP, with a TCP close that fails while `dead_socket` is set.
 #[derive(Default)]
-struct DeadSocketBoard {
+struct DeadSocketBoardModel {
     dead_socket: bool,
     /// `gpio_close` fails and the pin stays driven.
     dead_pin: bool,
@@ -43,29 +45,8 @@ struct DeadSocketBoard {
     socket_closes: u32,
 }
 
-impl BoardHal for DeadSocketBoard {
+impl HalModel for DeadSocketBoardModel {
     const PIN_COUNT: u16 = 32;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
     /// Undrives every pin; cannot reach the socket.
     fn fault_stop(&mut self) -> bool {
         self.fault_stops += 1;
@@ -75,23 +56,10 @@ impl BoardHal for DeadSocketBoard {
         self.driven_pins.clear();
         true
     }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp().with_network_tcp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp().with(Feature::Tcp);
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.driven_pins.push(pin);
         Ok(u32::from(pin))
-    }
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Ok(Level::Low)
     }
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         if self.dead_pin {
@@ -99,12 +67,6 @@ impl BoardHal for DeadSocketBoard {
         }
         self.driven_pins.retain(|&pin| u32::from(pin) != token);
         Ok(())
-    }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
     fn network_tcp_open(&mut self, _interface: u16, _ip: u32, _port: u16) -> Result<u32, HalError> {
         self.open_sockets += 1;
@@ -163,10 +125,10 @@ fn device() -> Device {
     };
     BoardVmDevice::new(
         descriptor,
-        DeadSocketBoard {
+        FakeHal::from_model(DeadSocketBoardModel {
             dead_socket: true,
-            ..DeadSocketBoard::default()
-        },
+            ..Default::default()
+        }),
     )
 }
 
@@ -344,11 +306,11 @@ fn reset_vm_reports_a_pin_the_fault_stop_could_not_undrive() {
     };
     let mut device: Device = BoardVmDevice::new(
         descriptor,
-        DeadSocketBoard {
+        FakeHal::from_model(DeadSocketBoardModel {
             dead_pin: true,
             stop_fails: true,
-            ..DeadSocketBoard::default()
-        },
+            ..Default::default()
+        }),
     );
     upload(&mut device, &pin_and_socket_module());
     assert_eq!(

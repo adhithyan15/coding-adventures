@@ -9,7 +9,7 @@
 mod common;
 
 use board_vm_device::{ERROR_INVALID_BYTECODE, ERROR_PAYLOAD_TOO_LARGE};
-use board_vm_ir::{CapabilitySet, Op, CAP_GPIO_OPEN, CAP_PWM_WRITE, MAX_LOCALS};
+use board_vm_ir::{FeatureSet, Op, CAP_GPIO_OPEN, CAP_PWM_WRITE, MAX_LOCALS};
 use board_vm_protocol::*;
 use board_vm_runtime::HalError;
 use common::*;
@@ -187,7 +187,7 @@ fn hostile_upload_envelopes_are_refused() {
 
 /// Every module that must not be admitted: PROGRAM_END answers ERROR, RUN
 /// answers ERROR, and the board never hears about it.
-fn assert_refused(board: FakeBoard, name: &str, program: &[u8]) {
+fn assert_refused<const BITS: u64>(board: FakeBoard<BITS>, name: &str, program: &[u8]) {
     let mut device = device_with(board);
     let frames = upload_frames(program);
     let (end, setup) = frames.split_last().unwrap();
@@ -274,21 +274,18 @@ fn invalid_modules_and_unsupported_capabilities_are_refused_before_running() {
         ),
     ];
     for (name, program) in &cases {
-        assert_refused(FakeBoard::default(), name, program);
+        assert_refused(FakeBoard::<FROM_MODEL>::default(), name, program);
     }
     for (name, id) in [
         ("capability the board lacks", CAP_PWM_WRITE),
         ("unassigned capability id", 0xFFFF),
     ] {
         let program = module(0, 8, &with(&[Op::CallU16(id)]), &[]);
-        assert_refused(FakeBoard::default(), name, &program);
+        assert_refused(FakeBoard::<FROM_MODEL>::default(), name, &program);
     }
 
     // A board with no capabilities at all refuses even blink.
-    let bare = FakeBoard {
-        capabilities: Some(CapabilitySet::empty()),
-        ..FakeBoard::default()
-    };
+    let bare: FakeBoard<{ FeatureSet::EMPTY.bits() }> = FakeHal::default();
     assert_refused(bare, "board without gpio", &blink_module());
 }
 

@@ -50,11 +50,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_vm_ir::{encode_op, CapabilitySet, Op, *};
+use board_vm_ir::{encode_op, Feature, FeatureSet, Op, *};
 use board_vm_runtime::{
     BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus,
     Runtime, RuntimeError, RuntimeErrorKind,
 };
+
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 /// What the injected call does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,9 +103,11 @@ enum Socket {
     Dns,
 }
 
+type PinHal = FakeHal<PinHalModel>;
+
 /// A board whose every pin and controller state is observable.
 #[derive(Default)]
-struct PinHal {
+struct PinHalModel {
     /// (pin, how it is driven) for every pin output not in the safe state.
     /// One pin can carry a PWM and a DAC output at once.
     pins: BTreeSet<(u16, Pin)>,
@@ -133,11 +140,9 @@ struct PinHal {
     releases: u32,
     /// Calls the HAL could not attribute to anything it handed out.
     misuse: BTreeSet<u32>,
-    /// What `capabilities()` answers instead of the full set, if set.
-    capabilities: Option<CapabilitySet>,
 }
 
-impl PinHal {
+impl PinHalModel {
     /// The injected failure, if this call is the failing one.
     fn failure(&mut self) -> Option<Failure> {
         let index = self.calls;
@@ -284,26 +289,19 @@ impl PinHal {
     }
 }
 
-impl BoardHal for PinHal {
+impl HalModel for PinHalModel {
     const PIN_COUNT: u16 = 40;
-
-    fn capabilities(&self) -> CapabilitySet {
-        if let Some(capabilities) = self.capabilities {
-            return capabilities;
-        }
-        CapabilitySet::blink_mvp()
-            .with_pwm()
-            .with_dac()
-            .with_led_matrix()
-            .with_i2c()
-            .with_spi()
-            .with_uart()
-            .with_can()
-            .with_network_tcp()
-            .with_network_udp()
-            .with_network_dns()
-    }
-
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Dac)
+        .with(Feature::LedMatrix)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::Can)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Dns);
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         // A port's failing open attaches nothing (its own contract test),
         // or, if its undoing failed too, has run its fault-stop hook.
@@ -343,10 +341,6 @@ impl BoardHal for PinHal {
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         self.enter()
     }
-    fn now_ms(&self) -> u32 {
-        0
-    }
-
     fn pwm_write(&mut self, pin: u16, _duty: u16) -> Result<(), HalError> {
         self.drive(pin, Pin::Pwm)
     }
@@ -382,7 +376,6 @@ impl BoardHal for PinHal {
     fn can_write(&mut self, token: u32, _byte: u8) -> Result<(), HalError> {
         self.use_bus(token, Bus::Can)
     }
-
     // The release operations under test.
     fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
         self.release_pin(pin, Pin::Pwm)
@@ -411,7 +404,6 @@ impl BoardHal for PinHal {
     fn can_close(&mut self, token: u32) -> Result<(), HalError> {
         self.close_bus(token, Bus::Can)
     }
-
     fn network_tcp_open(&mut self, _interface: u16, _ip: u32, _port: u16) -> Result<u32, HalError> {
         self.open_socket(Socket::Tcp)
     }
@@ -449,11 +441,6 @@ impl BoardHal for PinHal {
         self.stop_everything();
         true
     }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
 }
 
 /// Twelve handle slots: the full menu holds ten at once.
@@ -489,8 +476,7 @@ fn run(
         code,
         const_pool: POOL,
     };
-    let admitted = vm.hal().capabilities();
-    vm.run_admitted_module_slice(&module, admitted, cursor, budget, end)
+    vm.run_admitted_module_slice(&module, cursor, budget, end)
 }
 
 /// Where a run of `code` stops with nothing injected: the offset of the
@@ -861,10 +847,10 @@ fn sweep_on(code: &[u8], label: &str, board: fn() -> PinHal) -> usize {
             for at in 0..calls {
                 for failure in FAILURES {
                     let ctx = format!("{label} {end:?} budget {budget} call {at} {failure:?}");
-                    let mut vm = Vm::new(PinHal {
+                    let mut vm = Vm::new(FakeHal::from_model(PinHalModel {
                         fail_at: Some((at, failure)),
-                        ..board()
-                    });
+                        ..std::mem::take(&mut board().model)
+                    }));
                     check(&mut vm, code, budget, end, &ctx);
                     cases += 1;
                 }
@@ -911,10 +897,10 @@ fn generated_programs_are_released_by_every_ending() {
 #[test]
 fn a_write_that_fails_before_it_drives_is_released_with_ok() {
     fn board() -> PinHal {
-        PinHal {
+        FakeHal::from_model(PinHalModel {
             fail_before_drive: true,
-            ..PinHal::default()
-        }
+            ..Default::default()
+        })
     }
     for tail in [Tail::Halt, Tail::Spin, Tail::TypeFault] {
         let code = program(&STEPS, tail);
@@ -928,12 +914,12 @@ fn a_write_that_fails_before_it_drives_is_released_with_ok() {
 /// what the contract rules out, not something the runtime can repair.
 #[test]
 fn a_hal_that_refuses_to_release_what_it_never_drove_locks_the_board() {
-    let mut vm = Vm::new(PinHal {
+    let mut vm = Vm::new(FakeHal::from_model(PinHalModel {
         fail_before_drive: true,
         strict_release: true,
         fail_at: Some((0, Failure::Error(HalError::BoardFault))),
-        ..PinHal::default()
-    });
+        ..Default::default()
+    }));
     let code = assemble(&[
         Op::PushU16(3),
         Op::PushU16(1),
@@ -1000,13 +986,13 @@ fn a_fault_stop_that_fails_is_reported_as_pins_still_driven() {
         Op::Halt,
     ]);
     for stop_fails in [false, true] {
-        let mut vm = Vm::new(PinHal {
+        let mut vm = Vm::new(FakeHal::from_model(PinHalModel {
             strict_release: true,
             // Call 0 is the write; call 1, the release, fails.
             fail_at: Some((1, Failure::Error(HalError::BoardFault))),
             stop_fails,
-            ..PinHal::default()
-        });
+            ..Default::default()
+        }));
         run(&mut vm, &code, &mut RunCursor::new(), 10, keep).unwrap();
         assert!(vm.release_all().is_err());
         assert!(vm.cleanup_pending());
@@ -1241,8 +1227,8 @@ fn a_second_open_of_a_live_pin_or_bus_is_refused_before_the_hal() {
     assert_eq!(report.status, RunStatus::Halted);
 }
 
-/// A paused background run whose resume fails validation (the board's
-/// capabilities changed under it) is over, so it is released like a fault
+/// A paused background run whose resume fails validation (its caller handed
+/// the cursor a different module) is over, so it is released like a fault
 /// and its cursor reset; a new run that fails validation changes nothing.
 #[test]
 fn a_resume_refused_by_validation_releases_the_paused_run() {
@@ -1253,6 +1239,10 @@ fn a_resume_refused_by_validation_releases_the_paused_run() {
     bytes.extend_from_slice(&code);
     bytes.push(0);
     let module = parse_module(&bytes).unwrap();
+    // The same header over a call no board runs, so validation refuses it.
+    let mut refused = MODULE_MAGIC.to_vec();
+    refused.extend([MODULE_VERSION, 0, 8, 0, 3, 0x40, 0xff, 0x00, 0]);
+    let refused = parse_module(&refused).unwrap();
     let background = RunEnd {
         background: true,
         keep: false,
@@ -1264,16 +1254,14 @@ fn a_resume_refused_by_validation_releases_the_paused_run() {
         .unwrap();
     assert_eq!(report.status, RunStatus::BudgetExceeded);
     assert!(vm.holds_resources() && !vm.hal().is_safe());
-    // The board no longer offers GPIO: the resume is refused and released.
-    vm.hal_mut().capabilities = Some(CapabilitySet::empty());
+    // The resume is refused and released.
     let error = vm
-        .run_module_slice(&module, &mut cursor, 40, background)
+        .run_module_slice(&refused, &mut cursor, 40, background)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
     assert_eq!(cursor, RunCursor::new(), "the refused resume is over");
     assert_released(&vm, "refused resume");
     // A fresh run refused by validation leaves a kept state alone.
-    vm.hal_mut().capabilities = None;
     let keep = RunEnd {
         background: false,
         keep: true,
@@ -1287,10 +1275,9 @@ fn a_resume_refused_by_validation_releases_the_paused_run() {
     ]);
     vm.run_code_slice(&held, &mut RunCursor::new(), 10, keep)
         .unwrap();
-    vm.hal_mut().capabilities = Some(CapabilitySet::empty());
     let releases = vm.hal().releases;
     let error = vm
-        .run_module_slice(&module, &mut RunCursor::new(), 40, keep)
+        .run_module_slice(&refused, &mut RunCursor::new(), 40, keep)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
     assert_eq!(vm.hal().releases, releases, "a refused new run released");

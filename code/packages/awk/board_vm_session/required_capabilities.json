@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "awk/board_vm_session",
+  "capabilities": [
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sh, mkdir, mkfifo, rm, rmdir, mv, cat, sleep, kill and the board-vm-session program the caller names",
+      "justification": "src/bvm.awk: the package exists to drive that program over pipes, with a watchdog because AWK has no read timeout. experiments/check_workloads also runs od, cargo and the bench's bvm-bench."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "a private mode-700 directory inside the caller's tmpdir, holding two FIFOs and the watchdog's small files",
+      "justification": "src/bvm.awk, removed on close and by the watchdog if AWK dies. experiments/iterate.awk also writes the one CSV the caller names, and check_workloads writes into the scratch directory the caller names."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the files in that directory",
+      "justification": "src/bvm.awk reads the response FIFO, the exit status and the watchdog's mark. check_workloads reads the modules it emitted."
+    }
+  ],
+  "justification": "The session command and the temp directory are always the caller's: nothing is looked up or hard-coded."
+}

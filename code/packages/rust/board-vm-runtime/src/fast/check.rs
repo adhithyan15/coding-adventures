@@ -23,7 +23,7 @@
 use board_vm_ir::{
     collect_required_capabilities, decode_next,
     signature::{call_signature, CallResult, TypeSet},
-    CapabilitySet, Module, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    FeatureSet, Module, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, MAX_BYTE_BUFFER_LEN, MAX_LOCALS,
 };
 
@@ -477,7 +477,7 @@ impl Checker<'_> {
 /// Check the image in `words`, which claims to be a translation of `module`.
 pub fn check(
     module: &Module<'_>,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
     port: Port,
     words: &[u32],
     workspace: &mut CheckWorkspace,
@@ -496,7 +496,7 @@ pub fn check(
         calls: &calls[..count.min(calls.len())],
     };
     let mut marks = Marks(starts);
-    if checker.calls.iter().any(|&id| !capabilities.supports(id)) {
+    if checker.calls.iter().any(|&id| !capabilities.runs_call(id)) {
         return Err(CheckError::Call);
     }
     let mut instructions = 0u32;

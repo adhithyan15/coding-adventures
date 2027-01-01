@@ -31,21 +31,28 @@
 //! the short cases are covered completely rather than by luck.
 
 use board_vm_ir::{
-    encode_op, validate, CapabilitySet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
+    encode_op, validate, FeatureSet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
     CAP_GPIO_WRITE, CAP_PWM_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
     FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeError,
+    GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeError,
     RuntimeErrorKind,
 };
+
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 const STACK: usize = 4;
 const HANDLES: usize = 4;
 
+type LoggingHal = FakeHal<LoggingHalModel>;
+
 /// A GPIO-and-time board that logs every call and can be told to fail one.
 #[derive(Default)]
-struct LoggingHal {
+struct LoggingHalModel {
     /// Every call received, in order; a refused run must add nothing.
     calls: u32,
     /// Fail the call whose number (counting from 1) is this.
@@ -53,7 +60,7 @@ struct LoggingHal {
     next_token: u32,
 }
 
-impl LoggingHal {
+impl LoggingHalModel {
     fn enter(&mut self) -> Result<(), HalError> {
         self.calls += 1;
         if self.fail_at == Some(self.calls) {
@@ -64,43 +71,7 @@ impl LoggingHal {
     }
 }
 
-impl BoardHal for LoggingHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+impl HalModel for LoggingHalModel {
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.enter()?;
         self.next_token += 1;
@@ -117,9 +88,6 @@ impl BoardHal for LoggingHal {
     }
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         self.enter()
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
 }
 
@@ -318,13 +286,7 @@ fn admitted(rng: &mut Rng) -> (u8, Vec<u8>) {
             0
         };
         let code = random_code(rng);
-        if validate(
-            &module(flags, &code),
-            CapabilitySet::blink_mvp(),
-            STACK as u8,
-        )
-        .is_ok()
-        {
+        if validate(&module(flags, &code), FeatureSet::blink_mvp(), STACK as u8).is_ok() {
             return (flags, code);
         }
     }
@@ -394,13 +356,7 @@ fn p2_every_pair_of_short_runs_is_started_or_refused_by_the_rule() {
         for body in bodies {
             for flags in [0, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES] {
                 let code = encode(body);
-                if validate(
-                    &module(flags, &code),
-                    CapabilitySet::blink_mvp(),
-                    STACK as u8,
-                )
-                .is_ok()
-                {
+                if validate(&module(flags, &code), FeatureSet::blink_mvp(), STACK as u8).is_ok() {
                     out.push((flags, code));
                 }
             }

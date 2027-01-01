@@ -13,7 +13,7 @@ mod firmware {
         FLAG_RESPONSE_REQUIRED, RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN,
     };
     use board_vm_runtime::Level;
-    use board_vm_uno_r4::{UnoR4Board, UnoR4Device, UNO_R4_VM_RUNTIME_ID};
+    use board_vm_uno_r4::{UnoR4Board, UnoR4Device, Wifi, UNO_R4_VM_RUNTIME_ID};
     use board_vm_uno_r4_firmware::{
         scripted_probe_stream::ProbeStream, uno_r4_wifi_backend::UnoR4WifiLedBackend,
         EMBEDDED_BLINK_MODULE, SMOKE_INSTRUCTION_BUDGET,
@@ -45,7 +45,7 @@ mod firmware {
     }
 
     fn serve_request(
-        device: &mut UnoR4Device<UnoR4WifiLedBackend>,
+        device: &mut UnoR4Device<Wifi, UnoR4WifiLedBackend>,
         request_wire: &[u8],
         raw_response: &mut [u8],
     ) -> Result<usize, ()> {
@@ -72,7 +72,7 @@ mod firmware {
     }
 
     fn serve_and_expect<'a>(
-        device: &mut UnoR4Device<UnoR4WifiLedBackend>,
+        device: &mut UnoR4Device<Wifi, UnoR4WifiLedBackend>,
         message_type: MessageType,
         expected_type: MessageType,
         request_id: u16,
@@ -101,7 +101,7 @@ mod firmware {
         !crc
     }
 
-    fn run_probe(device: &mut UnoR4Device<UnoR4WifiLedBackend>) -> bool {
+    fn run_probe(device: &mut UnoR4Device<Wifi, UnoR4WifiLedBackend>) -> bool {
         let mut payload = [0u8; 128];
         let mut raw_response = [0u8; 256];
 

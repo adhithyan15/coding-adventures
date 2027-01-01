@@ -1,0 +1,26 @@
+[
+  {
+    "path": "pomsky-lib/src/exprs/char_class/mod.rs",
+    "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/exprs/char_class/mod.rs",
+    "bytes": 18491,
+    "sha256": "632b5d96a0fa701eb3ba0eae2c6913135d88159c539dae63ff25ea864e9fbf6d"
+  },
+  {
+    "path": "pomsky-lib/src/exprs/char_class/char_set_item.rs",
+    "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/exprs/char_class/char_set_item.rs",
+    "bytes": 5665,
+    "sha256": "d21506e4bd68b690254d4241cefe9e0e03a19154581f0eb37936dec9fa2acf03"
+  },
+  {
+    "path": "pomsky-syntax/src/exprs/char_class/char_group.rs",
+    "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-syntax/src/exprs/char_class/char_group.rs",
+    "bytes": 7222,
+    "sha256": "bbca5a012da13f76e2584817b387c5db5a81c1540970f8d75e7f45503830c7b1"
+  },
+  {
+    "path": "pomsky-lib/src/unicode_set.rs",
+    "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/unicode_set.rs",
+    "bytes": 6352,
+    "sha256": "c323a63b4f021c5baeee132568cec25922e2386877980c05039e74859e1a679b"
+  }
+]

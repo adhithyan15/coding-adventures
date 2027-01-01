@@ -19,6 +19,8 @@
 
 use core::ptr::{addr_of, addr_of_mut};
 
+mod flash;
+
 // Link the Board VM half (its #[no_mangle] functions and panic handler).
 #[cfg(any(feature = "live", feature = "embedded"))]
 use board_vm_bench_firmware as _;
@@ -28,9 +30,19 @@ use rp2040_hal::{self as hal, pac, Clock};
 use usb_device::{class_prelude::UsbBusAllocator, prelude::*};
 use usbd_serial::SerialPort;
 
+/// The second-stage boot loader, which decides how the flash is read for as
+/// long as the image runs.
+///
+/// The Pico's flash is a Winbond W25Q-series quad chip, and this is the
+/// stage pico-sdk picks for the board: quad reads at `clk_sys` / 2, 62.5 MHz
+/// at 125 MHz. The generic stage used before (`03h`, one data line) is also
+/// built at `clk_sys` / 2 by `rp2040-boot2`, and `03h` is only specified up
+/// to 50 MHz on this chip: it ran out of specification (issue #24200).
+/// A change here must be read back from the board (the boot line's
+/// `flash_hz=` and `flash_mode=`), and build.sh refuses another choice.
 #[link_section = ".boot2"]
 #[used]
-pub static BOOT2: [u8; 256] = rp2040_boot2::BOOT_LOADER_GENERIC_03H;
+pub static BOOT2: [u8; 256] = rp2040_boot2::BOOT_LOADER_W25Q080;
 
 const XTAL_HZ: u32 = 12_000_000;
 const SIO_FUNCSEL: u8 = 5;
@@ -157,6 +169,28 @@ pub extern "C" fn port_cycles() -> u32 {
 #[no_mangle]
 pub extern "C" fn port_cpu_hz() -> u32 {
     unsafe { CPU_HZ }
+}
+
+/// The core running this code, from SIO's CPUID (0 or 1).
+#[no_mangle]
+pub extern "C" fn port_core() -> u32 {
+    // SAFETY: a read of a register that exists on every RP2040.
+    unsafe { (*pac::SIO::ptr()).cpuid().read().bits() }
+}
+
+/// The flash clock and width, read from the SSI (core/bench_port.h).
+#[no_mangle]
+pub extern "C" fn port_flash_hz() -> u32 {
+    // SAFETY: a read of a register that exists on every RP2040.
+    let baudr = unsafe { (*pac::XIP_SSI::ptr()).baudr().read().bits() };
+    flash::hz(baudr, port_cpu_hz())
+}
+
+#[no_mangle]
+pub extern "C" fn port_flash_mode() -> *const u8 {
+    // SAFETY: as above.
+    let ctrlr0 = unsafe { (*pac::XIP_SSI::ptr()).ctrlr0().read().bits() };
+    flash::mode(ctrlr0).as_ptr()
 }
 
 #[no_mangle]
@@ -311,6 +345,20 @@ pub unsafe extern "C" fn port_info(buf: *mut u8, cap: usize) -> usize {
         buf: core::slice::from_raw_parts_mut(buf, cap),
         len: 0,
     };
+    // The four registers that decide how flash is read (BVM21a, "Flash clock
+    // and read mode"): the SSI's baud divider and two read-format registers,
+    // and XIP_CTRL, whose EN bit says whether the XIP cache is on. They, not
+    // the second stage's bytes, are what two Pico images must agree on.
+    let ssi = &*pac::XIP_SSI::ptr();
+    let xip = &*pac::XIP_CTRL::ptr();
+    let _ = write!(
+        out,
+        " ssi_baudr={} ssi_ctrlr0={} ssi_spi_ctrlr0={} xip_ctrl={}",
+        ssi.baudr().read().bits(),
+        ssi.ctrlr0().read().bits(),
+        ssi.spi_ctrlr0().read().bits(),
+        xip.ctrl().read().bits()
+    );
     let _ = write!(
         out,
         " chip=RP2040 chip_id={chip_id:08x} rom_version={} sdk=rp2040-hal-0.10",

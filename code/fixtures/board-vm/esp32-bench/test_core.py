@@ -56,6 +56,9 @@ def build(workdir: Path, mode: str, core: Path, extra: str = "") -> Path:
     config = CONFIG.format(mode=mode.upper(), name=mode) + extra
     (workdir / "bench_config.h").write_text(config)
     exe = workdir / f"core-{mode}"
+    # The split driver calls bench_workload() from core_check.c, which then
+    # needs the same definitions on the command line as in the header.
+    flags = ["-DBVM_CHECK_SPLIT"] if "BVM_CHECK_SPLIT" in extra else []
     subprocess.run(
         [
             "cc",
@@ -64,6 +67,7 @@ def build(workdir: Path, mode: str, core: Path, extra: str = "") -> Path:
             "-Wall",
             "-Wextra",
             "-Werror",
+            *flags,
             "-I",
             str(workdir),
             "-I",
@@ -123,6 +127,68 @@ class CoreTests(unittest.TestCase):
         exe = build(d, "native", HERE / "core" / "bench_core.c", define)
         boot = [t for t in chunks(run(exe, b"\x00#I\n")) if t.startswith("#BVMBOOT")]
         self.assertIn(" extra_features=small-endpoint", boot[0])
+
+    def test_fast_trace_is_witnessed_and_fallback_refuses_collection(self):
+        for falls_back in (False, True):
+            with self.subTest(falls_back=falls_back):
+                d = Path(self.tmp.name) / f"fast-{falls_back}"
+                d.mkdir()
+                flags = (
+                    "#define BVM_BENCH_EMBEDDED_FAST 1\n"
+                    "#define BVM_CHECK_FAKE_EMBEDDED 1\n"
+                )
+                if falls_back:
+                    flags += "#define BVM_CHECK_FAST_FALLBACK 1\n"
+                exe = build(d, "embedded", HERE / "core" / "bench_core.c", flags)
+                texts = chunks(run(exe, b"\x00#T 2\n"))
+                traces = [t for t in texts if t.startswith("#BVMTRACE")]
+                self.assertEqual(len(traces), 1 if falls_back else 2)
+                self.assertTrue(all(" ran_in=fast\n" in t for t in traces))
+                self.assertEqual(
+                    texts[-1],
+                    "#BVMERR embedded trial did not run fast or release failed"
+                    if falls_back else "#BVMDONE",
+                )
+
+    def test_the_boot_line_names_the_core(self):
+        boot = [t for t in chunks(run(self.exe["native"], b"\x00#I\n"))]
+        self.assertIn(" core=1 ", next(t for t in boot if t.startswith("#BVMBOOT")))
+
+    def test_a_hosted_build_adds_its_facts(self):
+        d = Path(self.tmp.name) / "hosted"
+        d.mkdir()
+        define = "#define BVM_BENCH_HOSTED 1\n"
+        exe = build(d, "native", HERE / "core" / "bench_core.c", define)
+        texts = chunks(run(exe, b"\x00#I\n\x00#T 2\n"))
+        kinds = [t.split()[0] for t in texts]
+        self.assertEqual(
+            kinds,
+            [
+                "#BVMRESET",
+                "#BVMBOOT",
+                "#BVMTRACE",
+                "#BVMTRACE",
+                "#BVMFACTS",
+                "#BVMDONE",
+            ],
+        )
+        self.assertIn(" int_bits=64 ", texts[1])
+        self.assertEqual(
+            texts[4], "#BVMFACTS board=fake mode=native wl=toggle load_cycles=1234"
+        )
+
+    def test_a_split_trial_sends_what_a_called_one_does(self):
+        # AtomVM's shape: the language drives poll, begin, end and done.
+        d = Path(self.tmp.name) / "split"
+        d.mkdir()
+        define = "#define BVM_CHECK_SPLIT 1\n"
+        split = build(d, "interp", HERE / "core" / "bench_core.c", define)
+        session = b"\x00#I\n\x00#T 3\n\x00#T 0x\n\x00#T 0\n\x00#X\n"
+        got, want = run(split, session), run(self.exe["interp"], session)
+        self.assertEqual(chunks(got), chunks(want))
+        kinds = [t.split()[0] for t in chunks(got)]
+        self.assertEqual(kinds.count("#BVMTRACE"), 3)
+        self.assertEqual(kinds.count("#BVMDONE"), 2)
 
     def test_native_answers_every_command_with_sealed_chunks(self):
         out = run(self.exe["native"], SESSION)

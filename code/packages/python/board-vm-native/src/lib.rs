@@ -1,3 +1,5 @@
+mod serial_link;
+
 use std::ffi::{c_char, c_int, c_long, CString};
 use std::ptr;
 
@@ -1745,7 +1747,7 @@ unsafe fn raise_core_error(context: &str, error: LanguageCoreError) -> PyObjectP
 
 #[no_mangle]
 pub unsafe extern "C" fn PyInit_board_vm_native() -> PyObjectPtr {
-    let methods: &'static mut [PyMethodDef; 33] = Box::leak(Box::new([
+    let mut methods: Vec<PyMethodDef> = Vec::from([
         PyMethodDef {
             ml_name: b"hello_wire\0".as_ptr() as *const c_char,
             ml_meth: Some(py_hello_wire),
@@ -1957,8 +1959,10 @@ pub unsafe extern "C" fn PyInit_board_vm_native() -> PyObjectPtr {
             ml_doc: b"Discover Pico BOOTSEL UF2 mount candidates in Rust.\0".as_ptr()
                 as *const c_char,
         },
-        method_def_sentinel(),
-    ]));
+    ]);
+    methods.extend(serial_link::methods());
+    methods.push(method_def_sentinel());
+    let methods = Box::leak(methods.into_boxed_slice());
 
     let def: &'static mut PyModuleDef = Box::leak(Box::new(PyModuleDef {
         m_base: PyModuleDef_Base {

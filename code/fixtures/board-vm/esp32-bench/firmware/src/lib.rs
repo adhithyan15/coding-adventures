@@ -22,11 +22,14 @@
 
 use core::panic::PanicInfo;
 
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Value};
 
 #[cfg(all(feature = "live", feature = "embedded"))]
 compile_error!("enable exactly one of `live` and `embedded`");
+
+#[cfg(all(feature = "embedded-fast", feature = "board-uno-r4"))]
+compile_error!("embedded-fast needs a board with qualified fast-form memory");
 
 #[cfg(feature = "board-esp32")]
 mod board {
@@ -66,7 +69,7 @@ mod board {
         board_vm_uno_r4::uno_r4_device_descriptor_for_capabilities(
             &board_vm_uno_r4::UNO_R4_WIFI,
             0,
-            board_vm_ir::CapabilitySet::blink_mvp(),
+            board_vm_ir::FeatureSet::blink_mvp(),
         );
 
     /// The Uno R4 pin table's answer for opening `pin` in `mode`.
@@ -164,9 +167,7 @@ fn hook_result(code: i32) -> Result<(), HalError> {
 }
 
 impl BoardHal for BenchHal {
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         board::check_gpio_open(pin, mode)?;
@@ -213,7 +214,7 @@ impl BoardHal for BenchHal {
     //
     // The trait gives these no defaults (a later step generates them from
     // the `features!` set). This HAL offers GPIO and time only
-    // (`capabilities()`); PWM, DAC, the matrix and the buses are refused by
+    // (`FEATURES`); PWM, DAC, the matrix and the buses are refused by
     // the trait without a hook call, so none can be driving or open and
     // each release has nothing to undo.
     const PIN_COUNT: u16 = board::PIN_COUNT;
@@ -290,6 +291,12 @@ fn encode_value(value: Value) -> (u8, u32) {
 mod embedded {
     use super::*;
     use board_vm_ir::{parse_module, validate, Module, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES};
+    #[cfg(feature = "embedded-fast")]
+    use board_vm_runtime::fast::{
+        FastForm, FastRunError, Port, ProgramId, RanIn, Request, Workspace,
+    };
+    #[cfg(feature = "embedded-fast")]
+    use board_vm_runtime::RuntimeError;
     use board_vm_runtime::{RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind};
 
     static MODULE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded-module.bvm"));
@@ -298,13 +305,25 @@ mod embedded {
     // WiFi's main stack is 1 KB, too small for boot-time temporaries.
     static mut RUNTIME: Runtime<BenchHal, MAX_STACK, MAX_HANDLES> = Runtime::new(BenchHal);
     static mut PARSED: Option<Module<'static>> = None;
-    /// What the module was validated against at init, so a run need not
-    /// validate again (`run_admitted_module_slice`).
-    static mut ADMITTED: CapabilitySet = CapabilitySet::empty();
     /// Set once a release has failed: the fault-stop hook has run, and the
     /// image halts, starting no further run (BVM22, "When release fails",
     /// the embedded row).
     static mut HALTED: bool = false;
+
+    // The single immutable module has one program identity for the image's
+    // lifetime. As on the size probe, its cache and replay workspace live in
+    // statics so initializing them cannot consume the board's stack.
+    #[cfg(feature = "embedded-fast")]
+    const PROGRAM: ProgramId = ProgramId {
+        slot: 0,
+        generation: 1,
+    };
+    #[cfg(feature = "embedded-fast")]
+    static mut CACHE: [u32; 2048] = [0; 2048];
+    #[cfg(feature = "embedded-fast")]
+    static mut FORM: FastForm<'static> = FastForm::new(unsafe { &mut *(&raw mut CACHE) });
+    #[cfg(feature = "embedded-fast")]
+    static mut WORKSPACE: Workspace = Workspace::new();
 
     /// Parse and validate the compiled-in module once, at boot, the way a
     /// shipped embedded image would. Returns the module length, or -1.
@@ -322,13 +341,31 @@ mod embedded {
         if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
             return -1;
         }
-        let runtime_ptr = &raw const RUNTIME;
-        let admitted = (*runtime_ptr).hal().capabilities();
-        if validate(&module, admitted, MAX_STACK as u8).is_err() {
+        // Validated once, here: a run uses `run_admitted_module_slice`.
+        if validate(&module, BenchHal::FEATURES, MAX_STACK as u8).is_err() {
             return -1;
         }
+        #[cfg(feature = "embedded-fast")]
+        {
+            let request = Request {
+                slot: PROGRAM.slot,
+                generation: PROGRAM.generation,
+                module: &module,
+                capabilities: BenchHal::FEATURES,
+                port: Port::for_max_stack(MAX_STACK as u8, BenchHal::PIN_COUNT),
+            };
+            let form = &mut *(&raw mut FORM);
+            let workspace = &mut *(&raw mut WORKSPACE);
+            // A successful trial postpones release until its clock stops, so
+            // only a checked image that supports keeping the stack can run.
+            if !form
+                .translate(request, workspace)
+                .is_ok_and(|info| info.keepable)
+            {
+                return -1;
+            }
+        }
         PARSED = Some(module);
-        ADMITTED = admitted;
         bytes.len() as i32
     }
 
@@ -361,15 +398,29 @@ mod embedded {
             return;
         }
         let runtime = &mut *runtime_ptr;
-        let admitted_ptr = &raw const ADMITTED;
-        let admitted = *admitted_ptr;
-        let result = match runtime.run_admitted_module_slice(
-            &module,
-            admitted,
-            &mut RunCursor::new(),
-            budget,
-            TRIAL_END,
-        ) {
+        #[cfg(not(feature = "embedded-fast"))]
+        let trial =
+            runtime.run_admitted_module_slice(&module, &mut RunCursor::new(), budget, TRIAL_END);
+        #[cfg(feature = "embedded-fast")]
+        let trial = runtime
+            .run_module_fast_slice(
+                &mut *(&raw mut FORM),
+                PROGRAM,
+                &module,
+                &mut *(&raw mut WORKSPACE),
+                &mut RunCursor::new(),
+                budget,
+                TRIAL_END,
+            )
+            .map_err(|error| match error {
+                FastRunError::Run(error) => error,
+                // Each embedded trial uses a fresh foreground cursor.
+                FastRunError::CursorInvalidated => RuntimeError {
+                    ip: 0,
+                    kind: RuntimeErrorKind::BoardFault,
+                },
+            });
+        let result = match trial {
             Ok(report) => {
                 let (kind, value) = encode_value(report.return_value);
                 let status = match report.status {
@@ -404,6 +455,15 @@ mod embedded {
             }
         };
         *out = result;
+    }
+
+    /// The C core asks after timing and release. A failed release stops
+    /// further trials and makes even the last route unusable as evidence.
+    #[cfg(feature = "embedded-fast")]
+    #[no_mangle]
+    pub unsafe extern "C" fn bench_embedded_ran_fast() -> u8 {
+        let runtime = &*(&raw const RUNTIME);
+        (!*(&raw const HALTED) && runtime.ran_in() == Some(RanIn::Fast)) as u8
     }
 
     /// Release what the last trial's halt kept (handles, the stack), after

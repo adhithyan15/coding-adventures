@@ -24,7 +24,7 @@
 //!
 //! ```
 //! use board_vm_asm::Assembler;
-//! use board_vm_ir::{CapabilitySet, Op};
+//! use board_vm_ir::{FeatureSet, Op};
 //!
 //! // Count local 0 down from 3 and return it (0).
 //! let mut asm = Assembler::new();
@@ -34,12 +34,12 @@
 //! asm.op(Op::LocalGet(0)).op(Op::PushU8(1)).op(Op::SubU32).op(Op::LocalSet(0));
 //! asm.op(Op::LocalGet(0)).op(Op::NezU32).jump_if_true(top);
 //! asm.op(Op::LocalGet(0)).op(Op::ReturnTop);
-//! let module = asm.finish(2, 0, CapabilitySet::empty(), 8).unwrap();
+//! let module = asm.finish(2, 0, FeatureSet::EMPTY, 8).unwrap();
 //! assert_eq!(&module[..4], b"BVM1");
 //! ```
 
 use board_vm_ir::{
-    encode_op, encoded_len, parse_module, validate, CapabilitySet, ModuleError, Op,
+    encode_op, encoded_len, parse_module, validate, FeatureSet, ModuleError, Op,
     ValidateError, MODULE_MAGIC, MODULE_VERSION,
 };
 
@@ -177,7 +177,7 @@ impl Assembler {
         &self,
         max_stack: u8,
         flags: u8,
-        caps: CapabilitySet,
+        caps: FeatureSet,
         board_max_stack: u8,
     ) -> Result<Vec<u8>, AsmError> {
         let code = self.assemble_code()?;
@@ -278,13 +278,13 @@ mod tests {
             .op(Op::PushTrue)
             .op(Op::CallU8(CAP_GPIO_WRITE as u8))
             .op(Op::Halt);
-        let module = asm.finish(2, 0, CapabilitySet::blink_mvp(), 8).unwrap();
+        let module = asm.finish(2, 0, FeatureSet::blink_mvp(), 8).unwrap();
         let parsed = parse_module(&module).unwrap();
         assert_eq!(parsed.max_stack, 2);
         assert_eq!(decode_next(parsed.code, 0), Ok((Op::PushU8(2), 2)));
         // The same code fails validation on a board without GPIO.
         assert_eq!(
-            asm.finish(2, 0, CapabilitySet::empty(), 8),
+            asm.finish(2, 0, FeatureSet::EMPTY, 8),
             Err(AsmError::Validate(ValidateError::UnsupportedCapability(
                 CAP_GPIO_OPEN
             )))

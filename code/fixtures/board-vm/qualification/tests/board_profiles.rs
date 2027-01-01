@@ -6,11 +6,15 @@ use board_vm_host::{
     write_blink_module, write_gpio_read_module, BlinkProgram, GpioReadProgram, HostSession,
     BLINK_MODULE_LEN, GPIO_READ_MODULE_LEN,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_loopback::{FakeEvent, FakeHal};
 use board_vm_protocol::{encode_wire_frame, MessageType, ProtocolError, RunStatus};
 use board_vm_qualification_lab::{FakeBoard, LinkFault};
+use board_vm_runtime as hal_runtime;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+#[path = "../../../../packages/rust/board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal as SharedFake, HalModel};
 
 #[path = "support/wifi.rs"]
 mod wifi;
@@ -24,50 +28,16 @@ struct Profile {
     window: usize,
 }
 
-struct ProfileHal {
+type ProfileHal = SharedFake<ProfileHalModel>;
+
+struct ProfileHalModel {
     profile: Profile,
     recorder: FakeHal,
     fail_next_close: bool,
 }
 
-impl BoardHal for ProfileHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        self.recorder.capabilities()
-    }
-
+impl HalModel for ProfileHalModel {
+    const FEATURES: FeatureSet = <FakeHal as BoardHal>::FEATURES;
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         if pin != u16::from(self.profile.led_pin) && pin != u16::from(self.profile.switch_pin) {
             return Err(HalError::InvalidPin);
@@ -80,28 +50,23 @@ impl BoardHal for ProfileHal {
         }
         self.recorder.gpio_open(pin, mode)
     }
-
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
         self.recorder.gpio_write(token, level)
     }
-
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
         self.recorder.gpio_read(token)?;
         // The scripted switch is pushed. Its level is independent of the output.
         Ok(Level::High)
     }
-
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         if std::mem::take(&mut self.fail_next_close) {
             return Err(HalError::BoardFault);
         }
         self.recorder.gpio_close(token)
     }
-
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
         self.recorder.sleep_ms(duration_ms)
     }
-
     fn now_ms(&self) -> u32 {
         self.recorder.now_ms()
     }
@@ -118,11 +83,11 @@ fn profile_board<const PROGRAM: usize, const STACK: usize, const HANDLES: usize>
     };
     FakeBoard::new(
         descriptor,
-        ProfileHal {
+        SharedFake::from_model(ProfileHalModel {
             profile,
             recorder: FakeHal::new(),
             fail_next_close: false,
-        },
+        }),
         profile.window,
     )
 }

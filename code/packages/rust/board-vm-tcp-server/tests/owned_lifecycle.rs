@@ -11,14 +11,24 @@ use std::time::{Duration, Instant};
 
 use board_vm_device::DeviceDescriptor;
 use board_vm_host::{HostSession, DEFAULT_PROGRAM_ID};
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_loopback::FakeHal;
 use board_vm_protocol::encode_wire_frame;
+use board_vm_runtime as hal_runtime;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RuntimeErrorKind};
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
 use board_vm_tcp_server::TcpServerPoll;
 use board_vm_tcp_server::{
     ConnectionEvent, OwnedBoardVmTcpServer, PeerCloseReason, TcpServerConfig, TcpServerError,
 };
+use fake_hal::{FakeHal as SharedFake, HalModel};
+
+/// How long a test waits for the kernel before calling it stuck. A connection
+/// that `connect` has returned for may not be in the listener's accept queue
+/// yet, so every accept goes through `poll_until_non_idle`; `poll` answering
+/// `Idle` in that window is correct.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 fn loopback() -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)
@@ -29,10 +39,9 @@ fn descriptor() -> DeviceDescriptor<'static> {
 }
 
 fn connect_peer(address: SocketAddr) -> TcpStream {
-    let peer = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
-    peer.set_write_timeout(Some(Duration::from_secs(1)))
-        .unwrap();
-    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    let peer = TcpStream::connect_timeout(&address, PATIENCE).unwrap();
+    peer.set_write_timeout(Some(PATIENCE)).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
     peer
 }
 
@@ -42,8 +51,10 @@ const BLINK_MODULE: [u8; 36] = [
     0x10, 0x30, 0xEC, 0x00,
 ];
 
+type ScriptedHal = SharedFake<ScriptedHalModel>;
+
 #[derive(Clone)]
-struct ScriptedHal {
+struct ScriptedHalModel {
     inner: FakeHal,
     fail_closes: Rc<Cell<usize>>,
     fail_writes: Rc<Cell<usize>>,
@@ -69,14 +80,14 @@ impl ScriptedHal {
         close_attempts: Rc<Cell<usize>>,
         records: Rc<RefCell<Vec<HalRecord>>>,
     ) -> Self {
-        Self {
+        SharedFake::from_model(ScriptedHalModel {
             inner: FakeHal::new(),
             fail_closes,
             fail_writes,
             pass_writes: Rc::new(Cell::new(0)),
             close_attempts,
             records,
-        }
+        })
     }
 
     /// Let the first `writes` writes succeed whatever `fail_writes` says.
@@ -326,43 +337,8 @@ fn fault_ip(slice: &lap_model::Slice) -> usize {
     }
 }
 
-impl BoardHal for ScriptedHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        self.inner.capabilities()
-    }
+impl HalModel for ScriptedHalModel {
+    const FEATURES: FeatureSet = <board_vm_loopback::FakeHal as BoardHal>::FEATURES;
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let token = self.inner.gpio_open(pin, mode)?;
         self.records
@@ -400,6 +376,14 @@ impl BoardHal for ScriptedHal {
     }
 }
 
+/// Poll until something happens, for at most one second.
+///
+/// The server is non-blocking and caller-polled: a `poll` with nothing in the
+/// accept queue answers `Idle`, which is correct, not a lost connection. A
+/// client's `connect` returning does not mean the listener's queue already
+/// holds the connection (the kernel finishes its side of the handshake on its
+/// own schedule), so a test that wants `Accepted` must wait for it here
+/// rather than require it of the first poll.
 fn poll_until_non_idle<H, F, const W: usize, const R: usize, const P: usize>(
     server: &mut OwnedBoardVmTcpServer<'static, H, F, W, R, P>,
 ) -> TcpServerPoll
@@ -407,7 +391,7 @@ where
     H: BoardHal,
     F: FnMut() -> H,
 {
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         let poll = server.poll().unwrap();
         if poll.connection != ConnectionEvent::Idle {
@@ -459,7 +443,7 @@ fn upload_blink<H, F, const W: usize, const R: usize, const P: usize>(
 }
 
 fn drain_responses(peer: &mut TcpStream, count: usize) {
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     peer.set_read_timeout(Some(Duration::from_millis(50)))
         .unwrap();
     for _ in 0..count {
@@ -483,7 +467,7 @@ fn drain_responses(peer: &mut TcpStream, count: usize) {
         }
         assert!(frame.len() <= 1024);
     }
-    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
 }
 
 fn drive_background_failure<F>(
@@ -503,7 +487,7 @@ where
     let mut wire = [0u8; 1024];
     let wire_len = encode_wire_frame(&raw[..run.len], &mut wire).unwrap();
     peer.write_all(&wire[..wire_len]).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         match server.poll() {
             Err(error) => return error,
@@ -562,7 +546,7 @@ fn literal_ping_is_served_without_background_dispatch() {
         matches!(poll.connection, ConnectionEvent::Served { response_wire_bytes } if response_wire_bytes == 10)
     );
     assert_eq!(poll.background, None);
-    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
     let mut response = [0u8; 10];
     peer.read_exact(&mut response).unwrap();
     assert_eq!(
@@ -737,7 +721,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
     let mut wire = [0u8; 1024];
     let wire_len = encode_wire_frame(&raw[..run.len], &mut wire).unwrap();
     peer.write_all(&wire[..wire_len]).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     let error = loop {
         match server.poll() {
             Err(error) => break error,
@@ -1008,7 +992,7 @@ mod p1_23_owned_server {
     }
 
     fn read_one_wire(peer: &mut TcpStream) -> Vec<u8> {
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut bytes = Vec::new();
         loop {
             let mut byte = [0u8; 1];
@@ -1387,7 +1371,7 @@ mod p1_24_cases_3_4 {
             }
         ));
         let mut response = [0u8; 10];
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.set_read_timeout(Some(PATIENCE)).unwrap();
         peer.read_exact(&mut response).unwrap();
         assert_eq!(
             response,
@@ -1430,9 +1414,7 @@ mod p1_24_cases_3_4 {
         };
         assert_eq!(poll.background, None);
         assert_eq!(response_wire_bytes, 34);
-        crc_peer
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .unwrap();
+        crc_peer.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut crc_response = [0u8; 34];
         crc_peer.read_exact(&mut crc_response).unwrap();
         assert_eq!(
@@ -1539,7 +1521,7 @@ mod p1_24_cases_3_4 {
             poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + PATIENCE;
         let idle = loop {
             let poll = server.poll().unwrap();
             if poll.connection != ConnectionEvent::Idle {
@@ -1577,7 +1559,7 @@ mod p1_24_cases_3_4 {
             ConnectionEvent::Accepted(_)
         ));
         partial.write_all(&[0x01]).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + PATIENCE;
         let frame = loop {
             let poll = framed.poll().unwrap();
             if poll.connection != ConnectionEvent::Idle {
@@ -1623,7 +1605,7 @@ mod p1_24_cases_3_4 {
         start_live_handle(&mut server, &mut peer);
         peer.write_all(&[0x01]).unwrap();
         peer.shutdown(Shutdown::Write).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + PATIENCE;
         let error = loop {
             match server.poll() {
                 Err(error) => break error,
@@ -1929,7 +1911,7 @@ mod p1_26_instruction_budget {
                     response_wire_bytes: 24
                 }
             );
-            peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            peer.set_read_timeout(Some(PATIENCE)).unwrap();
             // The RUN_REPORT the peer reads is the model's first slice,
             // encoded here with the protocol crate's own encoders.
             let mut header = [0u8; 32];

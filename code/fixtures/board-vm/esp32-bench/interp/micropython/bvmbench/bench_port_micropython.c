@@ -65,11 +65,21 @@
 #include "driver/gpio.h"
 #include "esp_idf_version.h"
 #include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 extern int esp_clk_cpu_freq(void);
 
 uint32_t port_cycles(void) { return (uint32_t)mp_hal_ticks_cpu(); }
 uint32_t port_cpu_hz(void) { return (uint32_t)esp_clk_cpu_freq(); }
+uint32_t port_core(void) { return (uint32_t)xPortGetCoreID(); }
+/* The SSI registers are the Pico's; nothing to add here. */
+static size_t port_registers(char *buf, size_t cap) {
+  (void)buf, (void)cap;
+  return 0;
+}
+/* Defines port_flash_hz and port_flash_mode from the SPI0 registers. */
+#include "bench_esp32_flash.h"
 
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down,
    as Arduino's pinMode configures them. */
@@ -100,6 +110,10 @@ static const char *port_sdk_version(void) { return esp_get_idf_version(); }
 #elif defined(BVM_BENCH_BOARD_PICO)
 #include "hardware/clocks.h"
 #include "hardware/structs/scb.h"
+#include "hardware/structs/sio.h"
+#include "hardware/structs/ssi.h"
+#include "hardware/structs/xip_ctrl.h"
+#include "bench_flash.h"
 #include "hardware/gpio.h"
 #include "hardware/structs/systick.h"
 #include "hardware/watchdog.h"
@@ -144,6 +158,23 @@ uint32_t port_cycles(void) {
   }
 }
 uint32_t port_cpu_hz(void) { return clock_get_hz(clk_sys); }
+uint32_t port_core(void) { return sio_hw->cpuid; }
+/* The SSI's three registers and the XIP cache's control, as the Board VM
+   port reports them. */
+static size_t port_registers(char *buf, size_t cap) {
+  int n = snprintf(
+      buf, cap, " ssi_baudr=%u ssi_ctrlr0=%u ssi_spi_ctrlr0=%u xip_ctrl=%u",
+      (unsigned)ssi_hw->baudr, (unsigned)ssi_hw->ctrlr0,
+      (unsigned)ssi_hw->spi_ctrlr0, (unsigned)xip_ctrl_hw->ctrl);
+  if (n < 0) return 0;
+  return (size_t)n < cap ? (size_t)n : cap - 1;
+}
+/* The SSI as it is now: MicroPython sets its divider again after it writes
+   the flash. */
+uint32_t port_flash_hz(void) {
+  return bench_rp2040_flash_hz(ssi_hw->baudr, clock_get_hz(clk_sys));
+}
+const char *port_flash_mode(void) { return bench_rp2040_flash_mode(ssi_hw->ctrlr0); }
 
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down. */
 int port_pin_mode(uint8_t pin, uint8_t mode) {
@@ -195,6 +226,15 @@ uint32_t port_cycles(void) {
   return DWT->CYCCNT;
 }
 uint32_t port_cpu_hz(void) { return SystemCoreClock; }
+uint32_t port_core(void) { return 0u; } /* one core */
+static size_t port_registers(char *buf, size_t cap) {
+  (void)buf, (void)cap;
+  return 0;
+}
+/* The RA4M1 runs from internal flash: nothing to read. */
+/* The RA4M1 runs from internal flash: no flash bus clock or read mode. */
+uint32_t port_flash_hz(void) { return BENCH_FLASH_NOT_APPLICABLE; }
+const char *port_flash_mode(void) { return "n/a"; }
 
 /* Setup only, not timed: MicroPython's own pin configuration. */
 int port_pin_mode(uint8_t pin, uint8_t mode) {
@@ -260,9 +300,10 @@ void port_panic(void) { abort(); }
 size_t port_info(char *buf, size_t cap) {
   gc_info_t heap;
   gc_info(&heap);
-  int n = snprintf(buf, cap, " impl=micropython mpy=%s %s=%s heap_free=%u",
+  size_t used = port_registers(buf, cap);
+  int n = snprintf(buf + used, cap - used, " impl=micropython mpy=%s %s=%s heap_free=%u",
                    MICROPY_VERSION_STRING, port_sdk_key(), port_sdk_version(),
                    (unsigned)heap.free);
-  if (n < 0) return 0;
-  return (size_t)n < cap ? (size_t)n : cap - 1;
+  if (n < 0) return used;
+  return used + ((size_t)n < cap - used ? (size_t)n : cap - used - 1);
 }

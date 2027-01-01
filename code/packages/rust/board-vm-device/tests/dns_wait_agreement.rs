@@ -40,17 +40,24 @@ use board_vm_host::{
     write_network_dns_exchange_udp_fallback_code, write_network_dns_exchange_udp_retry_code,
     HostError, NetworkDnsExchangeUdpFallbackProgram, NetworkDnsExchangeUdpRetryProgram,
 };
-use board_vm_ir::{CapabilitySet, Module};
+use board_vm_ir::{Feature, FeatureSet, Module};
 use board_vm_runtime::{
-    BoardHal, ByteBuffer, GpioMode, HalError, Level, Runtime, RuntimeErrorKind, MAX_CALL_SLEEP_MS,
+    ByteBuffer, GpioMode, HalError, Level, Runtime, RuntimeErrorKind, MAX_CALL_SLEEP_MS,
     MAX_DNS_EXCHANGES_PER_CALL,
 };
 
+use board_vm_runtime as hal_runtime;
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
+
 const HOSTNAME: &[u8] = b"example";
+
+type DeadNetwork = FakeHal<DeadNetworkModel>;
 
 /// A board whose resolver never answers. It counts what a DNS call costs.
 #[derive(Default)]
-struct DeadNetwork {
+struct DeadNetworkModel {
     sockets_opened: u32,
     sockets_closed: u32,
     slept_ms: u32,
@@ -58,45 +65,10 @@ struct DeadNetwork {
     calls: u32,
 }
 
-impl BoardHal for DeadNetwork {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-            .with_network_udp()
-            .with_network_dns()
-    }
+impl HalModel for DeadNetworkModel {
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+        .with(Feature::Udp)
+        .with(Feature::Dns);
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Err(HalError::UnsupportedMode)
     }
@@ -113,9 +85,6 @@ impl BoardHal for DeadNetwork {
         self.calls += 1;
         self.slept_ms += u32::from(duration_ms);
         Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
     fn network_udp_open(
         &mut self,

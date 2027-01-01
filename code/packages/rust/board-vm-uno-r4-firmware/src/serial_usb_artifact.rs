@@ -977,7 +977,7 @@ mod tests {
         );
         assert_eq!(
             parse_new_upload_port(
-                "New upload port: /dev/cu.usbmodem9070692469E42 (serial)\n\
+                "New upload port: /dev/cu.usbmodemFAKE0000000001 (serial)\n\
                  New upload port: /dev/cu.usbmodem1101 (serial)\n"
             ),
             Some("/dev/cu.usbmodem1101".to_string())
@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn smoke_after_upload_prefers_the_runtime_port_reported_by_arduino_cli() {
         let mut options = options();
-        options.port = Some("/dev/cu.usbmodem9070692469E42".to_string());
+        options.port = Some("/dev/cu.usbmodemFAKE0000000001".to_string());
 
         let port = options
             .smoke_port_after_upload_output(

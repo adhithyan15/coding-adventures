@@ -12,8 +12,7 @@
 
 use board_vm_asm::{AsmError, Assembler};
 use board_vm_ir::{
-    CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
-    CAP_TIME_SLEEP_MS,
+    FeatureSet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS,
 };
 
 pub const LED: u8 = 2;
@@ -69,7 +68,7 @@ fn count_down(asm: &mut Assembler, local: u8, top: board_vm_asm::Label) {
 }
 
 fn finish(asm: Assembler, max_stack: u8) -> Result<Vec<u8>, AsmError> {
-    asm.finish(max_stack, 0, CapabilitySet::blink_mvp(), BOARD_MAX_STACK)
+    asm.finish(max_stack, 0, FeatureSet::blink_mvp(), BOARD_MAX_STACK)
 }
 
 /// ```text

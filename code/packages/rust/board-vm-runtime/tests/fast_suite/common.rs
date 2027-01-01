@@ -7,41 +7,47 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use board_vm_asm::Assembler;
-use board_vm_ir::{CapabilitySet, Module, Op, *};
+use board_vm_ir::{Module, Op, *};
 use board_vm_runtime::fast::{op, ImageInfo, ImageKey, NoImage, Port, Request, Workspace};
 use board_vm_runtime::fast::{
     FastForm, FastRunError, ImageInfo as Info, ImageKey as Key, ProgramId,
 };
 use board_vm_runtime::{
-    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd,
-    RunReport, Runtime, RuntimeError, Value,
+    BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport,
+    Runtime, RuntimeError, Value,
 };
 
+use board_vm_runtime as hal_runtime;
+#[path = "../support/fake_hal.rs"]
+mod fake_hal;
+pub use fake_hal::FakeHal;
+use fake_hal::{HalModel, FROM_MODEL};
+
 pub use crate::MAX_STACK;
-pub type Vm = Runtime<Rec, MAX_STACK, 4>;
+pub type Vm<const BITS: u64 = FROM_MODEL> = Runtime<FakeHal<Rec, BITS>, MAX_STACK, 4>;
 pub const WORDS: usize = 2048;
 
 pub fn port() -> Port {
     Port::for_max_stack(MAX_STACK as u8, Rec::PIN_COUNT)
 }
 
-pub fn caps() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_led_matrix()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+pub const fn caps() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::LedMatrix)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
 
 // ---------------------------------------------------------------------------
@@ -68,8 +74,6 @@ pub struct Rec {
     /// Whether a sleep moves the clock by what it asked for.
     pub sleep_moves: bool,
     pub reads: u32,
-    /// The capability set the board reports; `None` is [`caps`].
-    pub board: Option<CapabilitySet>,
     /// The tokens that are open, each with the kind that opened it.
     pub live: Vec<(&'static str, u32)>,
     /// Calls made with a token that was not open, or was of another kind.
@@ -140,12 +144,10 @@ impl Rec {
     }
 }
 
-impl BoardHal for Rec {
+impl HalModel for Rec {
     const PIN_COUNT: u16 = 64;
+    const FEATURES: FeatureSet = caps();
 
-    fn capabilities(&self) -> CapabilitySet {
-        self.board.unwrap_or_else(caps)
-    }
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         self.call("open", pin.into(), mode as u32)?;
         Ok(1000 + u32::from(pin))
@@ -431,7 +433,7 @@ fn observe(mut vm: Vm, reports: Vec<Result<RunReport, RuntimeError>>) -> Observe
 /// A fresh runtime for one run, its entry handle already on the stack if the
 /// module asks for one. Failures are armed only after that setup.
 fn new_vm(module: &Module<'_>, plan: Plan) -> Vm {
-    let mut vm = Runtime::new(Rec::default());
+    let mut vm = Runtime::new(FakeHal::default());
     if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
         leave_a_handle(&mut vm);
     }
@@ -543,9 +545,9 @@ impl<'a> FastBoard<'a> {
     }
 
     /// Start a new run, which must be the fast form's.
-    pub fn run(
+    pub fn run<const BITS: u64>(
         &mut self,
-        vm: &mut Vm,
+        vm: &mut Vm<BITS>,
         module: &Module<'_>,
         workspace: &mut Workspace,
         limit: u32,
@@ -559,9 +561,9 @@ impl<'a> FastBoard<'a> {
     }
 
     /// Go on with the run the cursor names.
-    pub fn resume(
+    pub fn resume<const BITS: u64>(
         &mut self,
-        vm: &mut Vm,
+        vm: &mut Vm<BITS>,
         module: &Module<'_>,
         workspace: &mut Workspace,
         limit: u32,
@@ -846,7 +848,7 @@ pub fn run_unchecked(
     let mut board = FastBoard::new(&mut cache);
     board.load_unchecked(words, a_key(), an_info());
     board.form.step_bound = Some(20_000);
-    let mut vm: Vm = Runtime::new(Rec::default());
+    let mut vm: Vm = Runtime::new(FakeHal::default());
     let mut workspace = Box::new(Workspace::new());
     let outcome = board.run(&mut vm, module, &mut workspace, 5_000, end);
     let events = std::mem::take(&mut vm.hal_mut().events);

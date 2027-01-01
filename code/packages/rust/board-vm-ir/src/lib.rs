@@ -2,7 +2,12 @@
 
 use core::convert::TryFrom;
 
+/// The feature registry, the call-to-bit map and the feature set (BVM22).
+pub mod features;
 pub mod signature;
+
+// The two types every crate above this one names: what a board can run.
+pub use features::{Feature, FeatureSet};
 
 pub const MODULE_MAGIC: [u8; 4] = *b"BVM1";
 pub const MODULE_VERSION: u8 = 1;
@@ -235,201 +240,10 @@ pub struct Module<'a> {
     pub const_pool: &'a [u8],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CapabilitySet {
-    pub gpio_digital: bool,
-    pub time: bool,
-    pub pwm: bool,
-    pub adc: bool,
-    pub dac: bool,
-    pub i2c: bool,
-    pub spi: bool,
-    pub uart: bool,
-    pub led_matrix: bool,
-    pub can: bool,
-    pub rtc: bool,
-    pub watchdog: bool,
-    pub storage: bool,
-    pub network_tcp: bool,
-    pub network_udp: bool,
-    pub network_wifi: bool,
-    pub network_dns: bool,
-}
-
-impl CapabilitySet {
-    pub const fn empty() -> Self {
-        Self {
-            gpio_digital: false,
-            time: false,
-            pwm: false,
-            adc: false,
-            dac: false,
-            i2c: false,
-            spi: false,
-            uart: false,
-            led_matrix: false,
-            can: false,
-            rtc: false,
-            watchdog: false,
-            storage: false,
-            network_tcp: false,
-            network_udp: false,
-            network_wifi: false,
-            network_dns: false,
-        }
-    }
-
-    pub const fn blink_mvp() -> Self {
-        Self {
-            gpio_digital: true,
-            time: true,
-            pwm: false,
-            adc: false,
-            dac: false,
-            i2c: false,
-            spi: false,
-            uart: false,
-            led_matrix: false,
-            can: false,
-            rtc: false,
-            watchdog: false,
-            storage: false,
-            network_tcp: false,
-            network_udp: false,
-            network_wifi: false,
-            network_dns: false,
-        }
-    }
-
-    pub const fn with_pwm(self) -> Self {
-        Self { pwm: true, ..self }
-    }
-
-    pub const fn with_adc(self) -> Self {
-        Self { adc: true, ..self }
-    }
-
-    pub const fn with_dac(self) -> Self {
-        Self { dac: true, ..self }
-    }
-
-    pub const fn with_i2c(self) -> Self {
-        Self { i2c: true, ..self }
-    }
-
-    pub const fn with_spi(self) -> Self {
-        Self { spi: true, ..self }
-    }
-
-    pub const fn with_uart(self) -> Self {
-        Self { uart: true, ..self }
-    }
-
-    pub const fn with_led_matrix(self) -> Self {
-        Self {
-            led_matrix: true,
-            ..self
-        }
-    }
-
-    pub const fn with_can(self) -> Self {
-        Self { can: true, ..self }
-    }
-
-    pub const fn with_rtc(self) -> Self {
-        Self { rtc: true, ..self }
-    }
-
-    pub const fn with_watchdog(self) -> Self {
-        Self {
-            watchdog: true,
-            ..self
-        }
-    }
-
-    pub const fn with_storage(self) -> Self {
-        Self {
-            storage: true,
-            ..self
-        }
-    }
-
-    pub const fn with_network_tcp(self) -> Self {
-        Self {
-            network_tcp: true,
-            ..self
-        }
-    }
-
-    pub const fn with_network_udp(self) -> Self {
-        Self {
-            network_udp: true,
-            ..self
-        }
-    }
-
-    pub const fn with_network_wifi(self) -> Self {
-        Self {
-            network_wifi: true,
-            ..self
-        }
-    }
-
-    pub const fn with_network_dns(self) -> Self {
-        Self {
-            network_dns: true,
-            ..self
-        }
-    }
-
-    pub const fn supports(self, capability_id: u16) -> bool {
-        match capability_id {
-            CAP_GPIO_OPEN | CAP_GPIO_WRITE | CAP_GPIO_READ | CAP_GPIO_CLOSE => self.gpio_digital,
-            CAP_TIME_SLEEP_MS | CAP_TIME_NOW_MS => self.time,
-            CAP_PWM_WRITE => self.pwm,
-            CAP_ADC_READ => self.adc,
-            CAP_DAC_WRITE_U12 => self.dac,
-            CAP_I2C_OPEN | CAP_I2C_WRITE_U8 | CAP_I2C_READ_U8 | CAP_I2C_WRITE | CAP_I2C_READ
-            | CAP_I2C_TRANSFER => self.i2c,
-            CAP_SPI_OPEN | CAP_SPI_TRANSFER => self.spi,
-            CAP_UART_OPEN | CAP_UART_WRITE | CAP_UART_READ => self.uart,
-            CAP_LED_MATRIX_FRAME => self.led_matrix,
-            CAP_CAN_OPEN | CAP_CAN_WRITE | CAP_CAN_READ => self.can,
-            CAP_RTC_NOW | CAP_RTC_SET => self.rtc,
-            CAP_WATCHDOG_CONFIGURE | CAP_WATCHDOG_KICK => self.watchdog,
-            CAP_STORAGE_WRITE | CAP_STORAGE_READ | CAP_STORAGE_SIZE => self.storage,
-            CAP_NETWORK_TCP_OPEN
-            | CAP_NETWORK_TCP_WRITE
-            | CAP_NETWORK_TCP_READ
-            | CAP_NETWORK_TCP_CLOSE
-            | CAP_NETWORK_TCP_CONNECTED
-            | CAP_NETWORK_TCP_AVAILABLE => self.network_tcp,
-            CAP_NETWORK_UDP_OPEN
-            | CAP_NETWORK_UDP_WRITE
-            | CAP_NETWORK_UDP_READ
-            | CAP_NETWORK_UDP_CLOSE
-            | CAP_NETWORK_UDP_AVAILABLE
-            | CAP_NETWORK_UDP_WRITE_BYTES
-            | CAP_NETWORK_UDP_READ_BYTES => self.network_udp,
-            CAP_NETWORK_WIFI_ASSOCIATE | CAP_NETWORK_WIFI_DISCONNECT | CAP_NETWORK_WIFI_STATUS => {
-                self.network_wifi
-            }
-            CAP_NETWORK_DNS_RESOLVE
-            | CAP_NETWORK_DNS_SET_SERVER
-            | CAP_NETWORK_DNS_QUERY
-            | CAP_NETWORK_DNS_RESPONSE_IPV4 => self.network_dns,
-            CAP_NETWORK_DNS_EXCHANGE_UDP
-            | CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
-            | CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK => self.network_dns && self.network_udp,
-            _ => false,
-        }
-    }
-}
-
 /// Decode the instruction at `ip`; returns it and the next instruction's ip.
 ///
-/// Always inlined. The interpreter calls this once per instruction and then
-/// matches on the `Op` it returns. Called out of line, that is two dispatches
+/// Always inlined in release builds (a debug build keeps one copy, to fit
+/// flash). The interpreter matches on the `Op`: out of line, two dispatches
 /// per instruction with an `Op` passed through memory in between; inlined,
 /// the compiler folds them into one jump on the opcode byte, with operands
 /// read directly by the code that uses them. That is how MicroPython's
@@ -439,7 +253,7 @@ impl CapabilitySet {
 /// inlining cut the bench's `toggle` loop from 2,429 to 1,709 CPU cycles per
 /// GPIO write. The decoder itself is unchanged, so every caller still gets
 /// exactly the same results and errors.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn decode_next(code: &[u8], ip: usize) -> Result<(Op, usize), DecodeError> {
     let opcode = *code.get(ip).ok_or(DecodeError::UnexpectedEof)?;
     let next = ip + 1;
@@ -622,7 +436,7 @@ where
 
 pub fn validate(
     module: &Module<'_>,
-    board_caps: CapabilitySet,
+    board_caps: FeatureSet,
     board_max_stack: u8,
 ) -> Result<(), ValidateError> {
     if module.max_stack == 0 {
@@ -704,11 +518,11 @@ fn validate_local_index(op: Op, instruction_start: usize) -> Result<(), Validate
     }
 }
 
-fn validate_capability(op: Op, board_caps: CapabilitySet) -> Result<(), ValidateError> {
+fn validate_capability(op: Op, board_caps: FeatureSet) -> Result<(), ValidateError> {
     let Some(capability_id) = called_capability(op) else {
         return Ok(());
     };
-    if board_caps.supports(capability_id) {
+    if board_caps.runs_call(capability_id) {
         Ok(())
     } else {
         Err(ValidateError::UnsupportedCapability(capability_id))
@@ -986,24 +800,24 @@ pub fn stack_effect(op: Op) -> (i16, i16) {
     effect.unwrap_or((0, 0))
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_u8(code: &[u8], offset: usize) -> Result<u8, DecodeError> {
     code.get(offset).copied().ok_or(DecodeError::UnexpectedEof)
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_i8(code: &[u8], offset: usize) -> Result<i8, DecodeError> {
     read_u8(code, offset).map(|value| value as i8)
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_u16(code: &[u8], offset: usize) -> Result<u16, DecodeError> {
     let low = *code.get(offset).ok_or(DecodeError::UnexpectedEof)? as u16;
     let high = *code.get(offset + 1).ok_or(DecodeError::UnexpectedEof)? as u16;
     Ok(low | (high << 8))
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_u32(code: &[u8], offset: usize) -> Result<u32, DecodeError> {
     let b0 = *code.get(offset).ok_or(DecodeError::UnexpectedEof)? as u32;
     let b1 = *code.get(offset + 1).ok_or(DecodeError::UnexpectedEof)? as u32;
@@ -1093,7 +907,7 @@ mod tests {
     /// rule, so it must give exactly the same answer, error included.
     fn reference_validate(
         module: &Module<'_>,
-        board_caps: CapabilitySet,
+        board_caps: FeatureSet,
         board_max_stack: u8,
     ) -> Result<(), ValidateError> {
         if module.max_stack == 0 {
@@ -1253,9 +1067,9 @@ mod tests {
                     code: &code,
                     const_pool: &[],
                 };
-                let expected = reference_validate(&module, CapabilitySet::empty(), 8);
+                let expected = reference_validate(&module, FeatureSet::EMPTY, 8);
                 assert_eq!(
-                    validate(&module, CapabilitySet::empty(), 8),
+                    validate(&module, FeatureSet::EMPTY, 8),
                     expected,
                     "case {case} flags {flags}: {code:02x?}"
                 );
@@ -1284,7 +1098,7 @@ mod tests {
             code,
             const_pool: &[],
         };
-        validate(&module, CapabilitySet::empty(), 8)
+        validate(&module, FeatureSet::EMPTY, 8)
     }
 
     #[test]
@@ -1413,9 +1227,9 @@ mod tests {
                 code: &code,
                 const_pool: &[],
             };
-            let expected = reference_validate(&module, CapabilitySet::blink_mvp(), 8);
+            let expected = reference_validate(&module, FeatureSet::blink_mvp(), 8);
             assert_eq!(
-                validate(&module, CapabilitySet::blink_mvp(), 8),
+                validate(&module, FeatureSet::blink_mvp(), 8),
                 expected,
                 "case {case}: {code:02x?}"
             );
@@ -1456,8 +1270,8 @@ mod tests {
                         const_pool: &[],
                     };
                     assert_eq!(
-                        validate(&module, CapabilitySet::empty(), 8),
-                        reference_validate(&module, CapabilitySet::empty(), 8),
+                        validate(&module, FeatureSet::EMPTY, 8),
+                        reference_validate(&module, FeatureSet::EMPTY, 8),
                         "lead {lead} offset {offset} operand {operand}"
                     );
                 }
@@ -1476,7 +1290,7 @@ mod tests {
             const_pool: &[],
         };
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::JumpTargetNotBoundary(4))
         );
     }
@@ -1494,7 +1308,7 @@ mod tests {
             const_pool: &[],
         };
         let started = std::time::Instant::now();
-        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+        assert_eq!(validate(&module, FeatureSet::EMPTY, 8), Ok(()));
         assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
@@ -1563,7 +1377,7 @@ mod tests {
         ];
         let bytes = module_with(&code, 2);
         let module = parse_module(&bytes).unwrap();
-        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+        assert_eq!(validate(&module, FeatureSet::EMPTY, 8), Ok(()));
     }
 
     #[test]
@@ -1571,19 +1385,19 @@ mod tests {
         let bytes = module_with(&[0x12, 1, 0x25, MAX_LOCALS as u8], 1);
         let module = parse_module(&bytes).unwrap();
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::LocalOutOfRange(2))
         );
         let bytes = module_with(&[0x24, 0xFF, 0x21], 1);
         let module = parse_module(&bytes).unwrap();
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::LocalOutOfRange(0))
         );
         // The last valid slot is accepted.
         let bytes = module_with(&[0x24, MAX_LOCALS as u8 - 1, 0x21], 1);
         let module = parse_module(&bytes).unwrap();
-        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+        assert_eq!(validate(&module, FeatureSet::EMPTY, 8), Ok(()));
     }
 
     #[test]
@@ -1591,13 +1405,13 @@ mod tests {
         let bytes = module_with(&[0x12, 1, 0x60], 2);
         let module = parse_module(&bytes).unwrap();
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::StackUnderflow(2))
         );
         let bytes = module_with(&[0x6A], 1);
         let module = parse_module(&bytes).unwrap();
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::StackUnderflow(0))
         );
     }
@@ -1870,7 +1684,7 @@ mod tests {
             code: BLINK_CODE,
             const_pool: &[],
         };
-        validate(&module, CapabilitySet::blink_mvp(), 8).unwrap();
+        validate(&module, FeatureSet::blink_mvp(), 8).unwrap();
     }
 
     #[test]
@@ -1882,7 +1696,7 @@ mod tests {
             const_pool: &[0xAA, 0xBE, 0xEF],
         };
 
-        validate(&module, CapabilitySet::empty(), 8).unwrap();
+        validate(&module, FeatureSet::EMPTY, 8).unwrap();
     }
 
     #[test]
@@ -1895,7 +1709,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::ConstPoolOutOfBounds(0))
         );
     }
@@ -1911,7 +1725,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::ByteBufferTooLarge(0))
         );
     }
@@ -1978,7 +1792,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_led_matrix(), 3).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::LedMatrix), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_LED_MATRIX_FRAME]);
@@ -1993,7 +1807,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_pwm(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Pwm), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_PWM_WRITE]);
@@ -2008,7 +1822,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_adc(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Adc), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_ADC_READ]);
@@ -2023,7 +1837,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_dac(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Dac), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_DAC_WRITE_U12]);
@@ -2038,7 +1852,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_i2c(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::I2c), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_OPEN]);
@@ -2053,7 +1867,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_WRITE_U8]);
@@ -2068,7 +1882,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_READ_U8]);
@@ -2093,7 +1907,7 @@ mod tests {
             const_pool: &[0xde, 0xad, 0xbe],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_WRITE]);
@@ -2108,7 +1922,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_i2c(), 4).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::I2c), 4).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_I2C_READ]);
@@ -2123,7 +1937,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_spi(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Spi), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_SPI_OPEN]);
@@ -2138,7 +1952,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_uart(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Uart), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_UART_OPEN]);
@@ -2153,7 +1967,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_uart(), 3).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Uart), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_UART_WRITE]);
@@ -2168,7 +1982,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_uart(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Uart), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_UART_READ]);
@@ -2183,7 +1997,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_can(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Can), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_CAN_OPEN]);
@@ -2198,7 +2012,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_can(), 3).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Can), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_CAN_WRITE]);
@@ -2213,7 +2027,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_can(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Can), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_CAN_READ]);
@@ -2228,7 +2042,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_rtc(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Rtc), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_RTC_NOW]);
@@ -2243,7 +2057,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_rtc(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Rtc), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_RTC_SET]);
@@ -2266,7 +2080,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_watchdog(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Watchdog), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_WATCHDOG_CONFIGURE]);
@@ -2281,7 +2095,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_watchdog(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Watchdog), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_WATCHDOG_KICK]);
@@ -2308,7 +2122,7 @@ mod tests {
             const_pool: &[0xaa, 0x55],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_storage(), 3).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Storage), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_STORAGE_WRITE]);
@@ -2334,7 +2148,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_storage(), 3).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Storage), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_STORAGE_READ]);
@@ -2349,7 +2163,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_storage(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Storage), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_STORAGE_SIZE]);
@@ -2378,7 +2192,7 @@ mod tests {
             const_pool: b"ssidpass",
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_wifi(), 3).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Wifi), 3).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_WIFI_ASSOCIATE]);
@@ -2399,13 +2213,8 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&status, CapabilitySet::blink_mvp().with_network_wifi(), 1).unwrap();
-        validate(
-            &disconnect,
-            CapabilitySet::blink_mvp().with_network_wifi(),
-            1,
-        )
-        .unwrap();
+        validate(&status, FeatureSet::blink_mvp().with(Feature::Wifi), 1).unwrap();
+        validate(&disconnect, FeatureSet::blink_mvp().with(Feature::Wifi), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&status, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_WIFI_STATUS]);
@@ -2432,7 +2241,7 @@ mod tests {
             const_pool: b"example",
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_RESOLVE]);
@@ -2457,7 +2266,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_SET_SERVER]);
@@ -2483,7 +2292,7 @@ mod tests {
             const_pool: b"example",
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_QUERY]);
@@ -2509,7 +2318,7 @@ mod tests {
             const_pool: &[0; MAX_BYTE_BUFFER_LEN],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 2).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_DNS_RESPONSE_IPV4]);
@@ -2524,7 +2333,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_tcp(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Tcp), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_CONNECTED]);
@@ -2539,7 +2348,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_tcp(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Tcp), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_TCP_AVAILABLE]);
@@ -2554,7 +2363,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_network_udp(), 1).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Udp), 1).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_AVAILABLE]);
@@ -2592,8 +2401,8 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&write, CapabilitySet::blink_mvp().with_network_udp(), 2).unwrap();
-        validate(&read, CapabilitySet::blink_mvp().with_network_udp(), 2).unwrap();
+        validate(&write, FeatureSet::blink_mvp().with(Feature::Udp), 2).unwrap();
+        validate(&read, FeatureSet::blink_mvp().with(Feature::Udp), 2).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&write, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_NETWORK_UDP_WRITE_BYTES]);
@@ -2632,9 +2441,9 @@ mod tests {
 
         validate(
             &module,
-            CapabilitySet::blink_mvp()
-                .with_network_dns()
-                .with_network_udp(),
+            FeatureSet::blink_mvp()
+                .with(Feature::Dns)
+                .with(Feature::Udp),
             5,
         )
         .unwrap();
@@ -2679,9 +2488,9 @@ mod tests {
 
         validate(
             &module,
-            CapabilitySet::blink_mvp()
-                .with_network_dns()
-                .with_network_udp(),
+            FeatureSet::blink_mvp()
+                .with(Feature::Dns)
+                .with(Feature::Udp),
             7,
         )
         .unwrap();
@@ -2734,9 +2543,9 @@ mod tests {
 
         validate(
             &module,
-            CapabilitySet::blink_mvp()
-                .with_network_dns()
-                .with_network_udp(),
+            FeatureSet::blink_mvp()
+                .with(Feature::Dns)
+                .with(Feature::Udp),
             8,
         )
         .unwrap();
@@ -2771,7 +2580,7 @@ mod tests {
             const_pool: &[0x9f],
         };
 
-        validate(&module, CapabilitySet::blink_mvp().with_spi(), 5).unwrap();
+        validate(&module, FeatureSet::blink_mvp().with(Feature::Spi), 5).unwrap();
         let mut capabilities = [0u16; 1];
         let count = collect_required_capabilities(&module, &mut capabilities).unwrap();
         assert_eq!(&capabilities[..count], &[CAP_SPI_TRANSFER]);
@@ -2787,7 +2596,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_PWM_WRITE))
         );
     }
@@ -2802,7 +2611,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(CAP_ADC_READ))
         );
     }
@@ -2817,7 +2626,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_DAC_WRITE_U12))
         );
     }
@@ -2832,7 +2641,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_I2C_OPEN))
         );
     }
@@ -2847,7 +2656,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_SPI_OPEN))
         );
     }
@@ -2862,7 +2671,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_UART_OPEN))
         );
     }
@@ -2877,7 +2686,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 3),
+            validate(&module, FeatureSet::blink_mvp(), 3),
             Err(ValidateError::UnsupportedCapability(CAP_UART_WRITE))
         );
     }
@@ -2892,7 +2701,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_UART_READ))
         );
     }
@@ -2907,7 +2716,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_CAN_OPEN))
         );
     }
@@ -2922,7 +2731,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 3),
+            validate(&module, FeatureSet::blink_mvp(), 3),
             Err(ValidateError::UnsupportedCapability(CAP_CAN_WRITE))
         );
     }
@@ -2937,7 +2746,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_CAN_READ))
         );
     }
@@ -2952,7 +2761,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(CAP_RTC_NOW))
         );
     }
@@ -2967,7 +2776,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(CAP_RTC_SET))
         );
     }
@@ -2990,7 +2799,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(CAP_WATCHDOG_CONFIGURE))
         );
     }
@@ -3005,7 +2814,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(CAP_WATCHDOG_KICK))
         );
     }
@@ -3032,7 +2841,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 3),
+            validate(&module, FeatureSet::blink_mvp(), 3),
             Err(ValidateError::UnsupportedCapability(CAP_STORAGE_WRITE))
         );
     }
@@ -3058,7 +2867,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 3),
+            validate(&module, FeatureSet::blink_mvp(), 3),
             Err(ValidateError::UnsupportedCapability(CAP_STORAGE_READ))
         );
     }
@@ -3073,7 +2882,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(CAP_STORAGE_SIZE))
         );
     }
@@ -3102,7 +2911,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 3),
+            validate(&module, FeatureSet::blink_mvp(), 3),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_WIFI_ASSOCIATE
             ))
@@ -3129,7 +2938,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_RESOLVE
             ))
@@ -3156,7 +2965,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_SET_SERVER
             ))
@@ -3184,7 +2993,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(CAP_NETWORK_DNS_QUERY))
         );
     }
@@ -3210,7 +3019,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 2),
+            validate(&module, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_RESPONSE_IPV4
             ))
@@ -3227,7 +3036,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_TCP_CONNECTED
             ))
@@ -3244,7 +3053,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_TCP_AVAILABLE
             ))
@@ -3261,7 +3070,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_UDP_AVAILABLE
             ))
@@ -3301,13 +3110,13 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&write, CapabilitySet::blink_mvp(), 2),
+            validate(&write, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_UDP_WRITE_BYTES
             ))
         );
         assert_eq!(
-            validate(&read, CapabilitySet::blink_mvp(), 2),
+            validate(&read, FeatureSet::blink_mvp(), 2),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_UDP_READ_BYTES
             ))
@@ -3344,19 +3153,19 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 5),
+            validate(&module, FeatureSet::blink_mvp(), 5),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP
             ))
         );
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 5),
+            validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 5),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP
             ))
         );
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp().with_network_udp(), 5),
+            validate(&module, FeatureSet::blink_mvp().with(Feature::Udp), 5),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP
             ))
@@ -3398,19 +3207,19 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 7),
+            validate(&module, FeatureSet::blink_mvp(), 7),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
             ))
         );
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 7),
+            validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 7),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
             ))
         );
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp().with_network_udp(), 7),
+            validate(&module, FeatureSet::blink_mvp().with(Feature::Udp), 7),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
             ))
@@ -3457,19 +3266,19 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 8),
+            validate(&module, FeatureSet::blink_mvp(), 8),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
             ))
         );
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp().with_network_dns(), 8),
+            validate(&module, FeatureSet::blink_mvp().with(Feature::Dns), 8),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
             ))
         );
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp().with_network_udp(), 8),
+            validate(&module, FeatureSet::blink_mvp().with(Feature::Udp), 8),
             Err(ValidateError::UnsupportedCapability(
                 CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
             ))
@@ -3500,7 +3309,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 5),
+            validate(&module, FeatureSet::blink_mvp(), 5),
             Err(ValidateError::UnsupportedCapability(CAP_SPI_TRANSFER))
         );
     }
@@ -3515,7 +3324,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 4),
+            validate(&module, FeatureSet::blink_mvp(), 4),
             Err(ValidateError::UnsupportedCapability(CAP_I2C_WRITE_U8))
         );
     }
@@ -3530,7 +3339,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 4),
+            validate(&module, FeatureSet::blink_mvp(), 4),
             Err(ValidateError::UnsupportedCapability(CAP_I2C_READ_U8))
         );
     }
@@ -3555,7 +3364,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 4),
+            validate(&module, FeatureSet::blink_mvp(), 4),
             Err(ValidateError::UnsupportedCapability(CAP_I2C_WRITE))
         );
     }
@@ -3570,7 +3379,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 4),
+            validate(&module, FeatureSet::blink_mvp(), 4),
             Err(ValidateError::UnsupportedCapability(CAP_I2C_READ))
         );
     }
@@ -3598,7 +3407,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 5),
+            validate(&module, FeatureSet::blink_mvp(), 5),
             Err(ValidateError::UnsupportedCapability(CAP_I2C_TRANSFER))
         );
     }
@@ -3631,7 +3440,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 3),
+            validate(&module, FeatureSet::blink_mvp(), 3),
             Err(ValidateError::UnsupportedCapability(CAP_LED_MATRIX_FRAME))
         );
     }
@@ -3645,7 +3454,7 @@ mod tests {
             const_pool: &[],
         };
 
-        validate(&module, CapabilitySet::blink_mvp(), 8).unwrap();
+        validate(&module, FeatureSet::blink_mvp(), 8).unwrap();
     }
 
     #[test]
@@ -3658,7 +3467,7 @@ mod tests {
         };
 
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 8),
+            validate(&module, FeatureSet::blink_mvp(), 8),
             Err(ValidateError::StackUnderflow(0))
         );
     }
@@ -3707,7 +3516,7 @@ mod tests {
             const_pool: &[],
         };
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 8),
+            validate(&module, FeatureSet::blink_mvp(), 8),
             Err(ValidateError::JumpTargetNotBoundary(1))
         );
     }
@@ -3720,7 +3529,7 @@ mod tests {
             code: &[0x30, 0x00],
             const_pool: &[],
         };
-        assert_eq!(validate(&module, CapabilitySet::blink_mvp(), 1), Ok(()));
+        assert_eq!(validate(&module, FeatureSet::blink_mvp(), 1), Ok(()));
     }
 
     #[test]
@@ -3732,7 +3541,7 @@ mod tests {
             const_pool: &[],
         };
         assert_eq!(
-            validate(&module, CapabilitySet::blink_mvp(), 1),
+            validate(&module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::JumpTargetOutOfBounds(0))
         );
     }
@@ -3747,10 +3556,7 @@ mod tests {
             code: &valid_code,
             const_pool: &[],
         };
-        assert_eq!(
-            validate(&valid_module, CapabilitySet::blink_mvp(), 1),
-            Ok(())
-        );
+        assert_eq!(validate(&valid_module, FeatureSet::blink_mvp(), 1), Ok(()));
 
         let mut oob_code = vec![0x01; 65_520];
         oob_code[65_518..65_520].copy_from_slice(&[0x30, 0x7f]);
@@ -3761,7 +3567,7 @@ mod tests {
             const_pool: &[],
         };
         assert_eq!(
-            validate(&oob_module, CapabilitySet::blink_mvp(), 1),
+            validate(&oob_module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::JumpTargetOutOfBounds(65_647))
         );
 
@@ -3774,7 +3580,7 @@ mod tests {
             const_pool: &[],
         };
         assert_eq!(
-            validate(&legal_16_bit_module, CapabilitySet::blink_mvp(), 1),
+            validate(&legal_16_bit_module, FeatureSet::blink_mvp(), 1),
             Err(ValidateError::JumpTargetOutOfBounds(32_882))
         );
     }
@@ -3816,7 +3622,7 @@ mod tests {
             const_pool: &[],
         };
         assert_eq!(
-            validate(&module, CapabilitySet::empty(), 8),
+            validate(&module, FeatureSet::EMPTY, 8),
             Err(ValidateError::UnsupportedCapability(CAP_TIME_SLEEP_MS))
         );
     }

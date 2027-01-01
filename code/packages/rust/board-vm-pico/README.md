@@ -16,3 +16,12 @@ Host-side validation:
 ```sh
 cargo test -p board-vm-pico
 ```
+
+## The Pico over lines
+
+`PicoReleased<Lines>` is `board-vm-line-backend`'s `LineBackend` with
+`PicoPolicy`: the backend a real image uses. The image implements the line
+traits over its chip HAL, polling USB in `LinkPoll`, and fills a `PicoRxRing`.
+
+PWM channel `n % 16` belongs to GP*n*, so pins sixteen apart share one output
+and the second is `ResourceBusy`. The board offers GPIO and time today.

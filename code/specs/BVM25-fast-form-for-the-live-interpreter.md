@@ -1143,8 +1143,13 @@ conditions, and adds four of its own.
 | (added) A corrupted image is memory safe | `TRAP` as operation 0 and as fill; total arithmetic; masked indexes; a zero count on a taken backward jump traps; the frame is zeroed per run. **Authority is not bounded for an unchecked or post-check-corrupted image**: its words can name any call the board has, with any slot as argument. What still stands between such an image and hardware is the handle test, the bridge's capability test and the HAL's own pin checks |
 
 Note on precondition 5: the interpreter's arms are still written by hand and
-are not generated from the table. "Generated from one table" closes with
-BVM22 step 3's generated dispatch.
+are not generated from the table, and
+[BVM22a](BVM22a-feature-slots-and-images.md) keeps them so: BVM22 step 3
+compiles the one hand-written `match` per image and does not generate it.
+The precondition is met as it is today, by the validator reading the table
+and `signature_tests` checking every arm against its row. BVM22a also says
+how the fast loop's dedicated operations and the bridge use an image's
+feature witnesses.
 
 What stays at run time: the handle test on every call that takes one, every
 check the HAL makes, value-dependent faults on computed operands, the budget
@@ -1464,6 +1469,23 @@ fast build's run-state RAM recorded in [BVM27
 1.4](BVM27-live-control.md#14-what-each-board-provides); 5.5, bench images and
 measurements on the three boards; 5.6, the feature on in the board crates (the
 ESP32's and the Pico's; see "The Uno R4: no fast form for now").
+
+**Step 5.5 embedded profiling images.** The ESP32 and Pico BVM20
+embedded bench may opt in with `BVM_BENCH_EXTRA_FEATURES=embedded-fast`.
+The Uno R4 remains on the stack interpreter pending its memory gate. The
+embedded module is parsed and validated, then translated into the checked
+static image cache at boot. The cache, frame and translator workspace are
+static. The trial clock brackets the normal untimed runtime slice. After
+the clock stops, the bench releases what the slice kept and checks the
+runtime's recorded route. A refused translation, a missing route, a stack
+fallback, or a failed release refuses the collection. Every accepted trial
+includes `ran_in=fast` in its sealed trace. Analysis requires that field
+for a fast build, and the boot feature list must agree with the footprint.
+The footprint records both dispatch functions. The linked image must place
+the fast loop in ESP32 instruction RAM or Pico SRAM. The feature-off embedded build remains
+the stack baseline. These profiling images are an initial measurement
+entry point. Step 5.5 still requires the fallback control in the fast
+build, and its timed peak measurements and stack-depth gates still apply.
 
 **What 5.5 also measures.** The speed of the **fallback** stack interpreter in
 a `FastLoop1` build, against a build without the feature: adding the fast form

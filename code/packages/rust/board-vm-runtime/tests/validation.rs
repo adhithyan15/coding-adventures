@@ -1,205 +1,123 @@
 use board_vm_ir::{
-    CapabilitySet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
-    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8,
-    CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_QUERY,
-    CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
-    CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ,
-    CAP_NETWORK_TCP_WRITE, CAP_NETWORK_UDP_AVAILABLE, CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN,
-    CAP_NETWORK_UDP_READ, CAP_NETWORK_UDP_READ_BYTES, CAP_NETWORK_UDP_WRITE,
-    CAP_NETWORK_UDP_WRITE_BYTES, CAP_NETWORK_WIFI_ASSOCIATE, CAP_NETWORK_WIFI_DISCONNECT,
-    CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
-    CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_SLEEP_MS,
-    CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE, CAP_WATCHDOG_KICK,
-    MAX_BYTE_BUFFER_LEN,
+    Feature, FeatureSet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
+    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ,
+    CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME,
+    CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_SET_SERVER,
+    CAP_NETWORK_TCP_AVAILABLE, CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED,
+    CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ, CAP_NETWORK_TCP_WRITE, CAP_NETWORK_UDP_AVAILABLE,
+    CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN, CAP_NETWORK_UDP_READ, CAP_NETWORK_UDP_READ_BYTES,
+    CAP_NETWORK_UDP_WRITE, CAP_NETWORK_UDP_WRITE_BYTES, CAP_NETWORK_WIFI_ASSOCIATE,
+    CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET,
+    CAP_SPI_OPEN, CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE,
+    CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
+    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN,
 };
 use board_vm_runtime::{
     BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime,
     RuntimeErrorKind, Value,
 };
 
-fn all_capabilities() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_can()
-        .with_led_matrix()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
+
+const fn all_capabilities() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::Can)
+        .with(Feature::LedMatrix)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
+
+type RefusingHal = FakeHal<RefusingHalModel>;
 
 /// This HAL deliberately leaves optional operations at the trait's refusal
 /// defaults. The only required methods refuse as well; a VM call must preserve
 /// that refusal as a `RuntimeError`, never fabricate a successful result.
-struct RefusingHal;
+struct RefusingHalModel;
 
-impl BoardHal for RefusingHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
+/// The one refusing board, usable wherever a value is wanted.
+// A `const` on purpose: each use is a fresh board with an empty journal.
+#[allow(non_upper_case_globals, clippy::declare_interior_mutable_const)]
+const RefusingHal: RefusingHal = FakeHal::new_with(RefusingHalModel);
 
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
-
+impl HalModel for RefusingHalModel {
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Err(HalError::UnsupportedMode)
     }
-
     fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
-
     fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
         Err(HalError::UnsupportedMode)
     }
-
     fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
-
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
-
-    fn now_ms(&self) -> u32 {
-        0
-    }
 }
+
+type OpeningHal = FakeHal<OpeningHalModel>;
 
 /// This HAL opens handles but leaves optional I/O methods at their refusal
 /// defaults. It also counts opens so tests can distinguish an invalid handle
 /// from an operation that reached the board adapter.
 #[derive(Default)]
-struct OpeningHal {
+struct OpeningHalModel {
     opens: usize,
     /// Refuse UDP closes as the trait's default does, so a socket opened
     /// here can never be released.
     refuse_udp_close: bool,
 }
 
-impl OpeningHal {
+impl OpeningHalModel {
     fn token(&mut self) -> Result<u32, HalError> {
         self.opens += 1;
         Ok(self.opens as u32)
     }
 }
 
-impl BoardHal for OpeningHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
-
+impl HalModel for OpeningHalModel {
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.token()
     }
-
     fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
-
     fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
         Err(HalError::UnsupportedMode)
     }
-
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
-
-    fn now_ms(&self) -> u32 {
-        0
-    }
-
     fn i2c_open(&mut self, _bus: u16) -> Result<u32, HalError> {
         self.token()
     }
-
     fn spi_open(&mut self, _bus: u16) -> Result<u32, HalError> {
         self.token()
     }
-
     fn uart_open(&mut self, _bus: u16) -> Result<u32, HalError> {
         self.token()
     }
-
     fn can_open(&mut self, _bus: u16) -> Result<u32, HalError> {
         self.token()
     }
-
     fn network_tcp_open(
         &mut self,
         _interface: u16,
@@ -208,11 +126,9 @@ impl BoardHal for OpeningHal {
     ) -> Result<u32, HalError> {
         self.token()
     }
-
     fn network_tcp_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-
     fn network_udp_open(
         &mut self,
         _interface: u16,
@@ -221,7 +137,6 @@ impl BoardHal for OpeningHal {
     ) -> Result<u32, HalError> {
         self.token()
     }
-
     // A board that opens a socket must be able to close it: the fault that
     // ends each case below releases the socket, and a refused close turns
     // the case's error into `CleanupFailed` (BVM22).
@@ -261,52 +176,17 @@ enum GpioLedgerEntry {
     Close { token: u32, released: bool },
 }
 
+type GpioLedgerHal = FakeHal<GpioLedgerHalModel>;
+
 #[derive(Default)]
-struct GpioLedgerHal {
+struct GpioLedgerHalModel {
     next_token: u32,
     close_failures_remaining: usize,
     live_tokens: Vec<u32>,
     events: Vec<GpioLedgerEntry>,
 }
 
-impl BoardHal for GpioLedgerHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
-
+impl HalModel for GpioLedgerHalModel {
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.next_token += 1;
         let token = self.next_token;
@@ -314,15 +194,6 @@ impl BoardHal for GpioLedgerHal {
         self.events.push(GpioLedgerEntry::Open { pin, token });
         Ok(token)
     }
-
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Ok(())
-    }
-
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Ok(Level::Low)
-    }
-
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         let event_index = self.events.len();
         self.events.push(GpioLedgerEntry::Close {
@@ -343,14 +214,6 @@ impl BoardHal for GpioLedgerHal {
             released: true,
         };
         Ok(())
-    }
-
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-
-    fn now_ms(&self) -> u32 {
-        0
     }
 }
 
@@ -448,10 +311,11 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
 
 #[test]
 fn public_run_code_preserves_alias_and_unrelated_handle_after_failed_hal_close() {
-    let mut runtime: Runtime<GpioLedgerHal, 8, 2> = Runtime::new(GpioLedgerHal {
-        close_failures_remaining: 1,
-        ..GpioLedgerHal::default()
-    });
+    let mut runtime: Runtime<GpioLedgerHal, 8, 2> =
+        Runtime::new(FakeHal::from_model(GpioLedgerHalModel {
+            close_failures_remaining: 1,
+            ..Default::default()
+        }));
     let mut setup = Vec::new();
     append_gpio_open(&mut setup, 13);
     setup.push(0x20); // retain an alias of the first GPIO handle
@@ -1395,9 +1259,11 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
     // With a board that refuses the close, the program's own close fails,
     // and so does the release that follows the fault: the socket is still
     // held, and the answer says so (BVM22, "When release fails").
-    let refusing = || OpeningHal {
-        refuse_udp_close: true,
-        ..OpeningHal::default()
+    let refusing = || {
+        FakeHal::from_model(OpeningHalModel {
+            refuse_udp_close: true,
+            ..Default::default()
+        })
     };
     let mut vm = Runtime::<OpeningHal, 12, 4>::new(refusing());
     let error = vm.run_code(&udp_close, 512).unwrap_err();
@@ -1416,111 +1282,111 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
     );
 }
 
-/// A HAL whose abilities the test chooses; nothing else is called.
-struct AbilityHal(CapabilitySet);
-
-impl BoardHal for AbilityHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        self.0
-    }
-
-    fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-
-    fn now_ms(&self) -> u32 {
-        0
-    }
-}
-
+/// The entry point for an already validated module does not validate again:
+/// `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
+/// outcome shows whether validation ran.
 #[test]
-fn admitted_slice_revalidates_only_when_the_capabilities_changed() {
-    // `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
-    // outcome shows whether validation ran.
+fn an_admitted_slice_is_not_validated_again() {
     let module = Module {
         flags: 0,
         max_stack: 0,
         code: &[0x00],
         const_pool: &[],
     };
-    let admitted_for = CapabilitySet::blink_mvp();
-    let mut runtime: Runtime<AbilityHal, 4, 1> = Runtime::new(AbilityHal(admitted_for));
+    let mut runtime: Runtime<RefusingHal, 4, 1> = Runtime::new(RefusingHal);
 
     let report = runtime
-        .run_admitted_module_slice(
-            &module,
-            admitted_for,
-            &mut RunCursor::new(),
-            8,
-            RunEnd::BACKGROUND,
-        )
+        .run_admitted_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap();
     assert_eq!(report.status, RunStatus::Halted);
 
-    runtime.hal_mut().0 = CapabilitySet::empty();
-    let error = runtime
-        .run_admitted_module_slice(
-            &module,
-            admitted_for,
-            &mut RunCursor::new(),
-            8,
-            RunEnd::BACKGROUND,
-        )
-        .unwrap_err();
-    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
-
-    // The checked entry point is unchanged.
+    // The checked entry point refuses the same module.
     let error = runtime
         .run_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+}
+
+/// Every call below is one the board runs except the last: `gpio.open` 13 as
+/// an output, `gpio.write` high, then `pwm.write`. A check made as each
+/// instruction is reached would have driven the pin before refusing.
+const GPIO_THEN_PWM: &[u8] = &[
+    0x12,
+    13,
+    0x12,
+    1,
+    0x40,
+    CAP_GPIO_OPEN as u8, // gpio.open(13, output)
+    0x20,                // dup the handle
+    0x11,
+    0x40,
+    CAP_GPIO_WRITE as u8, // gpio.write(high)
+    0x12,
+    9,
+    0x13,
+    0x00,
+    0x80,
+    0x40,
+    CAP_PWM_WRITE as u8, // pwm.write(9, 0x8000)
+    0x00,
+];
+
+/// A GPIO and time board, and the module it must refuse whole.
+fn a_blink_board_and_a_pwm_module() -> (
+    Runtime<fake_hal::FakeHal<OpeningHalModel, { FeatureSet::blink_mvp().bits() }>, 4, 1>,
+    Module<'static>,
+) {
+    let module = Module {
+        flags: 0,
+        max_stack: 4,
+        code: GPIO_THEN_PWM,
+        const_pool: &[],
+    };
+    let hal = fake_hal::FakeHal::of_set(OpeningHalModel::default());
+    (Runtime::new(hal), module)
+}
+
+/// Boards call `run_module` with no device in front, so it must refuse.
+#[test]
+fn run_module_refuses_an_unsupported_call_before_any_instruction() {
+    let (mut runtime, module) = a_blink_board_and_a_pwm_module();
+
+    let error = runtime.run_module(&module, 64).unwrap_err();
+
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert_eq!(runtime.hal().journal(), std::vec![]);
+}
+
+/// The same for the slice entry point, from a cursor at the start.
+#[test]
+fn run_module_slice_refuses_an_unsupported_call_before_any_instruction() {
+    let (mut runtime, module) = a_blink_board_and_a_pwm_module();
+    let mut cursor = RunCursor::new();
+
+    let error = runtime
+        .run_module_slice(&module, &mut cursor, 64, RunEnd::BACKGROUND)
+        .unwrap_err();
+
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert_eq!(runtime.hal().journal(), std::vec![]);
+}
+
+/// The control for the two tests above: the same bytes get through both
+/// entry points' validation on a board that has `pwm`, so the refusal is the
+/// missing bit and not the module.
+#[test]
+fn the_same_module_runs_where_the_board_has_pwm() {
+    let module = Module {
+        flags: 0,
+        max_stack: 4,
+        code: GPIO_THEN_PWM,
+        const_pool: &[],
+    };
+    let mut runtime: Runtime<OpeningHal, 4, 1> =
+        Runtime::new(OpeningHal::new_with(OpeningHalModel::default()));
+
+    let error = runtime.run_module(&module, 64).unwrap_err();
+
+    assert_ne!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert!(!runtime.hal().journal().is_empty());
 }

@@ -48,11 +48,13 @@ import (
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	progress "github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cigates"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
@@ -113,6 +115,10 @@ func formatResolverError(err error) (string, int) {
 	if errors.As(err, &selfEdgeError) {
 		return selfEdgeError.Error(), 2
 	}
+	var adjError *resolver.AdjDependencyError
+	if errors.As(err, &adjError) {
+		return adjError.Error(), 2
+	}
 	return fmt.Sprintf("Error: %v", err), 1
 }
 
@@ -122,6 +128,29 @@ func formatDiscoveryError(err error) (string, int) {
 		return duplicateError.Error(), 2
 	}
 	return fmt.Sprintf("Error: %v", err), 1
+}
+
+// adjManifestLister asks git for every ADJ manifest it tracks or would add.
+// It answers only for a repository rooted at repoRoot; anywhere else it
+// fails, and adjpkg.CheckLocations then walks the tree itself.
+func adjManifestLister(git gitexec.Git, repoRoot string) adjpkg.Lister {
+	return func() ([]string, error) {
+		if _, err := os.Lstat(filepath.Join(repoRoot, ".git")); err != nil {
+			return nil, err
+		}
+		output, err := git.Command(repoRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+			"--", ":(icase,glob)**/"+adjpkg.ManifestName).Output()
+		if err != nil {
+			return nil, err
+		}
+		var paths []string
+		for _, path := range strings.Split(string(output), "\x00") {
+			if path != "" {
+				paths = append(paths, path)
+			}
+		}
+		return paths, nil
+	}
 }
 
 // expandAffectedSetWithPrereqs ensures all transitive prerequisites of the
@@ -326,6 +355,7 @@ var bezier2dFlatteningConsumers = []struct{ name, language string }{
 var satSolverSharedCorpusConsumers = []struct{ name, language string }{
 	{name: "go/sat-solver", language: "go"},
 	{name: "typescript/sat-solver", language: "typescript"},
+	{name: "python/sat-solver", language: "python"},
 }
 
 // These are the program fronts whose native tests read sharedDiscoveryFixturePath.
@@ -855,8 +885,8 @@ func selectPackageRoots(
 			changed[consumer.name] = true
 		}
 	}
-	// VER09b's shared stateful SAT corpus is consumed directly by both
-	// standalone packages. Seed the exact readers even for deletion/rename-old
+	// VER09b's shared stateful SAT corpus is consumed directly by each
+	// standalone package. Seed the exact readers even for deletion/rename-old
 	// paths, before ordinary package-root matching returns.
 	if containsPath(changedFiles, satSolverSharedCorpusPath) {
 		for _, consumer := range satSolverSharedCorpusConsumers {
@@ -1160,6 +1190,28 @@ func affectedForGraphWithTriggers(
 	}
 	affected := withDevDependents(graph.AffectedNodes(changedPackageRoots), triggers)
 	return expandAffectedSetWithPrereqs(graph, affected)
+}
+
+// packageImpactForPlatform answers the narrower CI question: which packages
+// changed, depend on changed packages, or directly consume changed repository
+// inputs? Prerequisites added solely to make a fresh BUILD worker runnable are
+// intentionally absent. This is distinct from affectedForGraphWithTriggers,
+// whose result must remain prerequisite-closed for scheduling and hashing.
+func packageImpactForPlatform(
+	graph *directedgraph.Graph,
+	triggers resolver.TestTriggers,
+	changed map[string]bool,
+	consumers map[string]bool,
+	local map[string]bool,
+) map[string]bool {
+	impact := withDevDependents(graph.AffectedNodes(changed), triggers)
+	for name := range consumers {
+		impact[name] = true
+	}
+	for name := range local {
+		impact[name] = true
+	}
+	return impact
 }
 
 // withDevDependents adds, for every package in a build closure, the packages
@@ -1981,6 +2033,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			fmt.Fprintln(os.Stderr, logtext.Inert(message))
 			return exitCode
 		}
+		// The walk above says nothing about an ADJ package it never reaches,
+		// so ask where the manifests are. Not behind -validate-build-files:
+		// a plan made without them would silently test fewer rulebooks.
+		if err := adjpkg.CheckLocations(repoRoot, adjManifestLister(hostGit, repoRoot)); err != nil {
+			_, _ = io.WriteString(os.Stderr, logtext.Inert(err.Error())+"\n")
+			return 2
+		}
 		if len(packages) == 0 {
 			fmt.Fprintln(os.Stderr, "No packages found.")
 			if *emitKilnGraph != "" {
@@ -2381,7 +2440,9 @@ var allToolchains = discovery.CanonicalToolchains()
 
 func toolchainForPackageLanguage(language string) string {
 	switch language {
-	case "wasm", "mosaic", "adj":
+	case "wasm", "mosaic", "adj", "awk":
+		// "awk" is not a toolchain CI installs: every runner has an awk, and
+		// an AWK package's BUILD builds the Rust program it drives.
 		// A WASM wrapper is a Cargo crate, and a Mosaic package or app is
 		// tested by a Cargo smoke harness (its BUILD is `cargo test`), so
 		// both need the Rust toolchain. "mosaic" is not a toolchain at all:
@@ -2606,9 +2667,18 @@ func emitBuildPlanAgainst(
 	language string,
 ) int {
 	// A language-filtered plan holds only the prerequisite-closed packages of
-	// that language (see plan_language.go).  CI gate verdicts keep judging the
-	// whole change, so remember the unrestricted affected set for them.
+	// that language (see plan_language.go). CI gate verdicts keep judging the
+	// whole change, so remember the unrestricted affected set for default gates.
 	gateAffected := affectedSet
+	// Opt-in gates use source impact: changed roots, downstream dependents,
+	// test-trigger dependents, and direct repository-input/local consumers.
+	// Prerequisites remain in the BUILD plan but do not imply that their own
+	// OS/Forme CI suites need to run. Nil means selection was unavailable and
+	// makes the evaluator run every gate, never silently skip one.
+	var gateImpact map[string]bool
+	if !force && affectedSet != nil && changedFiles != nil {
+		gateImpact = make(map[string]bool)
+	}
 	allPackages := packages
 	var selectedNames map[string]bool
 	// Toolchain flags follow the closed language when one is requested, so a
@@ -2622,7 +2692,8 @@ func emitBuildPlanAgainst(
 			packages, closed, planPlatforms, platformGraphResolver(known))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, logtext.Inert(err.Error()))
-			return 1
+			_, exitCode := formatResolverError(err)
+			return exitCode
 		}
 		if len(selection.Selected) == 0 {
 			fmt.Fprintf(os.Stderr, "Error: -plan-closed-language %s selects no packages (%d excluded for a non-%s prerequisite); is the language spelled correctly?\n",
@@ -2686,7 +2757,8 @@ func emitBuildPlanAgainst(
 		platformGraph, platformTriggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformKnown)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, logtext.Inert(err.Error()))
-			return 1
+			_, exitCode := formatResolverError(err)
+			return exitCode
 		}
 		platformChanged, platformLocal, selectionErr := selectPackageRoots(changedFiles, changeStatuses, platformPackages, repoRoot, goos, language)
 		if selectionErr != nil {
@@ -2697,6 +2769,11 @@ func emitBuildPlanAgainst(
 		if consumerErr != nil {
 			fmt.Fprintf(os.Stderr, "Error selecting %s repository input consumers: %v\n", goos, consumerErr)
 			return 1
+		}
+		if gateImpact != nil {
+			for name := range packageImpactForPlatform(platformGraph, platformTriggers, platformChanged, platformConsumers, platformLocal) {
+				gateImpact[name] = true
+			}
 		}
 		platformAffected := withPackageLocalChanges(
 			platformGraph,
@@ -2810,7 +2887,7 @@ func emitBuildPlanAgainst(
 			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1
 		}
-		gateVerdicts, err = cigates.Evaluate(registry, gateAffected, changedFiles, force)
+		gateVerdicts, err = cigates.EvaluateWithImpact(registry, gateAffected, gateImpact, changedFiles, force)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error evaluating CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1

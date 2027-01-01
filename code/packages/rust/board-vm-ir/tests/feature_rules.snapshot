@@ -1,0 +1,16 @@
+# The text of BVM22's registry section after its table, one paragraph or
+# bullet per line. Change a line only after checking it against the rules in
+# FeatureSet::first_broken_rule.
+Bit 0 clear means an ejected-only board: it runs only code ejected for it, and a host refuses a live session. That is the 2 KB case.
+Three rules among bits are checked when the firmware is built ([Section 2](#a-board-advertises-only-what-its-hal-runs)):
+- `stored_programs` requires `live_vm`, because a program reaches a slot only through an upload.
+- `dns` requires `udp`, because the `dns.exchange_udp*` calls use a UDP socket.
+- `watchdog` together with `stored_programs` requires the port's watchdog-latch flag ([The watchdog](#run-time-faults-and-release)).
+BVM27 adds two more, checked the same way:
+- `stored_programs` with boot autorun requires `background_runs`: an autorun program is a run with no request in flight.
+- A port whose image owns a watchdog for its own halt (BVM27 4.5, `image_watchdog_ms > 0` in its `PORT_LIMITS`) sets `watchdog` only if the program's watchdog uses a **different timer**. One timer cannot serve both: the image's is refreshed by the firmware loop to catch a locked-up core, the program's is kicked by the program to catch a hung program. The Uno R4's image owns the IWDT, so that port does not set bit 13 in V1; the program feature there would use the chip's ordinary WDT.
+**Bits 22 and 23 are BVM26's, and both wait on the owner.** They are entered here so that the numbers are taken once; `features!` has no name for either until its feature is specified, so no board can set them.
+- `held_resources` says a board has BVM26's proposal (a): a resource class that survives a change of program and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new session (`HELLO`) or a fault releases it, so a failed sensor read still turns outputs off. The encoding belongs to a BVM22 and BVM03 change that has not been written.
+- BVM27 moved the release an upload makes from `PROGRAM_BEGIN` to the commit at `PROGRAM_END` (the release table below), so the rule reads, in BVM26 as here: a held resource survives a **commit**. When (a) is approved it changes that one row of the release table and nothing else of BVM27.
+- Two points of (a) are not settled by either document and are decided with it: whether `HELLO` releases held resources when no run is in flight (BVM26 says a new session releases them; under BVM27 a `HELLO` ends and releases a foreground run only, and a background run continues through it), and what holds a resource on a board with several program slots.
+- `link_loss_release` is a precondition for approving (a) with any actuator that can cause harm (a motor, heater, valve, relay or lock). Until a board has it, link loss leaves outputs held, with or without (a), and BVM26 refuses a `load="power"` actuator.

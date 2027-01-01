@@ -50,7 +50,7 @@
 
 use board_vm_ir::{
     signature::{call_signature, gpio_mode_is_valid, HandleKind as Kind, TypeSet},
-    CapabilitySet, Module, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_LOCALS,
+    FeatureSet, Module, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_LOCALS,
 };
 
 use super::op;
@@ -207,7 +207,7 @@ impl<'a> FastForm<'a> {
     }
 
     /// The board's capability set is now `capabilities`.
-    pub fn capabilities_are(&mut self, capabilities: CapabilitySet) {
+    pub fn capabilities_are(&mut self, capabilities: FeatureSet) {
         self.image.capabilities_are(capabilities);
     }
 
@@ -557,7 +557,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             && paused.serial == form.holds
             && Some(paused.key) == form.image.key()
             && program.is(paused.key)
-            && paused.key.capabilities == self.hal.capabilities()
+            && paused.key.capabilities == H::FEATURES
             && (paused.pause_word.is_none() || self.stack_len == 0);
         holds.then_some(paused)
     }
@@ -604,7 +604,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         // the one the image was translated for; it must also be this
         // runtime's.
         if !program.is(key)
-            || key.capabilities != self.hal.capabilities()
+            || key.capabilities != H::FEATURES
             || usize::from(key.port.max_stack) != S
             || key.port.pin_count != H::PIN_COUNT
         {
@@ -1021,7 +1021,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                     let arguments = (header >> 16) as usize;
                     // The capability test is made again, at run time.
                     let row = call_signature(id)
-                        .filter(|_| self.hal.capabilities().supports(id))
+                        .filter(|_| H::FEATURES.runs_call(id))
                         // Sleeping and the clock have words of their own.
                         .filter(|_| !matches!(id, CAP_TIME_SLEEP_MS | CAP_TIME_NOW_MS))
                         .filter(|row| row.operands.len() == arguments && arguments <= 8);

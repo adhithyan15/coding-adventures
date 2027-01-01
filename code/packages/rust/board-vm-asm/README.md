@@ -21,7 +21,7 @@ host SDK / benchmark workload  ->  board-vm-asm  ->  BVM1 module bytes
 
 ```rust
 use board_vm_asm::Assembler;
-use board_vm_ir::{CapabilitySet, Op};
+use board_vm_ir::{FeatureSet, Op};
 
 let mut asm = Assembler::new();
 let top = asm.label();
@@ -30,7 +30,7 @@ asm.bind(top);
 asm.op(Op::LocalGet(0)).op(Op::PushU8(1)).op(Op::SubU32).op(Op::LocalSet(0));
 asm.op(Op::LocalGet(0)).op(Op::NezU32).jump_if_true(top);
 asm.op(Op::LocalGet(0)).op(Op::ReturnTop);
-let module = asm.finish(2, 0, CapabilitySet::empty(), 8)?;
+let module = asm.finish(2, 0, FeatureSet::EMPTY, 8)?;
 ```
 
 A branch that cannot reach its label in 8 signed bits is reported as
