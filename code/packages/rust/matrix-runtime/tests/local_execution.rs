@@ -5,7 +5,10 @@ use executor_protocol::{
     ErrorCode, ExecutorRequest as Request, ExecutorResponse as Reply, OpTiming,
 };
 use matrix_ir::{DType, Graph, GraphBuilder, Shape, TensorId};
-use matrix_runtime::{run_local_graph, BackendProfile, LocalRunFailure};
+use matrix_runtime::{
+    local_graph_storage, run_local_graph, run_local_graph_with_budget, BackendProfile,
+    LocalGraphStorage, LocalRunFailure,
+};
 
 const DEVICE: ExecutorId = ExecutorId(7);
 const JOB: u64 = 23;
@@ -180,6 +183,75 @@ fn selected_device_and_output_order_survive_the_protocol() {
         [BufferId(104), BufferId(103), BufferId(102), BufferId(101)]
     );
     assert!(endpoint.live.is_empty());
+}
+
+#[test]
+fn local_budget_charges_dispatch_buffers_before_any_endpoint_request() {
+    let graph = graph();
+    let input = 3.0_f32.to_le_bytes();
+    let inputs = [&input[..]];
+    let profile = profile();
+    // Four F32 tensors: an input, a constant, and two operation results.
+    // At reservation time the operation buffers are one-byte placeholders.
+    let storage = local_graph_storage(&graph, &inputs, &profile).unwrap();
+    assert_eq!(
+        storage,
+        LocalGraphStorage {
+            initial_reservation_bytes: 10,
+            resident_tensor_bytes: 16,
+        }
+    );
+
+    let mut endpoint = Endpoint::default();
+    for available in [0, 10, 15] {
+        let error = run_local_graph_with_budget(
+            &graph,
+            &inputs,
+            DEVICE,
+            &profile,
+            JOB,
+            available,
+            |request| endpoint.exchange(request),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.failure,
+            Some(LocalRunFailure::BudgetExceeded {
+                required_bytes: 16,
+                available_bytes: available,
+            })
+        );
+        assert!(error.unreleased.is_empty());
+        assert_eq!(endpoint.calls, 0);
+        assert!(endpoint.live.is_empty());
+    }
+
+    let output =
+        run_local_graph_with_budget(&graph, &inputs, DEVICE, &profile, JOB, 16, |request| {
+            endpoint.exchange(request)
+        })
+        .unwrap();
+    assert_eq!(output.outputs, [5.0_f32.to_le_bytes(), input]);
+    assert_eq!(endpoint.calls, 12);
+    assert!(endpoint.live.is_empty());
+}
+
+#[test]
+fn malformed_inputs_take_precedence_over_a_local_budget_refusal() {
+    let graph = graph();
+    let profile = profile();
+    let input = [0_u8; 3];
+    let inputs = [&input[..]];
+    assert_eq!(
+        local_graph_storage(&graph, &inputs, &profile),
+        Err(LocalRunFailure::InputLength)
+    );
+    let error = run_local_graph_with_budget(&graph, &inputs, DEVICE, &profile, JOB, 0, |_| {
+        panic!("malformed input reached the endpoint")
+    })
+    .unwrap_err();
+    assert_eq!(error.failure, Some(LocalRunFailure::InputLength));
+    assert!(error.unreleased.is_empty());
 }
 
 #[test]
