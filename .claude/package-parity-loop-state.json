@@ -16182,7 +16182,7 @@
     {
       "id": "barcode-1d-facade-language-neutral-conformance",
       "title": "Define the language-neutral barcode-1d facade contract",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "barcode-symbologies-language-neutral-conformance",
         "barcode-layout-1d-language-neutral-conformance"
@@ -16190,18 +16190,22 @@
       "branch": "feat/dart-barcode-1d-facade-lane-parity",
       "pr_number": 24542,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24542",
+      "merged_at": "2027-01-01T17:02:47Z",
+      "merge_commit": "fd64340d4a8588f1d8dc3c03b940ca7826ef344b",
       "notes": "Freeze six-symbology routing aliases, defaults, typed errors, options, Codabar guards, exact scene metadata, and pure ASCII rendering. Exclude native raster, fonts, shaping, device, filesystem, and process backends."
     },
     {
       "id": "barcode-1d-dart-lane-parity",
       "title": "Complete the barcode-1d facade in Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "barcode-1d-facade-language-neutral-conformance"
       ],
       "branch": "feat/dart-barcode-1d-facade-lane-parity",
       "pr_number": 24542,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24542",
+      "merged_at": "2027-01-01T17:02:47Z",
+      "merge_commit": "fd64340d4a8588f1d8dc3c03b940ca7826ef344b",
       "notes": "Dart lane implementation of the pure barcode-1d facade unifying all six encoders, barcode-layout-1d, and paint-vm-ascii, advancing barcode-1d from 12/15 to 13/15 and closing 1 Dart High-Consensus gap."
     },
     {
@@ -19419,11 +19423,13 @@
     {
       "id": "brainfuck-language-neutral-interpreter-conformance",
       "title": "Freeze portable Brainfuck interpreter behavior and reconcile existing lanes",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [],
       "branch": "feat/dart-brainfuck-interpreter-lane-parity",
       "pr_number": 24541,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24541",
+      "merged_at": "2027-01-01T16:49:38Z",
+      "merge_commit": "9070072735b63ad5288c57a59e37c155221953ca",
       "notes": "The brainfuck core identity exists in 11/15 lanes; Dart, Java, Kotlin, and Swift are missing. Reconcile bounded versus wrapping tape pointers, 30,000 wrapping byte cells, EOF, bracket prevalidation, explicit step and output ceilings, and in-memory input/output API into neutral fixtures before ports. This is distinct from the Brainfuck-to-Wasm compiler identity."
     },
     {
@@ -19440,35 +19446,39 @@
     {
       "id": "brainfuck-dart-lane-parity",
       "title": "Port the Brainfuck interpreter to Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
       "branch": "feat/dart-brainfuck-interpreter-lane-parity",
       "pr_number": 24541,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24541",
+      "merged_at": "2027-01-01T16:49:38Z",
+      "merge_commit": "9070072735b63ad5288c57a59e37c155221953ca",
       "notes": "One missing high-consensus core interpreter slot. Implement a bounded pure interpreter using the neutral fixtures, native tests, dart analyze, coverage, and BUILD. Keep Wasm compilation separate."
     },
     {
       "id": "brainfuck-java-lane-parity",
       "title": "Port the Brainfuck interpreter to Java",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
+      "pr_number": 24545,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
       "notes": "One missing high-consensus core interpreter slot. Implement pure byte input/output and neutral tape/bounds behavior with Gradle tests, coverage, and BUILD."
     },
     {
       "id": "brainfuck-kotlin-lane-parity",
       "title": "Port the Brainfuck interpreter to Kotlin",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
+      "pr_number": 24545,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
       "notes": "One missing high-consensus core interpreter slot. Use the same neutral fixtures, pure byte input/output, Gradle tests, coverage, and BUILD; coordinate JVM API shape with the Java port."
     },
     {
