@@ -1,4 +1,4 @@
-## Unreleased
+## Unreleased — Select Unicode 17 jobs by checked inputs
 
 - Select the six Unicode 17 conformance jobs from the generated tables,
   Unicode license copies and shared generator inputs they actually check.
