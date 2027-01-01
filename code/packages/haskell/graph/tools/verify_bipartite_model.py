@@ -6,7 +6,7 @@ Graph.hs; the Haskell test suite connects that independent oracle to the API.
 
 from itertools import combinations_with_replacement
 
-from z3 import Bool, Solver, sat
+from z3 import Bool, Solver, sat, unsat
 
 
 def all_edges(count: int) -> list[tuple[int, int]]:
@@ -31,7 +31,10 @@ def check() -> None:
             solver = Solver()
             for left, right in edges:
                 solver.add(colors[left] != colors[right])
-            actual = solver.check() == sat
+            result = solver.check()
+            if result not in (sat, unsat):
+                raise AssertionError(f"SAT solver returned {result}: n={count} mask={mask}")
+            actual = result == sat
             expected = brute_force(count, edges)
             if actual != expected:
                 raise AssertionError(f"oracle/SAT mismatch: n={count} mask={mask}")
