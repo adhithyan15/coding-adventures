@@ -11,7 +11,7 @@ depends on the operation mix, traffic pattern and load.
 For each resource with positive demand, divide the demand by its supplied
 rate and round up to an integer number of nanoseconds:
 
-```text`
+```text
 compute_ns    = ceil(operations * 1,000,000,000 / compute_operations_per_second)
 memory_ns     = ceil(memory_bytes * 1,000,000,000 / memory_bytes_per_second)
 overlapped_ns = max(compute_ns, memory_ns)
