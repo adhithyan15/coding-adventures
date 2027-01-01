@@ -18690,8 +18690,8 @@
         "dartmouth-basic-neutral-lexer-parser-conformance"
       ],
       "branch": "feat/jvm-dartmouth-basic-frontend-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24549,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24549",
       "notes": "Implement same-lane lexer before parser, bounded by lane; normalize Dart wrapper output against the neutral contract."
     },
     {
