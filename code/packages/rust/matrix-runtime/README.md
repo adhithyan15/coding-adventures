@@ -89,6 +89,30 @@ The planner naturally:
 These behaviours are all consequences of one cost function — no
 special-case logic.
 
+## Calibrated stage service
+
+Use `stage_service::estimate_stage_service` to score a stage with supplied
+operation and traffic counts and sustained rates for the same conventions
+and workload. Compute and memory service are available separately. The
+estimate assumes they overlap fully, then adds a supplied external launch
+cost once.
+
+```rust
+use core::num::NonZeroU64;
+use matrix_runtime::stage_service::{estimate_stage_service, StageRates, StageWork};
+
+let work = StageWork { operations: 5, memory_bytes: 8 };
+let rates = StageRates {
+    compute_ops_per_second: NonZeroU64::new(2_000_000_000),
+    memory_bytes_per_second: NonZeroU64::new(4_000_000_000),
+};
+let score = estimate_stage_service(work, rates, 17).unwrap();
+assert_eq!((score.compute_ns, score.memory_ns, score.total_ns), (3, 2, 20));
+```
+
+See the [stage service spec](../../../specs/MX04-stage-service-estimate.md)
+for integer rounding, the accounting assumptions and overflow behavior.
+
 ## Inspectable
 
 `ComputeGraph::dump()` shows every transfer with its estimated cost.

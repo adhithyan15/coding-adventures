@@ -61,6 +61,8 @@ pub use matrix_profile::{
     TensorObservation,
 };
 
+pub mod stage_service;
+
 // Re-export BackendProfile from executor-protocol so callers don't
 // need a separate import.
 pub use executor_protocol::BackendProfile;
