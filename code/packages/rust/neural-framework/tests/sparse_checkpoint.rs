@@ -1,7 +1,12 @@
 use neural_framework::sparse_checkpoint::{
-    Error, RecordAddress, RecordSource, SparseCheckpoint, LOGICAL_PAGE_COUNT,
+    Error, MembershipError, RecordAddress, RecordSource, SparseCheckpoint, LOGICAL_PAGE_COUNT,
 };
-use std::{cell::RefCell, collections::BTreeMap, io, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    io,
+    rc::Rc,
+};
 
 #[derive(Default)]
 struct Records {
@@ -510,4 +515,310 @@ fn errors_keep_their_typed_source_and_context() {
         assert!(error.to_string().contains(phrase));
         assert_eq!(error.source().is_some(), has_source);
     }
+}
+
+fn index_root(source: &Memory) -> [u8; 32] {
+    source.0.borrow().root[56..88].try_into().unwrap()
+}
+
+// Independent recursive mark over the fixture bytes. Count duplicate visits
+// separately from the set of typed addresses to check the incremental budget.
+fn trace_generation(
+    objects: &BTreeMap<[u8; 32], Vec<u8>>,
+    root: [u8; 32],
+    depth: usize,
+    addresses: &mut BTreeSet<(usize, [u8; 32])>,
+) -> (usize, usize) {
+    if root == [0; 32] {
+        return (0, 0);
+    }
+    addresses.insert((usize::from(depth != 0), root));
+    if depth == 0 {
+        return (1, 0);
+    }
+    let record = &objects[&root];
+    let mut visits = (1, 1);
+    for slot in 0..16 {
+        let offset = slot * 32 + 16;
+        let child = record[offset..offset + 32].try_into().unwrap();
+        let (descriptors, nodes) = trace_generation(objects, child, depth - 1, addresses);
+        visits.0 += descriptors;
+        visits.1 += nodes;
+    }
+    visits
+}
+
+#[test]
+fn membership_matches_full_mark_across_captured_generations_and_quanta() {
+    let source = fixture();
+    let old_index = index_root(&source);
+    let old_root_bytes = source.0.borrow().root.clone();
+    let mut old = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+    let old_page = old.read_page(LOGICAL_PAGE_COUNT - 1).unwrap().unwrap();
+    replace_fixture_path(&source, LOGICAL_PAGE_COUNT - 1, 5, |page| {
+        page[12..20].copy_from_slice(&12_u64.to_le_bytes());
+        page[20..28].copy_from_slice(&131.25_f64.to_le_bytes());
+    });
+    edit_root(&source, |root| {
+        root[16..24].copy_from_slice(&12_u64.to_le_bytes())
+    });
+    let new_index = index_root(&source);
+    let new_root_bytes = source.0.borrow().root.clone();
+    let mut current = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+    let new_page = current.read_page(LOGICAL_PAGE_COUNT - 1).unwrap().unwrap();
+    assert_eq!((old_page.revision, new_page.revision), (9, 12));
+    assert_eq!(new_page.weights[0], 131.25);
+
+    let mut old_addresses = BTreeSet::new();
+    let mut new_addresses = BTreeSet::new();
+    let records = source.0.borrow();
+    let objects = &records.objects;
+    let (old_visits, old_nodes) = trace_generation(objects, old_index, 5, &mut old_addresses);
+    let (new_visits, new_nodes) = trace_generation(objects, new_index, 5, &mut new_addresses);
+    let old_leaf = old_addresses
+        .difference(&new_addresses)
+        .find(|item| item.0 == 0)
+        .unwrap()
+        .1;
+    let new_leaf = new_addresses
+        .difference(&old_addresses)
+        .find(|item| item.0 == 0)
+        .unwrap()
+        .1;
+    assert_eq!(
+        u32::from_le_bytes(objects[&old_leaf][8..12].try_into().unwrap()),
+        old_page.index
+    );
+    assert_eq!(
+        u32::from_le_bytes(objects[&new_leaf][8..12].try_into().unwrap()),
+        new_page.index
+    );
+    let all = old_addresses
+        .union(&new_addresses)
+        .copied()
+        .collect::<BTreeSet<_>>();
+    let mut candidates = vec![
+        RecordAddress::Page([0x55; 32]),
+        RecordAddress::Node(new_index),
+        RecordAddress::Node(old_index),
+        RecordAddress::Page(new_index), // Node/leaf roles differ.
+        RecordAddress::Page(old_leaf),
+        RecordAddress::Page(new_leaf),
+    ];
+    candidates.extend((0x60..0x6a).map(|word| RecordAddress::Node([word; 32])));
+    let expected: Vec<_> = candidates
+        .iter()
+        .copied()
+        .map(|address| {
+            let key = match address {
+                RecordAddress::Node(digest) => (1, digest),
+                RecordAddress::Page(digest) => (0, digest),
+                RecordAddress::Current => unreachable!(),
+            };
+            (address, all.contains(&key))
+        })
+        .collect();
+    drop(records);
+
+    for quantum in [1, 64, 128] {
+        // Reopen the new authoritative root, then deliberately change Current
+        // while the two validated generations are still retained.
+        source.0.borrow_mut().root.clone_from(&new_root_bytes);
+        let current = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+        let expected_roots = [current.anchor(), old.anchor()];
+        let mut scan = current
+            .begin_membership(&[old.anchor()], &candidates)
+            .unwrap();
+        reset_reads(&source);
+        source.0.borrow_mut().root.clone_from(&old_root_bytes);
+
+        let mut quanta = 0;
+        loop {
+            let before = source.0.borrow().reads.len();
+            let complete = scan.advance(quantum).unwrap();
+            let after = source.0.borrow().reads.len();
+            assert!(after - before <= quantum);
+            quanta += 1;
+            if complete {
+                break;
+            }
+        }
+        let report = scan.finish().unwrap();
+        assert_eq!(report.roots(), &expected_roots);
+        assert_eq!(report.memberships().collect::<Vec<_>>(), expected);
+        assert_eq!(quanta, (old_visits + new_visits).div_ceil(quantum));
+        let reads = &source.0.borrow().reads;
+        assert_eq!(reads.len(), old_nodes + new_nodes);
+        assert!(reads
+            .iter()
+            .all(|(address, size)| { matches!(address, RecordAddress::Node(_)) && *size == 528 }));
+    }
+}
+
+#[test]
+fn membership_checks_admission_quanta_and_early_finish_without_reads() {
+    let source = fixture();
+    let reader = || {
+        let result = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+        reset_reads(&source);
+        result
+    };
+    let anchor = reader().anchor();
+    let present = RecordAddress::Node(anchor.snapshot().index_root);
+    assert!(matches!(
+        reader().begin_membership(&[], &[]),
+        Err(MembershipError::CandidateCount { count: 0 })
+    ));
+    assert!(matches!(
+        reader().begin_membership(&[], &[present; 17]),
+        Err(MembershipError::CandidateCount { count: 17 })
+    ));
+    assert!(matches!(
+        reader().begin_membership(&[anchor; 5], &[present]),
+        Err(MembershipError::RetainedRootCount { count: 5 })
+    ));
+    assert!(matches!(
+        reader().begin_membership(&[], &[RecordAddress::Current]),
+        Err(MembershipError::InvalidCandidate { index: 0 })
+    ));
+    assert!(matches!(
+        reader().begin_membership(&[], &[RecordAddress::Page([0; 32])]),
+        Err(MembershipError::InvalidCandidate { index: 0 })
+    ));
+    assert!(matches!(
+        reader().begin_membership(&[], &[present, present]),
+        Err(MembershipError::DuplicateCandidate { index: 1 })
+    ));
+    let mut scan = reader().begin_membership(&[], &[present]).unwrap();
+    for quantum in [0, 129, usize::MAX] {
+        assert!(
+            matches!(scan.advance(quantum), Err(MembershipError::InvalidQuantum { quantum: q }) if q == quantum)
+        );
+    }
+    assert!(source.0.borrow().reads.is_empty());
+    assert!(!scan.advance(1).unwrap());
+    assert!(matches!(scan.finish(), Err(MembershipError::Incomplete)));
+
+    let old_root_bytes = source.0.borrow().root.clone();
+    let another_profile = [0x18; 32];
+    edit_root(&source, |root| {
+        root[24..56].copy_from_slice(&another_profile)
+    });
+    let foreign = SparseCheckpoint::open(source.clone(), another_profile)
+        .unwrap()
+        .anchor();
+    source.0.borrow_mut().root = old_root_bytes;
+    assert!(matches!(
+        reader().begin_membership(&[foreign], &[present]),
+        Err(MembershipError::ProfileMismatch { index: 0 })
+    ));
+    assert!(source.0.borrow().reads.is_empty());
+}
+
+#[test]
+fn membership_latches_node_faults_even_after_a_hit() {
+    for fault in [Fault::Io, Fault::Missing, Fault::Extent(529)] {
+        let source = fixture();
+        let root = index_root(&source);
+        let child = source.0.borrow().objects[&root][16..48].try_into().unwrap();
+        let reader = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+        let mut scan = reader
+            .begin_membership(&[], &[RecordAddress::Node(root)])
+            .unwrap();
+        reset_reads(&source);
+        assert!(!scan.advance(1).unwrap());
+        source.0.borrow_mut().fault = Some((RecordAddress::Node(child), fault));
+        let failure = scan.advance(1);
+        assert!(match fault {
+            Fault::Io => matches!(failure, Err(MembershipError::Record(Error::Source { .. }))),
+            Fault::Missing => matches!(
+                failure,
+                Err(MembershipError::Record(Error::MissingRecord { .. }))
+            ),
+            Fault::Extent(_) => matches!(
+                failure,
+                Err(MembershipError::Record(Error::RecordExtent {
+                    expected: 528,
+                    actual: 529,
+                    ..
+                }))
+            ),
+        });
+        reset_reads(&source);
+        assert!(matches!(scan.advance(128), Err(MembershipError::Failed)));
+        assert!(matches!(scan.finish(), Err(MembershipError::Failed)));
+        assert!(source.0.borrow().reads.is_empty());
+    }
+    for malformed in [false, true] {
+        let source = fixture();
+        if malformed {
+            replace_fixture_path(&source, 0, 1, |node| node[8] = 5);
+        } else {
+            let digest = index_root(&source);
+            source.0.borrow_mut().objects.get_mut(&digest).unwrap()[16] ^= 1;
+        }
+        let root = index_root(&source);
+        let reader = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+        let mut scan = reader
+            .begin_membership(&[], &[RecordAddress::Node(root)])
+            .unwrap();
+        let failure = scan.advance(128);
+        assert!(if malformed {
+            matches!(
+                failure,
+                Err(MembershipError::Record(Error::InvalidNode { level: 4, .. }))
+            )
+        } else {
+            matches!(
+                failure,
+                Err(MembershipError::Record(Error::DigestMismatch { .. }))
+            )
+        });
+        assert!(matches!(scan.finish(), Err(MembershipError::Failed)));
+    }
+}
+
+#[test]
+fn membership_handles_genesis_and_reuses_identical_roots() {
+    let source = fixture();
+    let reader = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+    let anchor = reader.anchor();
+    let mut candidates: Vec<_> = (0x70..0x7f)
+        .map(|word| RecordAddress::Page([word; 32]))
+        .collect();
+    candidates.push(RecordAddress::Node(anchor.snapshot().index_root));
+    let mut scan = reader.begin_membership(&[anchor; 4], &candidates).unwrap();
+    reset_reads(&source);
+    assert!(scan.advance(128).unwrap());
+    let report = scan.finish().unwrap();
+    assert_eq!(report.roots(), &[anchor; 5]);
+    assert_eq!(
+        report
+            .memberships()
+            .map(|(_, member)| member)
+            .collect::<Vec<_>>(),
+        [false; 15].into_iter().chain([true]).collect::<Vec<_>>()
+    );
+    let root_reads = source
+        .0
+        .borrow()
+        .reads
+        .iter()
+        .filter(|(address, _)| *address == candidates[15])
+        .count();
+    assert_eq!(root_reads, 1);
+
+    edit_root(&source, |root| {
+        root[16..24].fill(0);
+        root[56..120].fill(0);
+    });
+    let genesis = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+    reset_reads(&source);
+    let report = genesis
+        .begin_membership(&[], &candidates)
+        .unwrap()
+        .finish()
+        .unwrap();
+    assert!(report.memberships().all(|(_, member)| !member));
+    assert!(source.0.borrow().reads.is_empty());
 }
