@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CMP06 Brotli Conformance Corpus v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "spec", "cases"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "spec": { "const": "CMP06-brotli" },
+    "cases": {
+      "type": "array",
+      "minItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "category", "description", "operation", "outcome"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "category": {
+            "enum": ["byte_exact_wire", "roundtrip", "malformed_and_bounds"]
+          },
+          "description": { "type": "string", "minLength": 1 },
+          "operation": {
+            "enum": ["roundtrip_exact", "roundtrip", "compress", "decompress"]
+          },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "inputTooLarge",
+              "outputLimitExceeded",
+              "literalTableOverflow",
+              "truncatedInput",
+              "invalidTable",
+              "bitStreamExhausted",
+              "invalidDistance",
+              "invalidStream",
+              "lengthMismatch",
+              "trailingData"
+            ]
+          },
+          "input_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$" },
+          "wire_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$" },
+          "expected_wire_length": { "type": "integer", "minimum": 13 },
+          "max_decompressed_bytes": { "type": "integer", "minimum": 0 }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "outcome": { "const": "error" } } },
+            "then": { "required": ["error_kind"] }
+          },
+          {
+            "if": { "properties": { "operation": { "const": "roundtrip_exact" } } },
+            "then": { "required": ["input_hex", "wire_hex"] }
+          },
+          {
+            "if": { "properties": { "operation": { "const": "roundtrip" } } },
+            "then": { "required": ["input_hex", "expected_wire_length"] }
+          },
+          {
+            "if": { "properties": { "operation": { "const": "compress" } } },
+            "then": { "required": ["input_hex"] }
+          },
+          {
+            "if": { "properties": { "operation": { "const": "decompress" } } },
+            "then": { "required": ["wire_hex"] }
+          }
+        ]
+      }
+    }
+  }
+}
