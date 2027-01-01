@@ -1,0 +1,28 @@
+{
+  "firmware_baseline": "c9d7bd085491d28f6e98a4d463d69e01db0f0050",
+  "kani": "0.69.0",
+  "cbmc": "6.11.0",
+  "harnesses": {
+    "growing_loop_is_rejected": {
+      "result": "proved",
+      "code_hex": "1130fd",
+      "declared_stack_slots": 1,
+      "admission_result": "StackDepthMismatch(0)"
+    },
+    "mutation_text_order_accepts_growing_loop": {
+      "result": "expected_counterexample",
+      "code_hex": "1130fd",
+      "declared_stack_slots": 1,
+      "second_iteration_stack_depth": 2
+    },
+    "symbolic_wire_admission_is_safe": {
+      "result": "stopped_without_verdict",
+      "max_module_bytes": 24
+    },
+    "admitted_paths_stay_on_boundaries_and_within_stack": {
+      "result": "stopped_without_verdict",
+      "max_code_bytes": 8,
+      "max_executed_instructions": 5
+    }
+  }
+}

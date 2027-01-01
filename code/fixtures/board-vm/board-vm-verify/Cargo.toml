@@ -1,0 +1,15 @@
+[package]
+name = "board-vm-verify"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Host-only verification harnesses for Board VM"
+
+[workspace]
+
+[dependencies]
+board-vm-ir = { path = "../../../packages/rust/board-vm-ir" }
+board-vm-runtime = { path = "../../../packages/rust/board-vm-runtime", features = ["fast-form", "fast-test-hooks"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
