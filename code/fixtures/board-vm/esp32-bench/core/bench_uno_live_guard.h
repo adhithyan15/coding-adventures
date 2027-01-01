@@ -2,7 +2,7 @@
 #define BENCH_UNO_LIVE_GUARD_H
 
 /* Included by the Renesas sketch's C++ port. The 1 KiB painted red zone
- * below the 4 KiB bench stack detects writes beyond its low address. The
+ * below the switched stack detects writes beyond its low address. The
  * sbrk wrapper keeps a distinct 1 KiB witness below the FSP main stack. */
 extern uint32_t __HeapBase;
 extern uint32_t __StackLimit;
@@ -11,13 +11,15 @@ extern char *sbrk(int increment);
 extern char *__real__sbrk(int increment);
 
 static constexpr uintptr_t HEAP_GUARD_BYTES = 1024u;
+static constexpr unsigned SWITCHED_STACK_WORDS = BVM_BENCH_UNO_STACK_BYTES / 4u;
+static_assert(BVM_BENCH_UNO_STACK_BYTES % 8u == 0, "ARM stack alignment");
 static constexpr uint32_t STACK_PAINT = 0xA5A5A5A5u;
 static volatile uintptr_t heap_peak;
 static volatile unsigned rail;
 static unsigned setup_peak;
 static struct alignas(8) {
   volatile uint32_t red[256];
-  volatile uint32_t stack[1024];
+  volatile uint32_t stack[SWITCHED_STACK_WORDS];
 } region;
 
 static uintptr_t main_guard_address() {
@@ -46,15 +48,15 @@ void uno_run_on_bench_stack(void (*fn)(void)) {
                  "blx %0\n"
                  "mov sp, r4\n"
                  :
-                 : "r"(fn), "r"(region.stack + 1024u)
+                 : "r"(fn), "r"(region.stack + SWITCHED_STACK_WORDS)
                  : "r0", "r1", "r2", "r3", "r4", "r12", "lr", "d0", "d1", "d2", "d3",
                    "d4", "d5", "d6", "d7", "memory", "cc");
 }
 
 static unsigned bench_stack_used() {
   unsigned unused = 0;
-  while (unused < 1024u && region.stack[unused] == STACK_PAINT) unused++;
-  return (1024u - unused) * sizeof(uint32_t);
+  while (unused < SWITCHED_STACK_WORDS && region.stack[unused] == STACK_PAINT) unused++;
+  return (SWITCHED_STACK_WORDS - unused) * sizeof(uint32_t);
 }
 
 static void check_red() {
@@ -91,10 +93,11 @@ size_t port_info(char *buf, size_t cap) {
   uintptr_t base = (uintptr_t)&__HeapBase;
   const bsp_unique_id_t *id = R_BSP_UniqueIdGet();
   int n = snprintf(
-      buf, cap, " chip=R7FA4M1AB uid=%08lx%08lx%08lx%08lx profile=uno4k"
+      buf, cap, " chip=R7FA4M1AB uid=%08lx%08lx%08lx%08lx guarded_stack_bytes=%u"
       " main_used=%u setup_used=%u loop_used=%u heap_now=%u heap_peak=%u free_min=%u rail=%u",
       (unsigned long)id->unique_id_words[0], (unsigned long)id->unique_id_words[1],
       (unsigned long)id->unique_id_words[2], (unsigned long)id->unique_id_words[3],
+      BVM_BENCH_UNO_STACK_BYTES,
       (unsigned)((uintptr_t)&__StackTop - (uintptr_t)p), setup_peak, bench_stack_used(),
       (unsigned)((uintptr_t)sbrk(0) - base), (unsigned)(heap_peak - base),
       (unsigned)((uintptr_t)&__StackLimit - heap_peak), rail);

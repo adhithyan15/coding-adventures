@@ -16,7 +16,7 @@ use board_vm_ir::{
 };
 
 mod bmp388;
-pub use bmp388::sensor_loop;
+pub use bmp388::{sensor_edit, sensor_loop};
 
 pub const LED: u8 = 2;
 pub const INPUT: u8 = 4;
@@ -86,10 +86,18 @@ fn finish(asm: Assembler, max_stack: u8) -> Result<Vec<u8>, AsmError> {
 /// return state
 /// ```
 pub fn mix() -> Result<Vec<u8>, AsmError> {
+    mix_seed(MIX_SEED)
+}
+
+pub fn mix_edit(edit: u16) -> Result<Vec<u8>, AsmError> {
+    mix_seed(MIX_SEED ^ u32::from(edit))
+}
+
+fn mix_seed(seed: u32) -> Result<Vec<u8>, AsmError> {
     let mut asm = Assembler::new();
     open(&mut asm, LED, MODE_OUTPUT, 0);
     open(&mut asm, INPUT, MODE_INPUT_PULLUP, 1);
-    asm.op(Op::PushU32(MIX_SEED)).op(Op::LocalSet(2));
+    asm.op(Op::PushU32(seed)).op(Op::LocalSet(2));
     asm.op(Op::PushU16(MIX_ITERATIONS)).op(Op::LocalSet(3));
     let top = asm.label();
     asm.bind(top);

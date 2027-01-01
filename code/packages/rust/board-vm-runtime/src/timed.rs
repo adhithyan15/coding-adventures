@@ -80,14 +80,18 @@ pub enum Dispatch {
     /// Paired dispatch and a checked zero-depth retained exit. Ports need
     /// a new peak measurement for this form before using timed fast slices.
     FastPairedRetained1,
+    /// Stack interpreter with the current compact-runtime dispatch layout.
+    Interpreter2,
+    /// Paired retained dispatch with the current compact fallback layout.
+    FastPairedRetained2,
 }
 
 /// The form this build of the runtime has.
 pub const DISPATCH_FORM: DispatchForm = DispatchForm {
     dispatch: if cfg!(feature = "fast-form") {
-        Dispatch::FastPairedRetained1
+        Dispatch::FastPairedRetained2
     } else {
-        Dispatch::Interpreter1
+        Dispatch::Interpreter2
     },
     meter_in_memory: cfg!(feature = "meter-in-memory"),
     hot_path_in_ram: cfg!(feature = "hot-path-in-ram"),
@@ -105,7 +109,7 @@ pub const DISPATCH_FORM: DispatchForm = DispatchForm {
 /// `finish_fast` and the `rebuild` it calls (`fast/run.rs`): they run once per
 /// kept halt, after the loop has stopped counting.
 #[cfg(test)]
-const DISPATCH_SOURCE_HASH: u64 = 0xb965_4f58_64ad_4955;
+const DISPATCH_SOURCE_HASH: u64 = 0x601f_3fd5_05c8_04b5;
 
 /// The same for what a `fast-form` build adds: the fast loop with its test
 /// after a waiting call (`fast/run.rs`), the operations it applies and the
@@ -637,7 +641,7 @@ mod tests {
     #[cfg(not(feature = "fast-form"))]
     #[test]
     fn a_build_without_the_fast_form_says_so() {
-        assert_eq!(DISPATCH_FORM.dispatch, Dispatch::Interpreter1);
+        assert_eq!(DISPATCH_FORM.dispatch, Dispatch::Interpreter2);
     }
 
     #[test]

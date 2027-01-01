@@ -213,6 +213,26 @@ fn main() -> Fallible<()> {
             )?;
             Ok(fs::write(&args[4], log)?)
         }
+        Some("live-sweep") if args.len() == 6 => {
+            let make_edit = match args[3].as_str() {
+                "toggle" => workloads::edit,
+                "mix" => workloads::mix_edit,
+                _ => return Err("live-sweep workload must be toggle or mix".into()),
+            };
+            let log = bench::live_sweep(
+                &ports,
+                &clock,
+                &target(&args[1])?,
+                &args[2],
+                args[4].parse()?,
+                make_edit,
+            )?;
+            Ok(fs::write(&args[5], log)?)
+        }
+        Some("virtual-sensor-sweep") if args.len() == 3 => {
+            let log = recording::sensor::live_sweep(args[1].parse()?)?;
+            Ok(fs::write(&args[2], log)?)
+        }
         Some("faults") if args.len() == 4 => {
             let target = target(&args[1])?;
             let (log, passed) = faults::faults(&ports, &clock, &target, &args[2])?;
@@ -307,6 +327,7 @@ fn main() -> Fallible<()> {
                   | faults <board> <port> <out> \
                   | info <board> <port> <out> \
                   | live-iterate <board> <port> <edits> <out> \
+                  | live-sweep <board> <port> <toggle|mix> <edits> <out> \
                   | mpy-put <board>-mpy <port> <name>=<file>... \
                   | mpy-bootloader <board>-mpy <port> \
                   | espruino-put <board>-espruino <port> <name>=<file>... \

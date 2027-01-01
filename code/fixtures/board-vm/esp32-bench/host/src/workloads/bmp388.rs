@@ -83,6 +83,10 @@ macro_rules! ops {
 }
 
 pub fn sensor_loop() -> Result<Vec<u8>, AsmError> {
+    sensor_edit(10)
+}
+
+pub fn sensor_edit(delay_ms: u8) -> Result<Vec<u8>, AsmError> {
     let mut a = Assembler::new();
     a.op(PushU8(0)).op(call(CAP_I2C_OPEN)).op(LocalSet(BUS));
     ops!(a;u8reg(0),PushU8(0x50),EqU32,require);
@@ -92,7 +96,7 @@ pub fn sensor_loop() -> Result<Vec<u8>, AsmError> {
             .op(PushBytes { offset, len: 2 })
             .op(call(CAP_I2C_WRITE));
     }
-    a.op(PushU8(10)).op(call(CAP_TIME_SLEEP_MS));
+    a.op(PushU8(delay_ms)).op(call(CAP_TIME_SLEEP_MS));
     ops!(a;u8reg(3),PushU8(0x60),AndU32,PushU8(0x60),EqU32,require);
     ops!(a;u24reg(4),LocalSet(RAW),u24reg(7),u16reg(0x31),PushU8(8),ShlU32,SubU32,LocalSet(DT));
     ops!(a;u16reg(0x33),LocalSet(SLOPE),LocalGet(SLOPE),NezU32,require,LocalGet(SLOPE),PushU16(65535),LtU32,require);

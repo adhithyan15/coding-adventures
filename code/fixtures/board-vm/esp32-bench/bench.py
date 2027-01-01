@@ -57,12 +57,13 @@ def main() -> int:
     ap.add_argument("--edits", type=int, default=10)
     ap.add_argument("--skip-trials", action="store_true")
     ap.add_argument("--sensor", action="store_true", help="run only the BMP388 sensor_loop")
+    ap.add_argument("--sensor-build-only", action="store_true", help="build sensor images without opening the board")
     ap.add_argument("--sensor-wasm3", action="store_true", help="also build and run the wasm3 sensor arm")
     ap.add_argument("--sensor-mpy-image", type=Path, help="also flash a prepared BMP388 MicroPython image")
     a = ap.parse_args()
     if a.sensor and a.skip_trials:
         ap.error("--sensor requires trials")
-    if (a.sensor_wasm3 or a.sensor_mpy_image) and not a.sensor:
+    if (a.sensor_wasm3 or a.sensor_mpy_image or a.sensor_build_only) and not a.sensor:
         ap.error("sensor runtime options require --sensor")
     if a.sensor_wasm3 and any(not os.environ.get(key) for key in ("BVM_WASM3_DIR", "BVM_WASI_SDK")):
         ap.error("--sensor-wasm3 requires BVM_WASM3_DIR and BVM_WASI_SDK")
@@ -127,7 +128,7 @@ def main() -> int:
         meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         save_meta()
         raise
-    meta["status"] = "complete"
+    meta["status"] = "built" if a.sensor_build_only else "complete"
     meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     save_meta()
     print("done", flush=True)
@@ -220,6 +221,10 @@ def steps(
         if a.sensor_wasm3:
             sh("/bin/bash", str(HERE / "interp/sensor/build_wasm3.sh"), a.board,
                str(wasm), log=log)
+        if a.sensor_build_only:
+            for mode in ("embedded", "handwritten"):
+                build(mode, "sensor_loop", builds / f"{mode}-sensor_loop")
+            return
         for mode in ("embedded", "handwritten"):
             target = builds / f"{mode}-sensor_loop"
             build_flash(mode, "sensor_loop", target)

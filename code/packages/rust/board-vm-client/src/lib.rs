@@ -5,9 +5,8 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
-    ProtocolError,
-    RunReportHeader, RunStatus, Value, CAP_FLAG_BYTECODE_CALLABLE, FLAG_IS_ERROR_RESPONSE,
-    FLAG_IS_RESPONSE, FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
+    ProtocolError, RunReportHeader, RunStatus, Value, CAP_FLAG_BYTECODE_CALLABLE,
+    FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE, FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,6 +311,7 @@ pub struct BoardVmClient<
 > {
     transport: T,
     session: HostSession,
+    peer_payload_limit: Option<u16>,
     payload: [u8; PAYLOAD_BYTES],
     request: [u8; REQUEST_BYTES],
     response: [u8; RESPONSE_BYTES],
@@ -326,6 +326,7 @@ where
         Self {
             transport,
             session: HostSession::new(),
+            peer_payload_limit: None,
             payload: [0; PAYLOAD_BYTES],
             request: [0; REQUEST_BYTES],
             response: [0; RESPONSE_BYTES],
@@ -373,7 +374,9 @@ where
                 actual: hello_ack.host_nonce,
             });
         }
-        Ok(hello_ack.into())
+        let info: HelloAckInfo = hello_ack.into();
+        self.peer_payload_limit = Some(info.max_frame_payload);
+        Ok(info)
     }
 
     pub fn query_caps(&mut self) -> Result<BoardDescriptorInfo, ClientError> {
@@ -408,6 +411,33 @@ where
         program_id: u16,
         module: &[u8],
     ) -> Result<UploadReport, ClientError> {
+        // PROGRAM_CHUNK echoes its bytes, so each frame must fit both raw
+        // buffers, the local payload buffer and the HELLO payload budget.
+        let wire_limit = REQUEST_BYTES.min(RESPONSE_BYTES);
+        let payload_limit = PAYLOAD_BYTES.min(
+            self.peer_payload_limit
+                .map(usize::from)
+                .unwrap_or(usize::MAX),
+        );
+        let leb_len = |n: usize| ((usize::BITS - n.leading_zeros()).max(1).div_ceil(7)) as usize;
+        let mut chunk_bytes = module
+            .len()
+            .min(payload_limit)
+            .min(wire_limit)
+            .min(u32::MAX as usize);
+        while chunk_bytes > 0 {
+            // program ID, offset, byte-vector length, and the bytes
+            let payload_bytes = 6 + leb_len(chunk_bytes) + chunk_bytes;
+            // fixed raw header, payload length, payload, and CRC
+            let raw_bytes = 7 + leb_len(payload_bytes) + payload_bytes;
+            if payload_bytes <= payload_limit && raw_bytes <= wire_limit {
+                break;
+            }
+            chunk_bytes -= 1;
+        }
+        if chunk_bytes == 0 && !module.is_empty() {
+            return Err(ClientError::Protocol(ProtocolError::OutputTooSmall));
+        }
         let written = self.session.program_begin_frame(
             program_id,
             module,
@@ -431,22 +461,25 @@ where
             });
         }
 
-        let written = self.session.program_chunk_frame(
-            program_id,
-            0,
-            module,
-            &mut self.payload,
-            &mut self.request,
-        )?;
-        let payload =
-            self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
-        let chunk = decode_program_chunk(payload)?;
-        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module
-        {
-            return Err(ClientError::UnexpectedMessage {
-                expected: MessageType::PROGRAM_CHUNK,
-                actual: MessageType::PROGRAM_CHUNK,
-            });
+        let mut offset = 0u32;
+        for bytes in module.chunks(chunk_bytes.max(1)) {
+            let written = self.session.program_chunk_frame(
+                program_id,
+                offset,
+                bytes,
+                &mut self.payload,
+                &mut self.request,
+            )?;
+            let payload =
+                self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
+            let chunk = decode_program_chunk(payload)?;
+            if chunk.program_id != program_id || chunk.offset != offset || chunk.bytes != bytes {
+                return Err(ClientError::UnexpectedMessage {
+                    expected: MessageType::PROGRAM_CHUNK,
+                    actual: MessageType::PROGRAM_CHUNK,
+                });
+            }
+            offset += bytes.len() as u32;
         }
 
         let written =
@@ -849,6 +882,52 @@ mod tests {
     struct LoopbackTransport {
         board: LoopbackBoard<256, 8, 8>,
         board_payload: [u8; 256],
+    }
+
+    #[test]
+    fn upload_uses_negotiated_chunks_for_large_module() {
+        struct Large {
+            board: LoopbackBoard<4096, 8, 8>,
+            chunks: Vec<(usize, usize)>,
+        }
+
+        impl RawFrameTransport for Large {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let frame = decode_frame(request).unwrap();
+                if frame.message_type == MessageType::PROGRAM_CHUNK {
+                    let chunk = decode_program_chunk(frame.payload).unwrap();
+                    assert!(frame.payload.len() <= 256);
+                    self.chunks.push((chunk.offset as usize, chunk.bytes.len()));
+                }
+                self.board
+                    .handle_raw_frame(request, &mut [0; 256], response_out)
+                    .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let code = [0x00];
+        let pool = [0x42; 1249];
+        let mut module = [0; 1280];
+        let len =
+            write_module(ModuleSpec::new(0, 1, &code).const_pool(&pool), &mut module).unwrap();
+        let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(Large {
+            board: LoopbackBoard::new(),
+            chunks: Vec::new(),
+        });
+        assert_eq!(client.hello(41).unwrap().max_frame_payload, 256);
+        client.upload_program(1, &module[..len]).unwrap();
+        let mut next = 0;
+        assert!(client.transport().chunks.len() > 1);
+        for &(offset, n) in &client.transport().chunks {
+            assert_eq!(offset, next);
+            next += n;
+        }
+        assert_eq!(next, len);
+        assert_eq!(client.run(1, 0, 10, 0).unwrap().status, RunStatus::Halted);
     }
 
     impl LoopbackTransport {

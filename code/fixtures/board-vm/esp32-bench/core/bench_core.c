@@ -79,11 +79,49 @@ typedef struct {
   uint16_t arg;   /* mode, level, value read, or sleep milliseconds */
 } bench_event_t;
 
-static bench_event_t events[BENCH_TRACE_MAX];
 static uint32_t event_count;
 static uint32_t event_overflow;
+#if !defined(BVM_BENCH_DIGEST_RECORDER) && !defined(BVM_BENCH_NO_RECORDER)
+static bench_event_t events[BENCH_TRACE_MAX];
+#define TRACE_BYTES sizeof(events)
+#define hook_start() port_cycles()
+#else
+#define TRACE_BYTES 0u
+#define hook_start() 0u
+#endif
+
+#ifdef BVM_BENCH_DIGEST_RECORDER
+static uint32_t effect_digest;
+#endif
+
+static void reset_recorder(void) {
+  event_count = 0;
+  event_overflow = 0;
+#ifdef BVM_BENCH_DIGEST_RECORDER
+  effect_digest = 2166136261u;
+#endif
+}
 
 static void record(uint8_t kind, uint16_t pin, uint16_t arg, uint32_t t_in) {
+#ifdef BVM_BENCH_NO_RECORDER
+  (void)kind;
+  (void)pin;
+  (void)arg;
+  (void)t_in;
+#elif defined(BVM_BENCH_DIGEST_RECORDER)
+  (void)t_in;
+  if (kind == EV_NOW) return; /* Protocol clock observations are not effects. */
+  if (event_count == UINT32_MAX) {
+    event_overflow = 1;
+    return;
+  }
+  event_count++;
+  const uint8_t bytes[] = {kind, (uint8_t)pin, (uint8_t)(pin >> 8),
+                           (uint8_t)arg, (uint8_t)(arg >> 8)};
+  for (unsigned i = 0; i < sizeof bytes; ++i) {
+    effect_digest = (effect_digest ^ bytes[i]) * 16777619u;
+  }
+#else
   uint32_t t_out = port_cycles();
   if (event_count < BENCH_TRACE_MAX) {
     bench_event_t *e = &events[event_count++];
@@ -95,6 +133,7 @@ static void record(uint8_t kind, uint16_t pin, uint16_t arg, uint32_t t_in) {
   } else {
     event_overflow++;
   }
+#endif
 }
 
 /* ----- Hooks: the only way any build touches the hardware ------------------ */
@@ -106,14 +145,14 @@ static int pin_allowed(uint16_t pin) { return pin == 2 || pin == 4; }
 
 #ifdef BVM_BENCH_SENSOR
 int32_t bvm_sensor_open(void) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   int32_t status = port_i2c_open();
   record(status < 0 ? EV_REFUSED : EV_I2C_OPEN, 0, 0, t);
   return status;
 }
 
 int32_t bvm_sensor_write(uint8_t address, const uint8_t *bytes, uint8_t len) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   if (address != 0x76 || (len != 1 && len != 2)) {
     record(EV_REFUSED, address, len, t);
     return -1;
@@ -126,14 +165,14 @@ int32_t bvm_sensor_write(uint8_t address, const uint8_t *bytes, uint8_t len) {
 }
 
 int32_t bvm_sensor_read_u8(uint8_t address) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   int32_t byte = address == 0x76 ? port_i2c_read_u8(address) : -1;
   record(byte < 0 ? EV_REFUSED : EV_I2C_READ, address, byte < 0 ? 0 : (uint16_t)byte, t);
   return byte;
 }
 
 int32_t bvm_sensor_close(void) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   int32_t status = port_i2c_close();
   record(status < 0 ? EV_REFUSED : EV_I2C_CLOSE, 0, 0, t);
   return status;
@@ -141,7 +180,7 @@ int32_t bvm_sensor_close(void) {
 #endif
 
 int32_t bvm_hook_gpio_open(uint16_t pin, uint8_t mode) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   if (!pin_allowed(pin) || mode > 3) {
     record(EV_REFUSED, pin, mode, t);
     return -1;
@@ -157,7 +196,7 @@ int32_t bvm_hook_gpio_open(uint16_t pin, uint8_t mode) {
 }
 
 int32_t bvm_hook_gpio_write(uint16_t pin, uint8_t level) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   if (!pin_allowed(pin)) {
     record(EV_REFUSED, pin, level, t);
     return -1;
@@ -168,7 +207,7 @@ int32_t bvm_hook_gpio_write(uint16_t pin, uint8_t level) {
 }
 
 int32_t bvm_hook_gpio_read(uint16_t pin) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   if (!pin_allowed(pin)) {
     record(EV_REFUSED, pin, 0, t);
     return -1;
@@ -179,7 +218,7 @@ int32_t bvm_hook_gpio_read(uint16_t pin) {
 }
 
 int32_t bvm_hook_gpio_close(uint16_t pin) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   if (!pin_allowed(pin)) {
     record(EV_REFUSED, pin, 0, t);
     return -1;
@@ -193,14 +232,14 @@ int32_t bvm_hook_gpio_close(uint16_t pin) {
 }
 
 int32_t bvm_hook_sleep_ms(uint16_t duration_ms) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   port_delay_ms(duration_ms);
   record(EV_SLEEP, 0, duration_ms, t);
   return 0;
 }
 
 uint32_t bvm_hook_now_ms(void) {
-  uint32_t t = port_cycles();
+  uint32_t t = hook_start();
   uint32_t now = port_millis();
   record(EV_NOW, 0, 0, t);
   return now;
@@ -291,7 +330,7 @@ extern const char *bench_interp_workload_name(void);
 #define WORKLOAD_NAME BVM_BENCH_WORKLOAD
 #endif
 
-static void emit_boot(void) {
+__attribute__((noinline)) static void emit_boot(void) {
   char info[256];
   size_t n = port_info(info, sizeof info - 1);
   info[n] = 0;
@@ -319,7 +358,20 @@ static void emit_boot(void) {
   out_str(hosted);
 #endif
   out_kv("trace_max", BENCH_TRACE_MAX);
-  out_kv("trace_bytes", sizeof(events));
+  out_kv("trace_bytes", TRACE_BYTES);
+#ifdef BVM_BENCH_DIGEST_RECORDER
+  out_str(" recorder=digest");
+#elif defined(BVM_BENCH_NO_RECORDER)
+  out_str(" recorder=none");
+#else
+  out_str(" recorder=full");
+#endif
+#ifdef BVM_BENCH_LIVE_FAST
+  int32_t live_route = bench_live_fast_route();
+  if (live_route == 1) out_str(" ran_in=fast");
+  if (live_route == 0) out_str(" ran_in=stack");
+  out_kv("translate_cycles", bench_live_translation_cycles());
+#endif
 #ifdef BVM_BENCH_ESP32_OWNED_GPIO
   out_str(" gpio_port=owned");
 #endif
@@ -362,6 +414,9 @@ static void emit_trial(uint32_t trial, uint8_t status, uint8_t kind, uint32_t va
   out_kv("call", call_cycles);
   out_kv("n", event_count);
   out_kv("overflow", event_overflow);
+#ifdef BVM_BENCH_DIGEST_RECORDER
+  out_kv("effect_digest", effect_digest);
+#endif
 #ifdef BVM_BENCH_EMBEDDED_FAST
   /* run_trials emits a trace only after hearing that the VM ran fast. */
   out_str(" ran_in=fast");
@@ -373,6 +428,7 @@ static void emit_trial(uint32_t trial, uint8_t status, uint8_t kind, uint32_t va
   out_kv("translate_cycles", bench_live_translation_cycles());
 #endif
   out_byte('\n');
+#if !defined(BVM_BENCH_DIGEST_RECORDER) && !defined(BVM_BENCH_NO_RECORDER)
   for (uint32_t i = 0; i < event_count; i++) {
     const bench_event_t *e = &events[i];
     out_u32(e->kind);
@@ -386,6 +442,7 @@ static void emit_trial(uint32_t trial, uint8_t status, uint8_t kind, uint32_t va
     out_u32(e->t_out);
     out_byte('\n');
   }
+#endif
   out_end_chunk();
 }
 
@@ -432,8 +489,7 @@ static int split_open;
    use at that moment, so the loop runs it after the poll has returned. */
 char bench_w0_command[24];
 void bench_w0_clear_trace(void) {
-  event_count = 0;
-  event_overflow = 0;
+  reset_recorder();
 }
 void bench_w0_out_str(const char *s) { out_str(s); }
 void bench_w0_out_kv(const char *key, uint32_t v) { out_kv(key, v); }
@@ -581,8 +637,7 @@ void bench_core_loop(void) {
      a poll means that poll ran the program; the cycles around it are the
      device-side cost of the RUN: frame input, decode, CRC, validation,
      execution and the report frame. */
-  event_count = 0;
-  event_overflow = 0;
+  reset_recorder();
   uint32_t t0 = port_cycles();
   int32_t served = bench_live_poll();
   uint32_t t1 = port_cycles();
@@ -657,8 +712,7 @@ static void run_trials(uint32_t n) {
 #endif
   for (uint32_t trial = 0; trial < n; trial++) {
     bench_result_t r = {1, 0, 0, 0};
-    event_count = 0;
-    event_overflow = 0;
+    reset_recorder();
     uint32_t t0 = port_cycles();
 #if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
     bench_embedded_run(VM_BUDGET, &r);
@@ -709,8 +763,7 @@ uint32_t bench_core_poll(void) {
 }
 
 void bench_trial_begin(void) {
-  event_count = 0;
-  event_overflow = 0;
+  reset_recorder();
   split_open = 1;
   split_t0 = port_cycles(); /* last, so only the workload follows */
 }

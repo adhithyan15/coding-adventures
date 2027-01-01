@@ -613,3 +613,39 @@ Export LaTeX status macros separately from the raw files with
 `--sensor <sealed-trace>` for each physical BMP388 collection and
 `--logic <receipt.json>` for each successful pulse alignment. With no
 supplied evidence both statuses are “Not measured”.
+
+### Unified deployment images
+
+Use the same build entry point for ESP32, Pico and Uno R4 WiFi. Set
+`BOARD` to `esp32`, `pico` or `uno_r4`, and give each image a fresh
+output directory.
+
+```sh
+bash build.sh "$BOARD" live-fast any "$OUT/live-fast"
+bash build.sh "$BOARD" embedded-fast pulse "$OUT/embedded-fast"
+bash build.sh "$BOARD" embedded-stack pulse "$OUT/embedded-stack"
+bash build.sh "$BOARD" ejected-c pulse "$OUT/ejected-c"
+```
+
+Live and embedded Fast-Form use the shared runtime. GPIO workloads on ESP32
+use owned-pin hooks, Pico places fast dispatch and ownership checks in SRAM,
+and Uno uses a compact frame and descriptor cache. Uno uses guarded switched
+stacks of 2.5 KiB in the live image and 2 KiB in the embedded Fast-Form image.
+
+The deployment default allocates zero recorder bytes. Set
+`BVM_BENCH_RECORDER=full` to collect ordered events. Uno Live + Fast defaults
+to the board-tiered 80-event buffer in this mode. Set
+`BVM_BENCH_RECORDER=digest` in a live build to record the event count and
+digest in 12 bytes. The link receipt reports recorder and switched-stack
+sizes alongside flash and static RAM. Use the host to qualify 30 live edits
+and check return values, instruction counts and the execution route.
+
+```sh
+"$BVM_BENCH_HOST" live-sweep "$BOARD" "$PORT" toggle 30 "$RUN/toggle.csv"
+"$BVM_BENCH_HOST" live-sweep "$BOARD" "$PORT" mix 30 "$RUN/mix.csv"
+"$BVM_BENCH_HOST" virtual-sensor-sweep 30 "$RUN/virtual-bmp388.csv"
+```
+
+The digest image also checks the effect count and digest against the
+software oracle. Use the full recorder for individual effect timestamps
+and the [sensor procedure](interp/sensor/README.md) for I²C capture.

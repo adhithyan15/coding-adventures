@@ -72,3 +72,29 @@ python3 check_sensor.py "$TRACE"
 
 Each physical trial uses its own calibration and ADC bytes. A fixed return
 from the virtual fixture would be an invalid physical oracle.
+
+### Verify a GPIO or I²C capture
+
+The Pico BVM1, C and wasm3 arms use open-drain software I²C on GP0/GP1.
+Use `--sensor --sensor-wasm3 --sensor-build-only` on the bench runner to
+check all three links and produce their footprint receipts without opening
+the serial port. Remove `--sensor-build-only` to flash and collect.
+
+Start the analyzer before collection and export raw digital CSV or VCD.
+Keep the board ground common and record GPIO2 or both SDA and SCL. Pair the
+capture with the raw sealed host trace for the same trial. Select the
+exported column or signal names and restrict the time window to that
+invocation if the capture contains several trials.
+
+```sh
+python3 verify_logic_analyzer.py "$CAPTURE" "$GPIO_TRACE" \
+  --trial 0 --pin 2 --channel 'Channel 0'
+python3 verify_logic_analyzer.py "$CAPTURE" "$SENSOR_TRACE" \
+  --trial 0 --sda 'Channel 0' --scl 'Channel 1'
+```
+
+Use `--start` and `--stop` for a window in capture seconds. The verifier
+reports rising-to-falling and falling-to-rising intervals for GPIO.
+For I²C it checks start and stop conditions, address and direction, data,
+and ACK/NACK against the sealed trace. It also checks whether the edges
+fit the device hook windows under a common clock offset.

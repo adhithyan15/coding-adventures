@@ -2,7 +2,8 @@
 # Build one benchmark image: build.sh <board> <mode> <workload> <out-dir>
 #
 #   board     esp32 | uno_r4 | pico
-#   mode      live | embedded | native | handwritten | hosted
+#   mode      live-fast | embedded-fast | embedded-stack | ejected-c
+#             legacy: live | embedded | native | handwritten | hosted | w0
 #   workload  mix | toggle | pulse | edit<N>   ("any" for live: one live
 #             image serves every workload). sensor_loop is a separate I2C run.
 #
@@ -13,7 +14,8 @@
 #                          and its Arm GCC                         [uno_r4, pico]
 #   BVM_ARDUINO_CLI        arduino-cli binary (default arduino-cli) [esp32, uno_r4]
 #   BVM_BENCH_HOST         the bvm-bench host binary
-#   BVM_BENCH_EXTRA_FEATURES
+#   BVM_BENCH_RECORDER       none (deployment default), full, or digest (live only)
+#   BVM_BENCH_EXTRA_FEATURES legacy feature flags
 #   BVM_BENCH_LIVE_TRACE_MAX   optional live recorder limit (default 528)
 #   BVM_BENCH_ESP32_GPIO      "owned" selects the common preclaimed GPIO port
 #                          embedded-fast for an ESP32/Pico embedded image;
@@ -61,10 +63,27 @@ nonet="$(cd "$(dirname "$0")" && pwd)/nonet.sh"
 board=$1 mode=$2 workload=$3 out=$4
 here=$(cd "$(dirname "$0")" && pwd)
 case "$board" in esp32 | uno_r4 | pico) ;; *) echo "bad board $board" >&2; exit 2 ;; esac
+deployment=legacy
+extra=${BVM_BENCH_EXTRA_FEATURES:-}
+case "$mode" in
+    live-fast | embedded-fast | embedded-stack | ejected-c)
+        [[ -z "$extra" ]] || { echo "deployment selects its own features" >&2; exit 2; }
+        deployment=$mode
+        case "$mode" in
+            live-fast)
+                mode=live
+                extra=live-fast
+                if [[ "$board" == uno_r4 ]]; then extra=live-fast,small-endpoint; fi
+                ;;
+            embedded-fast) mode=embedded; extra=embedded-fast ;;
+            embedded-stack) mode=embedded ;;
+            ejected-c) mode=native ;;
+        esac
+        ;;
+esac
 case "$mode" in live | embedded | native | handwritten | w0 | hosted) ;; *) echo "bad mode $mode" >&2; exit 2 ;; esac
 # Record any opt-in in the footprint and boot line. An unset option keeps
 # the original image. Reject a variable left exported for another mode.
-extra=${BVM_BENCH_EXTRA_FEATURES:-}
 embedded_fast=0
 sensor=0
 if [[ "$workload" == sensor_loop ]]; then
@@ -81,8 +100,8 @@ if [[ -n "$extra" ]]; then
             echo "embedded builds accept only BVM_BENCH_EXTRA_FEATURES=embedded-fast; unset it for the stack image" >&2
             exit 2
         fi
-        if [[ "$board" == uno_r4 ]]; then
-            echo "embedded-fast is gated on Uno R4 memory qualification" >&2
+        if [[ "$board" == uno_r4 && "$deployment" == legacy ]]; then
+            echo "use the guarded embedded-fast deployment on Uno R4" >&2
             exit 2
         fi
         embedded_fast=1
@@ -98,13 +117,14 @@ if [[ -n "$extra" ]]; then
         exit 2
     fi
     if [[ "$embedded_fast" == 0 && ",$extra," == *,embedded-fast,* ]]; then
-        echo "embedded-fast applies only to ESP32/Pico embedded images" >&2
+        echo "embedded-fast applies only to embedded images" >&2
         exit 2
     fi
     extra=$(tr ',' '\n' <<<"$extra" | sort -u | paste -sd, -)
 fi
 extra_features=${extra:-none}
 owned_gpio=0
+if [[ "$deployment" != legacy && "$board" == esp32 && "$sensor" == 0 ]]; then owned_gpio=1; fi
 if [[ -n "${BVM_BENCH_ESP32_GPIO:-}" ]]; then
     if [[ "$board" != esp32 || "$BVM_BENCH_ESP32_GPIO" != owned || "$sensor" == 1 ]]; then
         echo "BVM_BENCH_ESP32_GPIO=owned applies only to ESP32 GPIO workloads" >&2
@@ -114,6 +134,13 @@ if [[ -n "${BVM_BENCH_ESP32_GPIO:-}" ]]; then
 fi
 live_fast=0
 trace_max=528
+recorder=${BVM_BENCH_RECORDER:-full}
+if [[ "$deployment" != legacy ]]; then recorder=${BVM_BENCH_RECORDER:-none}; fi
+case "$recorder" in
+    none | full) ;;
+    digest) [[ "$mode" == live ]] || { echo "digest recording applies to live images" >&2; exit 2; } ;;
+    *) echo "recorder must be none, full or digest" >&2; exit 2 ;;
+esac
 if [[ ",$extra," == *,live-fast,* ]]; then
     if [[ "$mode" != live ]]; then
         echo "live-fast applies only to live images" >&2
@@ -121,21 +148,33 @@ if [[ ",$extra," == *,live-fast,* ]]; then
     fi
     live_fast=1
 fi
+if [[ "$deployment" == live-fast && "$board" == uno_r4 && "$recorder" == full ]]; then
+    trace_max=80
+fi
 if [[ -n "${BVM_BENCH_LIVE_TRACE_MAX:-}" ]]; then
-    if [[ "$mode" != live || ! "$BVM_BENCH_LIVE_TRACE_MAX" =~ ^[1-9][0-9]{0,2}$ ]] ||
+    if [[ "$mode" != live || "$recorder" != full || ! "$BVM_BENCH_LIVE_TRACE_MAX" =~ ^[1-9][0-9]{0,2}$ ]] ||
        (( BVM_BENCH_LIVE_TRACE_MAX < 16 || BVM_BENCH_LIVE_TRACE_MAX > 528 )); then
         echo "BVM_BENCH_LIVE_TRACE_MAX must be 16..528 for a live-only build" >&2
         exit 2
     fi
     trace_max=$BVM_BENCH_LIVE_TRACE_MAX
 fi
+if [[ "$recorder" != full ]]; then trace_max=0; fi
+recorder_bytes=$((trace_max * 12))
+if [[ "$recorder" == digest ]]; then recorder_bytes=12; fi
 uno_live_guard=0
+uno_guard_stack=0
 if [[ "$board" == uno_r4 && "$live_fast" == 1 ]]; then
-    if (( trace_max > 80 )); then
+    if [[ "$deployment" == legacy ]] && (( trace_max > 80 )); then
         echo "Uno R4 live-fast requires an explicit edit recorder limit of 80 events or fewer" >&2
         exit 2
     fi
     uno_live_guard=1
+    uno_guard_stack=4096
+    if [[ "$deployment" != legacy ]]; then uno_guard_stack=2560; fi
+elif [[ "$board" == uno_r4 && "$embedded_fast" == 1 ]]; then
+    uno_live_guard=1
+    uno_guard_stack=2048
 fi
 host="${BVM_BENCH_HOST:?build the host tool and set BVM_BENCH_HOST}"
 cli="${BVM_ARDUINO_CLI:-arduino-cli}"
@@ -243,7 +282,10 @@ $([[ "$sensor" == 1 ]] && echo '#define BVM_BENCH_SENSOR 1')
 $([[ "$sensor" == 1 && "$board" == pico ]] && echo '#define BVM_BENCH_SENSOR_PICO 1')
 $([[ "$live_fast" == 1 ]] && echo '#define BVM_BENCH_LIVE_FAST 1')
 $([[ "$uno_live_guard" == 1 ]] && echo '#define BVM_BENCH_UNO_LIVE_GUARD 1')
+$([[ "$uno_live_guard" == 1 ]] && echo "#define BVM_BENCH_UNO_STACK_BYTES ${uno_guard_stack}u")
 $([[ "$owned_gpio" == 1 ]] && echo '#define BVM_BENCH_ESP32_OWNED_GPIO 1')
+$([[ "$recorder" == none ]] && echo '#define BVM_BENCH_NO_RECORDER 1')
+$([[ "$recorder" == digest ]] && echo '#define BVM_BENCH_DIGEST_RECORDER 1')
 $([[ "$trace_max" != 528 ]] && echo "#define BENCH_TRACE_MAX ${trace_max}u")
 #endif
 CFG
@@ -397,7 +439,9 @@ done
 {
     echo "board=$board mode=$mode_name workload=$workload"
     echo "extra_features=$extra_features"
+    echo "deployment=$deployment recorder=$recorder recorder_bytes=$recorder_bytes"
     echo "trace_max=$trace_max trace_bytes=$((trace_max * 12))"
+    if [[ "$uno_live_guard" == 1 ]]; then echo "guarded_stack_bytes=$uno_guard_stack"; fi
     if [[ "$board" == esp32 ]]; then
         if [[ "$owned_gpio" == 1 ]]; then echo "gpio_port=owned"; else echo "gpio_port=arduino"; fi
     fi
@@ -479,15 +523,18 @@ done
     # hand-written image has no loop. A failure here is a failed build.
     if [[ "$mode" == hosted ]]; then
         python3 -I "$here/placement.py" "$objdump" "$elf" "$board" "$dispatch"
+    elif [[ "$deployment" == embedded-stack && -z "$loop" ]]; then
+        echo "dispatch_inlined=1"
+        python3 -I "$here/placement.py" "$objdump" "$elf" "$board" '^bench_embedded_run$'
     elif [[ "$core_mode" == live || "$mode" == embedded ]]; then
         python3 -I "$here/placement.py" "$objdump" "$elf" "$board" \
             run_code_slice_with_const_pool
     else
         printf 'dispatch_symbol=none\ndispatch_region=none\n'
     fi
-    if [[ "$embedded_fast" == 1 ]]; then
+    if [[ "$embedded_fast" == 1 || "$live_fast" == 1 ]]; then
         fast_placement=$(python3 -I "$here/placement.py" "$objdump" "$elf" "$board" execute_fast)
-        case "$board" in esp32) fast_region=iram ;; pico) fast_region=ram ;; esac
+        case "$board" in esp32) fast_region=iram ;; pico) fast_region=ram ;; uno_r4) fast_region=flash ;; esac
         if ! grep -qx "dispatch_region=$fast_region" <<<"$fast_placement"; then
             echo "embedded fast loop does not run entirely from $fast_region" >&2
             exit 1

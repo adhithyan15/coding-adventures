@@ -5,7 +5,7 @@
 //! workload on the real `board-vm-runtime` with this HAL gives the trace the
 //! device runs and the oracle are compared against.
 
-mod sensor;
+pub(crate) mod sensor;
 
 use std::fmt::Write as _;
 

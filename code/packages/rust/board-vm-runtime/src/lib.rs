@@ -1796,6 +1796,128 @@ where
     #[inline(never)]
     fn call_extended(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
         match capability_id {
+            CAP_NETWORK_DNS_RESOLVE => self.call_dns_resolve(ip),
+            CAP_NETWORK_DNS_SET_SERVER => self.call_dns_set_server(ip),
+            CAP_NETWORK_DNS_QUERY => self.call_dns_query(ip),
+            CAP_NETWORK_DNS_EXCHANGE_UDP => self.call_dns_exchange_udp(ip),
+            CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY => self.call_dns_exchange_udp_retry(ip),
+            CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK => self.call_dns_exchange_udp_fallback(ip),
+            CAP_NETWORK_DNS_RESPONSE_IPV4 => self.call_dns_response_ipv4(ip),
+            _ => self.call_io(capability_id, ip),
+        }
+    }
+
+    #[inline(never)]
+    fn call_dns_resolve(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let hostname = self.pop_bytes(ip)?;
+        let interface = self.pop_u16(ip)?;
+        let ipv4 = self
+            .hal
+            .network_dns_resolve(interface, hostname.as_slice())
+            .map_err(|err| RuntimeError {
+                ip,
+                kind: hal_error_kind(err),
+            })?;
+        self.push(Value::U32(ipv4), ip)
+    }
+
+    #[inline(never)]
+    fn call_dns_set_server(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let server_ipv4 = self.pop_u32(ip)?;
+        let interface = self.pop_u16(ip)?;
+        self.hal
+            .network_dns_set_server(interface, server_ipv4)
+            .map_err(|err| RuntimeError {
+                ip,
+                kind: hal_error_kind(err),
+            })
+    }
+
+    #[inline(never)]
+    fn call_dns_query(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let hostname = self.pop_bytes(ip)?;
+        let transaction_id = self.pop_u16(ip)?;
+        let query = encode_dns_a_query(transaction_id, hostname.as_slice())
+            .map_err(|kind| RuntimeError { ip, kind })?;
+        self.push(Value::Bytes(query), ip)
+    }
+
+    #[inline(never)]
+    fn call_dns_exchange_udp(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let response_len = self.pop_u8(ip)?;
+        let hostname = self.pop_bytes(ip)?;
+        let transaction_id = self.pop_u16(ip)?;
+        let resolver_ipv4 = self.pop_u32(ip)?;
+        let interface = self.pop_u16(ip)?;
+        let response = self.network_dns_exchange_udp(
+            interface,
+            resolver_ipv4,
+            transaction_id,
+            hostname.as_slice(),
+            response_len,
+            ip,
+        )?;
+        self.push(Value::Bytes(response), ip)
+    }
+
+    #[inline(never)]
+    fn call_dns_exchange_udp_retry(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let backoff_ms = self.pop_u16(ip)?;
+        let attempts = self.pop_u8(ip)?;
+        let response_len = self.pop_u8(ip)?;
+        let hostname = self.pop_bytes(ip)?;
+        let transaction_id = self.pop_u16(ip)?;
+        let resolver_ipv4 = self.pop_u32(ip)?;
+        let interface = self.pop_u16(ip)?;
+        let response = self.network_dns_exchange_udp_retry(
+            interface,
+            resolver_ipv4,
+            transaction_id,
+            hostname.as_slice(),
+            response_len,
+            attempts,
+            backoff_ms,
+            ip,
+        )?;
+        self.push(Value::Bytes(response), ip)
+    }
+
+    #[inline(never)]
+    fn call_dns_exchange_udp_fallback(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let backoff_ms = self.pop_u16(ip)?;
+        let attempts_per_resolver = self.pop_u8(ip)?;
+        let response_len = self.pop_u8(ip)?;
+        let hostname = self.pop_bytes(ip)?;
+        let transaction_id = self.pop_u16(ip)?;
+        let fallback_resolver_ipv4 = self.pop_u32(ip)?;
+        let primary_resolver_ipv4 = self.pop_u32(ip)?;
+        let interface = self.pop_u16(ip)?;
+        let response = self.network_dns_exchange_udp_fallback(
+            interface,
+            primary_resolver_ipv4,
+            fallback_resolver_ipv4,
+            transaction_id,
+            hostname.as_slice(),
+            response_len,
+            attempts_per_resolver,
+            backoff_ms,
+            ip,
+        )?;
+        self.push(Value::Bytes(response), ip)
+    }
+
+    #[inline(never)]
+    fn call_dns_response_ipv4(&mut self, ip: usize) -> Result<(), RuntimeError> {
+        let response = self.pop_bytes(ip)?;
+        let transaction_id = self.pop_u16(ip)?;
+        let ipv4 = parse_dns_response_ipv4(transaction_id, response.as_slice())
+            .map_err(|kind| RuntimeError { ip, kind })?;
+        self.push(Value::U32(ipv4), ip)
+    }
+
+    #[inline(never)]
+    fn call_io(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
+        match capability_id {
             CAP_PWM_WRITE => {
                 let duty = self.pop_u16(ip)?;
                 let pin = self.pop_u16(ip)?;
@@ -2277,100 +2399,6 @@ where
                             kind: hal_error_kind(err),
                         })?;
                 self.push(Value::U8(status), ip)
-            }
-            CAP_NETWORK_DNS_RESOLVE => {
-                let hostname = self.pop_bytes(ip)?;
-                let interface = self.pop_u16(ip)?;
-                let ipv4 = self
-                    .hal
-                    .network_dns_resolve(interface, hostname.as_slice())
-                    .map_err(|err| RuntimeError {
-                        ip,
-                        kind: hal_error_kind(err),
-                    })?;
-                self.push(Value::U32(ipv4), ip)
-            }
-            CAP_NETWORK_DNS_SET_SERVER => {
-                let server_ipv4 = self.pop_u32(ip)?;
-                let interface = self.pop_u16(ip)?;
-                self.hal
-                    .network_dns_set_server(interface, server_ipv4)
-                    .map_err(|err| RuntimeError {
-                        ip,
-                        kind: hal_error_kind(err),
-                    })
-            }
-            CAP_NETWORK_DNS_QUERY => {
-                let hostname = self.pop_bytes(ip)?;
-                let transaction_id = self.pop_u16(ip)?;
-                let query = encode_dns_a_query(transaction_id, hostname.as_slice())
-                    .map_err(|kind| RuntimeError { ip, kind })?;
-                self.push(Value::Bytes(query), ip)
-            }
-            CAP_NETWORK_DNS_EXCHANGE_UDP => {
-                let response_len = self.pop_u8(ip)?;
-                let hostname = self.pop_bytes(ip)?;
-                let transaction_id = self.pop_u16(ip)?;
-                let resolver_ipv4 = self.pop_u32(ip)?;
-                let interface = self.pop_u16(ip)?;
-                let response = self.network_dns_exchange_udp(
-                    interface,
-                    resolver_ipv4,
-                    transaction_id,
-                    hostname.as_slice(),
-                    response_len,
-                    ip,
-                )?;
-                self.push(Value::Bytes(response), ip)
-            }
-            CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY => {
-                let backoff_ms = self.pop_u16(ip)?;
-                let attempts = self.pop_u8(ip)?;
-                let response_len = self.pop_u8(ip)?;
-                let hostname = self.pop_bytes(ip)?;
-                let transaction_id = self.pop_u16(ip)?;
-                let resolver_ipv4 = self.pop_u32(ip)?;
-                let interface = self.pop_u16(ip)?;
-                let response = self.network_dns_exchange_udp_retry(
-                    interface,
-                    resolver_ipv4,
-                    transaction_id,
-                    hostname.as_slice(),
-                    response_len,
-                    attempts,
-                    backoff_ms,
-                    ip,
-                )?;
-                self.push(Value::Bytes(response), ip)
-            }
-            CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK => {
-                let backoff_ms = self.pop_u16(ip)?;
-                let attempts_per_resolver = self.pop_u8(ip)?;
-                let response_len = self.pop_u8(ip)?;
-                let hostname = self.pop_bytes(ip)?;
-                let transaction_id = self.pop_u16(ip)?;
-                let fallback_resolver_ipv4 = self.pop_u32(ip)?;
-                let primary_resolver_ipv4 = self.pop_u32(ip)?;
-                let interface = self.pop_u16(ip)?;
-                let response = self.network_dns_exchange_udp_fallback(
-                    interface,
-                    primary_resolver_ipv4,
-                    fallback_resolver_ipv4,
-                    transaction_id,
-                    hostname.as_slice(),
-                    response_len,
-                    attempts_per_resolver,
-                    backoff_ms,
-                    ip,
-                )?;
-                self.push(Value::Bytes(response), ip)
-            }
-            CAP_NETWORK_DNS_RESPONSE_IPV4 => {
-                let response = self.pop_bytes(ip)?;
-                let transaction_id = self.pop_u16(ip)?;
-                let ipv4 = parse_dns_response_ipv4(transaction_id, response.as_slice())
-                    .map_err(|kind| RuntimeError { ip, kind })?;
-                self.push(Value::U32(ipv4), ip)
             }
             CAP_LED_MATRIX_FRAME => {
                 let word2 = self.pop_u32(ip)?;

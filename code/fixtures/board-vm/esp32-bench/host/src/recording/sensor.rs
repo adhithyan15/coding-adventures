@@ -1,15 +1,117 @@
 //! Isolated BMP388 oracle. No physical port is opened by the host.
 use super::*;
+use board_vm_client::{BoardVmClient, RawFrameTransport, TransportError};
+use board_vm_device::{BoardVmDevice, DeviceDescriptor, BLINK_MVP_WITH_I2C_CAPABILITIES};
 use board_vm_fake_peripherals::{
     Bmp388, BusConfig, FakeBus, FaultPlan, Part, PeripheralBus, Timebase, VirtualClock,
 };
+use board_vm_runtime::fast::RanIn;
 use board_vm_runtime::{BusKind, BusLines};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 struct Sensor<'a> {
     bus: FakeBus<'a>,
     clock: &'a VirtualClock,
     open: bool,
     events: Vec<Event>,
+}
+
+struct SensorTransport<'a> {
+    device: BoardVmDevice<'a, Sensor<'a>, 4096, 16, 8>,
+    payload: [u8; 256],
+}
+
+impl RawFrameTransport for SensorTransport<'_> {
+    fn exchange_raw_frame(
+        &mut self,
+        request: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize, TransportError> {
+        self.device
+            .handle_raw_frame(request, &mut self.payload, out)
+            .map_err(|_| TransportError::Io)
+    }
+}
+
+fn host_counter_ns() -> u32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as u32
+}
+
+pub(crate) fn live_sweep(edits: u8) -> Result<String, String> {
+    if !(1..=30).contains(&edits) {
+        return Err("BMP388 sweep expects 1 to 30 edits".into());
+    }
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    bus.attach(0, 0x76, Part::Bmp388(Bmp388::default()), FaultPlan::new())
+        .map_err(|e| format!("{e:?}"))?;
+    let hal = Sensor {
+        bus,
+        clock: &clock,
+        open: false,
+        events: Vec::new(),
+    };
+    let descriptor = DeviceDescriptor {
+        capabilities: &BLINK_MVP_WITH_I2C_CAPABILITIES,
+        ..DeviceDescriptor::blink_mvp("virtual-bmp388", 1)
+    };
+    let mut cache = [0; 2048];
+    let mut device = BoardVmDevice::new(descriptor, hal);
+    device.attach_fast_cache(&mut cache, Some(host_counter_ns));
+    let transport = SensorTransport {
+        device,
+        payload: [0; 256],
+    };
+    let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(transport);
+    let _ = host_counter_ns();
+    client.hello(42).map_err(|e| format!("{e:?}"))?;
+    let mut csv =
+        String::from("edit,module_bytes,translate_ns,upload_to_effects_ns,ran_in,trace_ok\n");
+    for edit in 0..edits {
+        let bytes = crate::workloads::sensor_edit(10 + edit).map_err(|e| format!("{e:?}"))?;
+        let module = parse_module(&bytes).map_err(|e| format!("{e:?}"))?;
+        let (expected, value, instructions) = run(&module, Bmp388::default(), FaultPlan::new())?;
+        client
+            .transport_mut()
+            .device
+            .runtime_mut()
+            .hal_mut()
+            .events
+            .clear();
+        let start = Instant::now();
+        client
+            .upload_program(1, &bytes)
+            .map_err(|e| format!("{e:?}"))?;
+        let reply = client
+            .run(1, 0, VM_BUDGET, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        let elapsed = start.elapsed().as_nanos();
+        let dev = &mut client.transport_mut().device;
+        let translation = dev
+            .last_translation_cycles()
+            .ok_or("expected translation attempt")?;
+        let route = match dev.runtime().ran_in() {
+            Some(RanIn::Fast) => "fast",
+            Some(RanIn::Stack(_)) => "stack",
+            None => return Err("no dispatch witness".into()),
+        };
+        if reply.status != board_vm_protocol::RunStatus::Halted
+            || run_value_code(&reply.returns) != value
+            || reply.instructions_executed != instructions
+            || dev.runtime_mut().hal_mut().events != expected
+        {
+            return Err(format!("BMP388 edit {edit} disagrees with its oracle"));
+        }
+        writeln!(
+            csv,
+            "{edit},{},{translation},{elapsed},{route},true",
+            bytes.len()
+        )
+        .unwrap();
+    }
+    Ok(csv)
 }
 
 impl BoardHal for Sensor<'_> {

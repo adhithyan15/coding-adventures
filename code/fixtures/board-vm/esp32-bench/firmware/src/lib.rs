@@ -33,9 +33,6 @@ use board_vm_runtime::{BusKind, BusLines};
 #[cfg(all(feature = "live", feature = "embedded"))]
 compile_error!("enable exactly one of `live` and `embedded`");
 
-#[cfg(all(feature = "embedded-fast", feature = "board-uno-r4"))]
-compile_error!("embedded-fast needs a board with qualified fast-form memory");
-
 #[cfg(feature = "board-esp32")]
 mod board {
     pub use board_vm_esp32::{
@@ -476,7 +473,9 @@ mod embedded {
         generation: 1,
     };
     #[cfg(feature = "embedded-fast")]
-    static mut CACHE: [u32; 2048] = [0; 2048];
+    const CACHE_WORDS: usize = if cfg!(feature = "board-uno-r4") { 64 } else { 2048 };
+    #[cfg(feature = "embedded-fast")]
+    static mut CACHE: [u32; CACHE_WORDS] = [0; CACHE_WORDS];
     #[cfg(feature = "embedded-fast")]
     static mut FORM: FastForm<'static> = {
         let cache_ptr = &raw mut CACHE;

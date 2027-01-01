@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from analyze import fnv1a
-from verify_logic_analyzer import capture_edges, compare, csv_samples, device_windows, vcd_samples
+from verify_logic_analyzer import capture_edges, compare, csv_samples, device_windows, i2c_frames, vcd_samples
 
 
 def seal(*lines):
@@ -30,6 +30,24 @@ def device_trace():
 
 
 class LogicAnalyzerTests(unittest.TestCase):
+    def test_i2c_framing_accepts_address_payload_and_ack(self):
+        # 7-bit address 0x76 with write direction, then register 0xd0.
+        bits = [int(v) for byte in (0xec, 0xd0) for v in f'{byte:08b}0']
+        sda, scl = [(D(1), 0)], [(D(2), 0)]
+        level = 0
+        for i, bit in enumerate(bits):
+            t = D(4 * i + 3)
+            if bit != level:
+                sda.append((t, bit))
+                level = bit
+            scl.extend([(t + 1, 1), (t + 2, 0)])
+        stop = D(4 * len(bits) + 4)
+        scl.append((stop - 1, 1))
+        sda.append((stop, 1))
+        self.assertEqual(i2c_frames((1, sda), (1, scl)), [(D(1), stop, [[0xec, 0], [0xd0, 0]])])
+        with self.assertRaisesRegex(ValueError, 'full STOP'):
+            i2c_frames((1, sda[:-1]), (1, scl))
+
     def test_csv_cli_accepts_repeated_samples_and_device_wrap(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -171,25 +171,64 @@ pub fn live_iterate(
     port: &str,
     edits: u16,
 ) -> Fallible<String> {
+    live_sweep(ports, clock, target, port, edits, workloads::edit)
+}
+
+pub fn live_sweep(
+    ports: &dyn SerialPorts,
+    clock: &dyn Clock,
+    target: &Target,
+    port: &str,
+    edits: u16,
+    make_edit: fn(u16) -> Result<Vec<u8>, board_vm_asm::AsmError>,
+) -> Fallible<String> {
     let (link, boot) = reset_and_sync(ports, clock, port, target.line)?;
     if !text(&boot).contains(&format!("board={} mode=live ", target.name)) {
         return Err("board is not running the live build".into());
     }
+    let recorder_off = text(&boot)
+        .split_ascii_whitespace()
+        .any(|word| word == "recorder=none");
     let mut client: BoardVmClient<Link<'_>, 512, 768, 768> = BoardVmClient::new(link);
     exchange(client.hello(0xB20_0002))?;
     let mut log =
-        String::from("edit,module_bytes,assemble_us,upload_us,run_us,total_us,upload_to_trace_us,translate_cycles,ran_in,trace_ok\n");
+        String::from("edit,module_bytes,assemble_us,upload_us,run_us,total_us,upload_to_trace_us,translate_cycles,ran_in,verification,trace_ok\n");
     for e in 0..edits {
         // The edit is "saved" here: everything after is the tool's latency.
         let t0 = clock.now();
-        let module = workloads::edit(e).map_err(|err| format!("{err:?}"))?;
+        let module = make_edit(e).map_err(|err| format!("{err:?}"))?;
         let t1 = clock.now();
         exchange(client.upload_program(1, &module))?;
         let t2 = clock.now();
         let report = exchange(client.run(1, 0, VM_BUDGET, 0))?;
         let deadline = clock.now() + Duration::from_secs(60);
-        let chunk = next_trace(client.transport_mut(), clock, deadline)?;
+        let received = if recorder_off {
+            None
+        } else {
+            Some(next_trace(client.transport_mut(), clock, deadline)?)
+        };
         let t3 = clock.now();
+        let chunk = match received {
+            Some(trace) => trace,
+            None => {
+                // Timing stopped at RUN_REPORT. Read route and translation
+                // metadata with the observer command after that endpoint.
+                let link = client.transport_mut();
+                link.send_line("#I\n")?;
+                loop {
+                    if clock.now() >= deadline {
+                        return Err("live route metadata timed out".into());
+                    }
+                    let chunk = link.next_text()?;
+                    if chunk.starts_with(b"#BVMBOOT") {
+                        break chunk;
+                    }
+                    if chunk.starts_with(b"#BVMRESET") {
+                        return Err("board reset after the live run".into());
+                    }
+                }
+            }
+        };
         // Validate after stopping the clock. The timestamps measure arrival
         // of the trace that subsequently passes the full virtual oracle.
         let (effects, ret, instructions) = run_reference(&module)?;
@@ -235,10 +274,42 @@ pub fn live_iterate(
             Some("stack") => "stack",
             _ => "",
         };
+        let effect_check = if recorder_off {
+            ("report", true)
+        } else if let Some(digest) = field("effect_digest") {
+            let expected = effects
+                .iter()
+                .fold(2166136261u32, |hash, (kind, pin, arg)| {
+                    [
+                        *kind,
+                        pin.to_le_bytes()[0],
+                        pin.to_le_bytes()[1],
+                        arg.to_le_bytes()[0],
+                        arg.to_le_bytes()[1],
+                    ]
+                    .into_iter()
+                    .fold(hash, |hash, byte| {
+                        (hash ^ u32::from(byte)).wrapping_mul(16777619)
+                    })
+                });
+            (
+                "digest",
+                field("overflow") == Some("0")
+                    && field("n").and_then(|n| n.parse().ok()) == Some(effects.len())
+                    && digest.parse::<u32>().ok() == Some(expected)
+                    && recorded.as_ref().is_some_and(Vec::is_empty),
+            )
+        } else {
+            (
+                "trace",
+                field("overflow") == Some("0")
+                    && field("n").and_then(|n| n.parse().ok()) == recorded.as_ref().map(Vec::len)
+                    && observed.as_ref() == Some(&effects),
+            )
+        };
+        let (verification, agrees) = effect_check;
         let ok = chunk_intact(&chunk)
-            && field("overflow") == Some("0")
-            && field("n").and_then(|n| n.parse().ok()) == recorded.as_ref().map(Vec::len)
-            && observed.as_ref() == Some(&effects)
+            && agrees
             && report.status == RunStatus::Halted
             && run_value_code(&report.returns) == ret
             && report.instructions_executed == instructions;
@@ -265,7 +336,7 @@ pub fn live_iterate(
         }
         writeln!(
             log,
-            "{e},{},{},{},{},{},{},{translate_cycles},{route},{ok}",
+            "{e},{},{},{},{},{},{},{translate_cycles},{route},{verification},{ok}",
             module.len(),
             (t1 - t0).as_micros(),
             (t2 - t1).as_micros(),

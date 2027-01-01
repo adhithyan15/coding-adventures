@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 board-vm-asm = { path = "../../../../packages/rust/board-vm-asm" }
 board-vm-client = { path = "../../../../packages/rust/board-vm-client" }
+board-vm-device = { path = "../../../../packages/rust/board-vm-device", features = ["fast-form"] }
 board-vm-eject = { path = "../../../../packages/rust/board-vm-eject" }
 board-vm-fake-peripherals = { path = "../../../../packages/rust/board-vm-fake-peripherals" }
 board-vm-ir = { path = "../../../../packages/rust/board-vm-ir" }
@@ -22,6 +23,3 @@ board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
 serialport = { version = "4", default-features = false }
 
 [workspace]
-
-[dev-dependencies]
-board-vm-device = { path = "../../../../packages/rust/board-vm-device" }

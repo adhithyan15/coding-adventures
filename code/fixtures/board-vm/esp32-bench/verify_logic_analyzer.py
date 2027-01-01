@@ -174,7 +174,7 @@ def capture_edges(samples, start=None, stop=None):
     return initial, result
 
 
-def device_windows(trace, trial_index, pin, initial):
+def sealed_trial(trace, trial_index):
     boot, _, trials, boots = parse_collect(trace)
     if boot is None or len(boots) != 1 or not 0 <= trial_index < len(trials):
         raise ValueError('expected one sealed boot and an existing trial index')
@@ -194,6 +194,12 @@ def device_windows(trace, trial_index, pin, initial):
         raise ValueError('sealed boot did not report the device counter frequency')
     if hz <= 0:
         raise ValueError('expected a positive device counter frequency')
+    return hz, trial
+
+
+def device_windows(trace, trial_index, pin, initial):
+    hz, trial = sealed_trial(trace, trial_index)
+    header, events = trial['hdr'], trial['events']
     start = events[0][3]
     call = int(header.get('call', '0'))
     windows = []
@@ -213,6 +219,76 @@ def device_windows(trace, trial_index, pin, initial):
             windows.append((Decimal(low) / hz, Decimal(high) / hz, value))
             level = value
     return hz, windows
+
+
+def i2c_frames(data, clock):
+    """Decode STOP-delimited 7-bit transfers from a high/high idle sample."""
+    sda, data_edges = data
+    scl, clock_edges = clock
+    if (sda, scl) != (1, 1):
+        raise ValueError('I2C window must start with both lines high')
+    edges = sorted([(t, 0, v) for t, v in data_edges] + [(t, 1, v) for t, v in clock_edges])
+    if any(a[0] == b[0] for a, b in pairwise(edges)):
+        raise ValueError('capture resolution does not separate SDA and SCL changes')
+    frames = []
+    start = None
+    bits = []
+    for timestamp, line, level in edges:
+        if line == 1:
+            scl = level
+            if scl and start is not None:
+                bits.append((timestamp, sda))
+            continue
+        sda = level
+        if not scl:
+            continue
+        if not sda:
+            if start is not None:
+                raise ValueError('expected STOP before the next I2C START')
+            start, bits = timestamp, []
+        elif start is not None:
+            if len(bits) % 9 == 1 and bits[-1][1] == 0:
+                # STOP may require one final SCL rise with SDA still low.
+                bits.pop()
+            if not bits or len(bits) % 9:
+                raise ValueError('incomplete I2C byte or ACK')
+            words = []
+            for i in range(0, len(bits), 9):
+                byte = sum(bits[i + bit][1] << (7 - bit) for bit in range(8))
+                words.append([byte, bits[i + 8][1]])
+            frames.append((start, timestamp, words))
+            start = None
+    if start is not None or (sda, scl) != (1, 1) or not frames:
+        raise ValueError('I2C window must end after a full STOP with both lines high')
+    return frames
+
+
+def i2c_alignment(trace, trial_index, data, clock, tolerance, ppm):
+    from check_sensor import check_trial
+
+    hz, trial = sealed_trial(trace, trial_index)
+    check_trial(trial)
+    origin = trial['events'][0][3]
+    transfers = []
+    for kind, address, arg, low, high in trial['events']:
+        if kind not in (9, 10):
+            continue
+        wire_address = (address & 127) << 1
+        if kind == 10:
+            words = [[wire_address | 1, 0], [arg, 1]]
+        else:
+            payload = [arg >> 8, arg & 255] if address & 128 else [arg]
+            words = [[wire_address, 0]] + [[byte, 0] for byte in payload]
+        transfers.append((words, Decimal(cyc(origin, low)) / hz, Decimal(cyc(origin, high)) / hz))
+
+    frames = i2c_frames(data, clock)
+    if [words for _, _, words in frames] != [words for words, _, _ in transfers]:
+        raise ValueError('I2C addresses, payload bytes or ACK/NACK bits disagree with the device trace')
+    edges = [(t, role) for start, stop, _ in frames for t, role in ((start, 0), (stop, 1))]
+    windows = [(lo, hi, role) for _, lo, hi in transfers for role in (0, 1)]
+    return hz, dict(compare(edges, windows, tolerance, ppm),
+                    bus='i2c', transactions=len(frames),
+                    framing=[words for _, _, words in frames])
 
 
 def compare(edges, windows, tolerance, ppm):
@@ -283,6 +359,8 @@ def main():
     parser.add_argument('--pin',type=int,default=2)
     parser.add_argument('--trial',type=int,default=0,help='zero-based trace index')
     parser.add_argument('--channel',help='CSV column or VCD signal name')
+    parser.add_argument('--sda',help='I2C data column or VCD signal')
+    parser.add_argument('--scl',help='I2C clock column or VCD signal')
     parser.add_argument('--start',type=number,help='capture window start in seconds')
     parser.add_argument('--stop',type=number,help='capture window end in seconds')
     parser.add_argument('--tolerance-us',type=number,default=Decimal(0))
@@ -292,13 +370,22 @@ def main():
         parser.error('pin and timing allowances must be in range')
     if args.start is not None and args.stop is not None and args.start>=args.stop:
         parser.error('capture start must precede stop')
+    if bool(args.sda) != bool(args.scl) or (args.sda and (args.channel or args.sda == args.scl)):
+        parser.error('select distinct --sda and --scl channels together, or one GPIO --channel')
     try:
         reader = {'.csv':csv_samples,'.vcd':vcd_samples}.get(args.capture.suffix.lower())
         if reader is None:
             raise ValueError('capture must be a CSV or VCD file')
-        initial,edges = capture_edges(reader(args.capture,args.channel),args.start,args.stop)
-        hz,windows = device_windows(args.trace,args.trial,args.pin,initial)
-        result = compare(edges,windows,args.tolerance_us*UNITS['us'],args.clock_ppm)
+        def capture(channel):
+            return capture_edges(reader(args.capture, channel), args.start, args.stop)
+        tolerance = args.tolerance_us * UNITS['us']
+        if args.sda:
+            hz,result = i2c_alignment(args.trace,args.trial,capture(args.sda),capture(args.scl),
+                                      tolerance,args.clock_ppm)
+        else:
+            initial,edges = capture(args.channel)
+            hz,windows = device_windows(args.trace,args.trial,args.pin,initial)
+            result = compare(edges,windows,tolerance,args.clock_ppm)
         boot, _, trials, _ = parse_collect(args.trace)
         with args.capture.open('rb') as capture, args.trace.open('rb') as trace:
             receipt = {
