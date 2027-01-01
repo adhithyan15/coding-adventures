@@ -675,29 +675,46 @@ fn transpose_trailing_pair(
         return Some((out, out_dims));
     }
 
-    // Each pair of trailing dimensions makes a contiguous plane. Tiles bound
-    // the active source and destination rows while preserving each word.
-    const TILE: usize = 32;
     let (rows, cols) = (*rows as usize, *cols as usize);
     let plane_bytes = rows * cols * elem_bytes;
     for (source, target) in input
         .chunks_exact(plane_bytes)
         .zip(out.chunks_exact_mut(plane_bytes))
     {
-        for row_tile in (0..rows).step_by(TILE) {
-            for col_tile in (0..cols).step_by(TILE) {
-                for row in row_tile..(row_tile + TILE).min(rows) {
-                    for col in col_tile..(col_tile + TILE).min(cols) {
-                        let read = (row * cols + col) * elem_bytes;
-                        let write = (col * rows + row) * elem_bytes;
-                        target[write..write + elem_bytes]
-                            .copy_from_slice(&source[read..read + elem_bytes]);
-                    }
+        if elem_bytes == 4 {
+            transpose_four_byte_plane(source, target, rows, cols);
+        } else {
+            for_each_transpose_index(rows, cols, |read, write| {
+                let read = read * elem_bytes;
+                let write = write * elem_bytes;
+                target[write..write + elem_bytes]
+                    .copy_from_slice(&source[read..read + elem_bytes]);
+            });
+        }
+    }
+    Some((out, out_dims))
+}
+
+fn transpose_four_byte_plane(source: &[u8], target: &mut [u8], rows: usize, cols: usize) {
+    // Both slices contain exactly one plane. Using byte arrays keeps every
+    // word opaque and requires no alignment or endian conversion.
+    let (source, _) = source.as_chunks::<4>();
+    let (target, _) = target.as_chunks_mut::<4>();
+    for_each_transpose_index(rows, cols, |read, write| target[write] = source[read]);
+}
+
+fn for_each_transpose_index(rows: usize, cols: usize, mut copy_word: impl FnMut(usize, usize)) {
+    // Tiles bound the active source and destination rows.
+    const TILE: usize = 32;
+    for row_tile in (0..rows).step_by(TILE) {
+        for col_tile in (0..cols).step_by(TILE) {
+            for row in row_tile..(row_tile + TILE).min(rows) {
+                for col in col_tile..(col_tile + TILE).min(cols) {
+                    copy_word(row * cols + col, col * rows + row);
                 }
             }
         }
     }
-    Some((out, out_dims))
 }
 
 // ──────────────────────────── Broadcast ────────────────────────────
