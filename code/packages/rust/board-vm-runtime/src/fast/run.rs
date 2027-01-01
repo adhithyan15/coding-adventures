@@ -800,9 +800,19 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         cursor.fast = self.fast_serial;
     }
 
-    /// One slice and what follows it.
+    /// One slice and what follows it. Xtensa's RAM path keeps slice
+    /// completion in its own section so the port can place its data tables
+    /// separately from the caller's tables.
     #[allow(clippy::too_many_arguments)]
-    #[inline(always)]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "xtensa"),
+        inline(never),
+        link_section = ".iram1.board_vm_finish"
+    )]
+    #[cfg_attr(
+        not(all(feature = "hot-path-in-ram", target_arch = "xtensa")),
+        inline(always)
+    )]
     fn slice_fast(
         &mut self,
         form: &mut FastForm<'_>,
