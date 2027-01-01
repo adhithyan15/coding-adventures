@@ -1,0 +1,2 @@
+# Preserve original section-boundary bytes in the migrated changelog.
+CHANGELOG.d/_meta.md whitespace=-blank-at-eof
