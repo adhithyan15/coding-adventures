@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use adj_lang_cli::esc;
 use serde_json::Value;
 
 fn adj(dir: &Path, name: &str, src: &str) -> PathBuf {
@@ -349,14 +350,23 @@ fn adj_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Mask a temporary root with `ROOT` in CLI output.
 ///
-/// JSON output doubles every backslash (`esc`, serde), so on Windows the raw
-/// root (`C:\…\a`) never literally appears in JSON text — only its escaped
-/// spelling (`C:\\…\\a`) does. Mask the escaped spelling first (it cannot
-/// occur in raw non-JSON text), then the raw root.
+/// Three spellings, longest first. Plain JSON output doubles every backslash
+/// (`esc`, serde), so on Windows the raw root (`C:\…\a`) never literally
+/// appears there — only its escaped spelling (`C:\\…\\a`) does. But an
+/// `import` failure is reported as `{"error":"…"}` built with
+/// `esc(format!("{e:?}"))` (`main.rs`): Rust's `{:?}` doubles each backslash
+/// of the sandbox paths in the message, and `esc` doubles them AGAIN, so the
+/// root lands in the text quadrupled (`C:\\\\…\\\\a`). That shape is what the
+/// corpus deletion check compares on Windows (run 53058673005); the merely
+/// doubled spelling never matches inside it, so it must be masked first.
 fn mask_root(output: &str, root: &Path) -> String {
     let raw = root.to_string_lossy();
+    let double_escaped = raw.replace('\\', "\\\\\\\\");
     let escaped = raw.replace('\\', "\\\\");
-    output.replace(&*escaped, "ROOT").replace(&*raw, "ROOT")
+    output
+        .replace(&*double_escaped, "ROOT")
+        .replace(&*escaped, "ROOT")
+        .replace(&*raw, "ROOT")
 }
 
 #[test]
@@ -372,6 +382,50 @@ fn the_root_masker_covers_json_escaped_windows_roots() {
     assert_eq!(mask_root(text, win), "error ROOT\\p.adj: boom");
     // Output without the root is untouched.
     assert_eq!(mask_root("{\"ok\":true}", win), "{\"ok\":true}");
+}
+
+/// Replay the escaping chain the CLI prints on Windows when an `import` fails
+/// (every corpus file with `import "../…"`, and the mycin traces whose
+/// `cas/objects/…` target is missing): `main.rs` reports the failure as
+/// `{"error":"…"}` built with `query_echo(format!("{e:?}"))`, which is `esc`
+/// in a non-sensitive run. The message itself carries the sandbox paths with
+/// single backslashes (`.display()`); Rust's `{:?}` doubles each one, and
+/// `esc` doubles them AGAIN — so every byte of the Windows root lands in the
+/// text quadrupled. The chain is replayed here with the REAL `{:?}` and the
+/// REAL `esc`, not hand-typed backslashes, so this stays faithful if either
+/// escaping step changes. (Not literally byte-for-byte: the struct shape is
+/// hand-typed and `{msg:?}` on a `String` adds outer quotes the real error
+/// enum lacks — but both are identical for the two trees, and the escaping
+/// chain, which is the property under test, is exact.)
+fn simulated_windows_import_error(tree: &str) -> (PathBuf, String) {
+    let root = format!(r"C:\Users\runner\T\tmp.abc\{tree}");
+    let msg = format!(
+        "Import(Resolve {{ importer: \"{root}\\astronomy\\p.adj\", \
+         literal: \"../mathematics/ordinal-numbers.adj\", \
+         detail: \"{root}\\mathematics\\ordinal-numbers.adj escapes the import \
+         root {root}\\astronomy\" }})"
+    );
+    // As `main.rs` (non-sensitive run, where `query_echo` is `esc`).
+    let json = format!("{{\"error\":\"{}\"}}", esc(&format!("{msg:?}")));
+    (PathBuf::from(root), json)
+}
+
+#[test]
+fn the_root_masker_covers_debug_escaped_windows_import_errors() {
+    let (root_a, json_a) = simulated_windows_import_error("a");
+    let (root_b, json_b) = simulated_windows_import_error("b");
+    // Sanity: the simulation really does quadruple the root's backslashes —
+    // this is the shape round 1 missed.
+    assert!(
+        json_a.contains(r"C:\\\\Users\\\\runner"),
+        "simulation lost the double escaping: {json_a}"
+    );
+    assert_ne!(json_a, json_b, "the two trees must differ before masking");
+    assert_eq!(
+        mask_root(&json_a, &root_a),
+        mask_root(&json_b, &root_b),
+        "masked import errors must compare equal"
+    );
 }
 
 /// Run every program of `relative` under `original` and under `stripped` with
