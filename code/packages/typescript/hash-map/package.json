@@ -1,18 +1,31 @@
 {
   "name": "@coding-adventures/hash-map",
-  "version": "0.1.0",
-  "description": "Immutable hash map wrapper with chainable set/delete operations and iteration helpers",
+  "version": "0.2.0",
+  "description": "Immutable HashMap wrapper and mutable separate-chaining hash table",
   "type": "module",
-  "main": "src/index.ts",
+  "main": "dist/index.js",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
-    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test dist-test/tests/*.test.js",
+    "benchmark": "node node_modules/typescript/bin/tsc -p tsconfig.benchmark.json && node dist-benchmark/scripts/benchmark.js"
   },
   "license": "MIT",
   "author": "Adhithya Rajasekaran",
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "typescript": "^5.0.0"
-  }
+  },
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.d"
+  ]
 }

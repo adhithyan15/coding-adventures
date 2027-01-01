@@ -2,6 +2,7 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 npm ci --prefix ../hash-map --silent
+npm run build --prefix ../hash-map
 npm ci --prefix ../hash-set --silent
 npm ci --prefix ../heap --silent
 npm run build --prefix ../heap
