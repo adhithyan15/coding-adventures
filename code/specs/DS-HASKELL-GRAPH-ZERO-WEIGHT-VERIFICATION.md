@@ -48,4 +48,47 @@ and security review before CI-S19 warehouse push and one queue request.
 
 ## Executed evidence
 
-Pending implementation and exact-source gates.
+The old-source regression failed as expected: `edgeWeight` returned
+`Right 1.0` for an inserted zero-weight edge instead of `Right 0.0`.
+The feature source at `a85beab4d18c423ad51437e66433545bfecf05d4`
+removes only that coercion. Its Haskell graph package passed 11/11 Cabal
+examples, including the property setter and reset behavior. The test-owned
+edge model enumerated 1,099 edge-presence masks for zero through four named
+vertices with deterministic weights chosen from zero, -2.5 and 3. This does
+not enumerate every possible weight assignment. Thirty-two fixed seeds
+replayed 128 mutations each (4,096 steps); the same comparator rejected an
+injected wrong answer. The `Integer` seed state makes the replay independent
+of 32-bit versus 64-bit `Int` arithmetic. The separate Z3 check found 20
+finite witnesses and an UNSAT absent-versus-zero oracle mismatch over ten
+canonical loop-inclusive slots. Z3 checks the finite oracle, not `Graph.hs`.
+
+With a SHA-verified task-local GHC 9.4.8 and Cabal 3.10.3.0, `bash BUILD` and
+the `BUILD_windows` Cabal commands run on Linux passed. Native Windows has not
+been tested. An outside-source Cabal path-dependency consumer built and
+observed zero retained. HPC measured 81% of Graph library expressions
+(336/412), 69% of alternatives (18/26), and 52% of top-level definitions
+(33/63). These are coverage measurements, not exhaustive validation.
+
+The old monolithic changelog was reconstructed byte-exact by `--unshard`
+(SHA-256 `c1564f4318a13f5cfb9296706099f9fa2de122b51dcd46f8bfda173b7fa67e4e`).
+The full doc-shard suite passed 1,051/1,051 cases; CI-S20 found no new
+violations and its 44 policy tests passed. Source-input boundaries were in
+sync, and corpus validation passed 210 cases across 328 files. The normal Go
+planner on `main@c1929fc4d83ce06c3659d2fad00028ac75413497` discovered
+6,546 packages and marked 82 affected; plan SHA-256 is
+`42bbbf8679f9ae8419b63983ccfc88432f8df4b09aa6635b3d0f86470e02a6d1`.
+It selected `human-language-corpus` and six `unicode17-{dart,elixir,haskell,lua,perl,swift}-conformance`
+jobs. The six Unicode jobs were **not run**. Their selection is tracked as
+P0 scheduling debt in #24511: Graph genuinely reaches the Haskell build tool
+through `directed-graph`, while each Unicode gate broadly selects every
+build-tool port. The graph branch does not change that selector.
+
+Disposable merge-tree checks were clean against reviewed guard
+`warehouse/doc-shard-registration-guards-main-9119@53f177dba2dc1fc218a9d026e90419acde125116`
+and corpus `warehouse/corpus-comment-only-main@62a4ae10442c7fea45c9475d327f90254108954f`
+individually. They are pairwise compatibility evidence, not a combined hosted
+CI result. Independent review and CI-S19 interim warehouse push covered
+exact feature head `a85beab4d18c423ad51437e66433545bfecf05d4`.
+Final receipt review, final warehouse push and queue request remain pending;
+the queue is held behind the selector fix so that selected checks are not
+silently treated as passed.
