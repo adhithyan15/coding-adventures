@@ -19467,25 +19467,29 @@
     {
       "id": "brainfuck-java-lane-parity",
       "title": "Port the Brainfuck interpreter to Java",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
       "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
       "pr_number": 24545,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
+      "merged_at": "2027-01-01T17:43:42Z",
+      "merge_commit": "48f4429e82a1da729bbba9f3d3950e31b96c7c2b",
       "notes": "One missing high-consensus core interpreter slot. Implement pure byte input/output and neutral tape/bounds behavior with Gradle tests, coverage, and BUILD."
     },
     {
       "id": "brainfuck-kotlin-lane-parity",
       "title": "Port the Brainfuck interpreter to Kotlin",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
       "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
       "pr_number": 24545,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
+      "merged_at": "2027-01-01T17:43:42Z",
+      "merge_commit": "48f4429e82a1da729bbba9f3d3950e31b96c7c2b",
       "notes": "One missing high-consensus core interpreter slot. Use the same neutral fixtures, pure byte input/output, Gradle tests, coverage, and BUILD; coordinate JVM API shape with the Java port."
     },
     {
@@ -24585,12 +24589,13 @@
     {
       "id": "starlark-compiler-java-opcode-provider-parity",
       "title": "Implement the pure Starlark opcode provider in java",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "starlark-compiler-opcode-provider-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-starlark-opcode-provider-lane-parity",
+      "pr_number": 24548,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24548",
       "delivery_class": "portable",
       "discovered_at": "2026-10-12T17:07:01.729291-07:00",
       "discovered_revision": "2a02fb26abbb61e6aa0601ee19a450d94d8be9b8",
@@ -24605,12 +24610,13 @@
     {
       "id": "starlark-compiler-kotlin-opcode-provider-parity",
       "title": "Implement the pure Starlark opcode provider in kotlin",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "starlark-compiler-opcode-provider-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-starlark-opcode-provider-lane-parity",
+      "pr_number": 24548,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24548",
       "delivery_class": "portable",
       "discovered_at": "2026-10-12T17:07:01.729291-07:00",
       "discovered_revision": "2a02fb26abbb61e6aa0601ee19a450d94d8be9b8",
