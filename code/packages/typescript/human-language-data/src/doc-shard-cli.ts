@@ -123,6 +123,12 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Keep TypeScript hash-set release notes append-only across strategy work.
+    path: "code/packages/typescript/hash-set/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/board-vm-client/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

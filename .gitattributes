@@ -69,6 +69,7 @@ code/learning/human-languages/portuguese/CHANGELOG.d/*.md whitespace=-blank-at-e
 code/learning/human-languages/russian/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/spanish/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/human-language-data/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/hash-set/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/grammar-tools/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/lexer/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/parser/CHANGELOG.d/*.md whitespace=-blank-at-eof
