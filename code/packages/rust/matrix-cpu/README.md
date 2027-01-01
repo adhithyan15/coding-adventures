@@ -47,6 +47,10 @@ All 27 V1 ops × 3 dtypes:
 | Conversion | Cast | F32↔U8↔I32 |
 | Constants | Const | ✓ | ✓ | ✓ |
 
+The CPU evaluator tiles transposes that swap the final two axes and
+streams single-axis F32 reductions in their original accumulation order.
+See the [ordered CPU layout kernels spec](../../../specs/MX04-cpu-layout-kernels.md).
+
 Float-only ops produce IEEE-754 results (NaN/Inf for out-of-domain
 input).  Integer ops use wrapping arithmetic for arithmetic variants
 and saturating clamps for cross-dtype `Cast` operations.

@@ -318,6 +318,12 @@ pub fn reduce_f32(
     let n_out = numel(&out_dims).max(1);
     let mut acc = vec![init; n_out];
 
+    if fold_f32_single_axis(&xs, in_dims, axes, &mut acc, &fold) {
+        let mut out = vec![0u8; n_out * 4];
+        write_f32_vec(&mut out, &acc);
+        return (out, out_dims);
+    }
+
     let in_strides = row_major_strides(in_dims);
     let out_strides = row_major_strides(&out_dims);
 
@@ -351,6 +357,43 @@ pub fn reduce_f32(
     let mut out = vec![0u8; n_out * 4];
     write_f32_vec(&mut out, &acc);
     (out, out_dims)
+}
+
+/// Fold a single explicit axis without allocating input/output coordinates.
+///
+/// Input is laid out as [outer, axis, inner]. Each stripe contributes to
+/// the same contiguous inner lanes, in the original row-major input order.
+fn fold_f32_single_axis(
+    values: &[f32],
+    dims: &[u32],
+    axes: &[u32],
+    acc: &mut [f32],
+    fold: &impl Fn(f32, f32) -> f32,
+) -> bool {
+    let [axis] = axes else {
+        return false;
+    };
+    let axis = *axis as usize;
+    let Some(&axis_len) = dims.get(axis) else {
+        return false;
+    };
+    if values.is_empty() {
+        return true;
+    }
+
+    let lanes = numel(&dims[axis + 1..]);
+    let group_size = axis_len as usize * lanes;
+    for (group, target) in values
+        .chunks_exact(group_size)
+        .zip(acc.chunks_exact_mut(lanes))
+    {
+        for stripe in group.chunks_exact(lanes) {
+            for (accumulator, &value) in target.iter_mut().zip(stripe) {
+                *accumulator = fold(*accumulator, value);
+            }
+        }
+    }
+    true
 }
 
 /// Reduce f64 along the given axes using `fold` (initialized at `init`).
@@ -579,6 +622,10 @@ pub fn transpose_bytes(
     perm: &[u32],
     elem_bytes: usize,
 ) -> (Vec<u8>, Vec<u32>) {
+    if let Some(result) = transpose_trailing_pair(input, in_dims, perm, elem_bytes) {
+        return result;
+    }
+
     let n = numel(in_dims);
     let mut out = vec![0u8; n * elem_bytes];
     let in_strides = row_major_strides(in_dims);
@@ -592,6 +639,65 @@ pub fn transpose_bytes(
             .copy_from_slice(&input[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
     }
     (out, out_dims)
+}
+
+/// A raw placed request need not pass MatrixIR's permutation validation.
+/// Recognize only an identity prefix followed by a swap of the final pair.
+fn transpose_trailing_pair(
+    input: &[u8],
+    dims: &[u32],
+    perm: &[u32],
+    elem_bytes: usize,
+) -> Option<(Vec<u8>, Vec<u32>)> {
+    let [.., rows, cols] = dims else {
+        return None;
+    };
+    let split = dims.len() - 2;
+    let (prefix, [last, penultimate]) = perm.split_at_checked(split)? else {
+        return None;
+    };
+    if *last as usize != split + 1
+        || *penultimate as usize != split
+        || !prefix
+            .iter()
+            .enumerate()
+            .all(|(axis, &source)| axis == source as usize)
+    {
+        return None;
+    }
+
+    let bytes = numel(dims) * elem_bytes;
+    let input = input.get(..bytes)?;
+    let mut out_dims = dims.to_vec();
+    out_dims.swap(split, split + 1);
+    let mut out = vec![0u8; bytes];
+    if bytes == 0 {
+        return Some((out, out_dims));
+    }
+
+    // Each pair of trailing dimensions makes a contiguous plane. Tiles bound
+    // the active source and destination rows while preserving each word.
+    const TILE: usize = 32;
+    let (rows, cols) = (*rows as usize, *cols as usize);
+    let plane_bytes = rows * cols * elem_bytes;
+    for (source, target) in input
+        .chunks_exact(plane_bytes)
+        .zip(out.chunks_exact_mut(plane_bytes))
+    {
+        for row_tile in (0..rows).step_by(TILE) {
+            for col_tile in (0..cols).step_by(TILE) {
+                for row in row_tile..(row_tile + TILE).min(rows) {
+                    for col in col_tile..(col_tile + TILE).min(cols) {
+                        let read = (row * cols + col) * elem_bytes;
+                        let write = (col * rows + row) * elem_bytes;
+                        target[write..write + elem_bytes]
+                            .copy_from_slice(&source[read..read + elem_bytes]);
+                    }
+                }
+            }
+        }
+    }
+    Some((out, out_dims))
 }
 
 // ──────────────────────────── Broadcast ────────────────────────────
