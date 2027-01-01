@@ -706,3 +706,41 @@ DT22 (counting bloom filter).
 elements and memory is constrained, replace the hash set with a bloom filter.
 You trade perfect accuracy for a 1000× memory reduction. This is the tradeoff
 that DT22 explores in depth.
+
+## TypeScript Mutable Adapter Profile
+
+The TypeScript package keeps its existing immutable `HashSet<T>` unchanged and
+also exports mutable adapters for both DT18 table strategies. A mutable set is
+constructed with a hash callback, an equality callback, and an optional initial
+capacity, then exposes `add(value)`, `has(value)`, `delete(value)`, `clear()`, a
+read-only `size`, and snapshot iteration in insertion order. `add` and `clear`
+return the same adapter for chaining; `delete` returns whether it removed an
+entry. A duplicate `add` does not change size or iteration position. Deleting
+then adding an equal value inserts it at the end. A snapshot obtained from the
+iterator or `toArray()` is unaffected by later mutations.
+
+Membership equivalence is exactly the supplied equality callback, subject to
+the backend contract that equal keys have equal uint32 hashes. Consequently
+JavaScript `NaN`, positive and negative zero, symbols, object references, and
+`undefined` are supported when the callbacks define valid hash/equality behavior.
+Object identity is not imposed by the adapter; callers choose that policy in
+the callbacks. `undefined` is an ordinary key because membership delegates to
+`has`, rather than using `get`'s return value as a presence test.
+
+The adapter delegates capacity validation, resizing, hash/equality validation,
+and callback behavior to its chosen DT18 backend. Invalid initial capacities
+raise `RangeError`. Callback exceptions propagate and prevent the adapter operation
+from completing; callback-initiated side effects are not rolled back. Reentrant
+operations from hash or equality callbacks are rejected by both backends before
+a nested operation changes the set. Open addressing throws
+`ReentrantHashTableOperationError`; separate chaining throws an `Error` whose
+message says callbacks must not re-enter the table. Each backend resets its
+guard after callback return or exception. These adapters make no thread-safety
+guarantee.
+
+Tests compare operation histories against an independent insertion-ordered
+model, exhaust all 1,555 add/delete/has histories of up to four actions for
+each backend, exercise collisions and growth, check the edge-key contract
+above, and run a deterministic 513-action byte history. A deliberately
+incorrect membership model must disagree with at least one generated history,
+so the history generator is not validated only by its own implementation.
