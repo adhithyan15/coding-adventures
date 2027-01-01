@@ -98,6 +98,11 @@ checks history deletions and tracked rendered files separately. The `--list`
 commands print the corresponding paths for comparing the standalone registry
 with that workflow's lists.
 
+After changing a registered path or its deletion policy, run `npm run build`
+and `npm run sync:guard-inventory`. The test commands require the committed
+`guard-inventory.json` to match the compiled registry byte for byte. The
+inventory carries the paths and append-only policy for the protected CI move.
+
 A new changelog entry is a new file. Name it with the rank above the current
 highest, the slug and the digest of its first line; the CLI's `--check` refuses
 any other name.
