@@ -20632,8 +20632,8 @@
       "status": "pr-open",
       "depends_on": [],
       "branch": "feat/haskell-markov-chain-dt28-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24540,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24540",
       "notes": "Markov-chain is 9/15 and lacks any behavioral parity owner. Define bounded training/count/probability/smoothing/stationary fixtures and canonical target order; inject a caller-owned draw for sampling rather than treating host RNG as deterministic. Reconcile order-k contexts, Unicode state units, error precedence, convergence, and resource ceilings before ports.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/markov-chain-dt28-neutral-conformance"
@@ -20698,8 +20698,8 @@
         "markov-chain-dt28-neutral-conformance"
       ],
       "branch": "feat/haskell-markov-chain-dt28-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24540,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24540",
       "notes": "Missing established Haskell slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
