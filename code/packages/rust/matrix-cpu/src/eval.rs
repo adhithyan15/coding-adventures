@@ -184,7 +184,16 @@ pub fn matmul_f32(a: &[u8], b: &[u8], c: &mut [u8], m: usize, k: usize, n: usize
             }
         }
     } else if k != 0 {
-        for (a_row, c_row) in av.chunks_exact(k).zip(cv.chunks_exact_mut(n)) {
+        let paired = paired_f32_rows(m, k, n);
+        let (a_pairs, a_remaining) = av.split_at(paired * k);
+        let (c_pairs, c_remaining) = cv.split_at_mut(paired * n);
+        if paired != 0 {
+            accumulate_f32_row_pairs(a_pairs, &bv, c_pairs, k, n);
+        }
+        for (a_row, c_row) in a_remaining
+            .chunks_exact(k)
+            .zip(c_remaining.chunks_exact_mut(n))
+        {
             for (&left, b_row) in a_row.iter().zip(bv.chunks_exact(n)) {
                 for (out, &right) in c_row.iter_mut().zip(b_row) {
                     *out += left * right;
@@ -193,6 +202,29 @@ pub fn matmul_f32(a: &[u8], b: &[u8], c: &mut [u8], m: usize, k: usize, n: usize
         }
     }
     write_f32_vec(c, &cv);
+}
+
+fn paired_f32_rows(m: usize, k: usize, n: usize) -> usize {
+    // These widths and the row endpoints are qualified as a paired kernel.
+    if (40..=160).contains(&m) && matches!((k, n), (336, 1344) | (1344, 336)) {
+        m - m % 2
+    } else {
+        0
+    }
+}
+
+fn accumulate_f32_row_pairs(a: &[f32], b: &[f32], c: &mut [f32], k: usize, n: usize) {
+    // Each pair visits the RHS rows in order, keeping its two dot products separate.
+    for (a_pair, c_pair) in a.chunks_exact(2 * k).zip(c.chunks_exact_mut(2 * n)) {
+        let (a0, a1) = a_pair.split_at(k);
+        let (c0, c1) = c_pair.split_at_mut(n);
+        for ((&left0, &left1), b_row) in a0.iter().zip(a1).zip(b.chunks_exact(n)) {
+            for ((out0, out1), &right) in c0.iter_mut().zip(c1.iter_mut()).zip(b_row) {
+                *out0 += left0 * right;
+                *out1 += left1 * right;
+            }
+        }
+    }
 }
 
 /// f64 matmul: `c[m,n] = a[m,k] × b[k,n]` (row-major), accumulating in f64.
