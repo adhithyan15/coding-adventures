@@ -433,10 +433,26 @@ fn exec_compute(buffers: &mut BufferStore, graph: &ComputeGraph, op: &Op) -> Res
         } => {
             let in_t = lookup_meta(graph, *input)?;
             let out_t = lookup_meta(graph, *output)?;
-            let in_buf = lookup_buffer(buffers, graph, in_t.id)?.to_vec();
+            let source_dims = &in_t.shape.dims;
+            let target_dims = &target_shape.dims;
+            // Raw placed graphs can reach the executor without MatrixIR validation.
+            if source_dims.len() != target_dims.len()
+                || source_dims
+                    .iter()
+                    .zip(target_dims)
+                    .any(|(source, target)| source != target && *source != 1)
+            {
+                return Err("incompatible broadcast shape".into());
+            }
+            if out_t.shape != *target_shape || out_t.dtype != in_t.dtype {
+                return Err("broadcast output descriptor does not match target".into());
+            }
+            let source_bytes = in_t.shape.byte_size(in_t.dtype).unwrap() as usize;
+            let in_buf = lookup_buffer(buffers, graph, in_t.id)?
+                .get(..source_bytes)
+                .ok_or("broadcast input buffer is shorter than its descriptor")?;
             let elem = in_t.dtype.size_bytes();
-            let out_bytes =
-                eval::broadcast_bytes(&in_buf, &in_t.shape.dims, &target_shape.dims, elem);
+            let out_bytes = eval::broadcast_bytes(in_buf, source_dims, target_dims, elem);
             let out_residency = lookup_residency(graph, out_t.id)?;
             buffers.write(out_residency.buffer, 0, &out_bytes)?;
             Ok(())

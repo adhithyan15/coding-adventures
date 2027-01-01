@@ -750,6 +750,52 @@ fn dispatch_rejects_oversized_tensor() {
 }
 
 #[test]
+fn dispatch_checks_broadcast_shapes_and_types() {
+    let exec = CpuExecutor::new();
+    let allocate = |bytes| match exec.handle(ExecutorRequest::AllocBuffer { bytes }) {
+        ExecutorResponse::BufferAllocated { buffer } => cpu_buf(buffer.0),
+        other => panic!("allocation rejected: {other:?}"),
+    };
+    let input = placed(0, DType::F32, Shape::from(&[2, 1]), allocate(8));
+    let storage = allocate(24);
+    for (target, shape, dtype, expected) in [
+        (
+            &[2][..],
+            &[2][..],
+            DType::F32,
+            "incompatible broadcast shape",
+        ),
+        (&[3, 2], &[3, 2], DType::F32, "incompatible broadcast shape"),
+        (&[2, 2], &[2, 3], DType::F32, "broadcast output descriptor"),
+        (&[2, 2], &[2, 2], DType::I32, "broadcast output descriptor"),
+    ] {
+        let result = placed(1, dtype, Shape::from(shape), storage);
+        let graph = ComputeGraph {
+            format_version: compute_ir::WIRE_FORMAT_VERSION,
+            inputs: vec![input.clone()],
+            outputs: vec![result.clone()],
+            constants: vec![],
+            tensors: vec![input.clone(), result.clone()],
+            ops: vec![PlacedOp::Compute {
+                op: Op::Broadcast {
+                    input: input.id,
+                    target_shape: Shape::from(target),
+                    output: result.id,
+                },
+                executor: CPU_EXECUTOR,
+                timing: PlanOpTiming { estimated_ns: 0 },
+            }],
+        };
+        match exec.handle(ExecutorRequest::Dispatch { job_id: 1, graph }) {
+            ExecutorResponse::Error { message, .. } => {
+                assert!(message.contains(expected), "{message}")
+            }
+            other => panic!("expected invalid broadcast response, got {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn dispatch_rejects_buffer_smaller_than_shape() {
     // Declare a tensor of shape [10] f32 (40 bytes) but supply only a
     // 4-byte buffer.  Validator must reject.

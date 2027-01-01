@@ -168,13 +168,25 @@ pub fn matmul_f32(a: &[u8], b: &[u8], c: &mut [u8], m: usize, k: usize, n: usize
     let av = read_f32_vec(a, m * k);
     let bv = read_f32_vec(b, k * n);
     let mut cv = vec![0.0f32; m * n];
-    for i in 0..m {
-        for j in 0..n {
-            let mut acc = 0.0f32;
-            for kk in 0..k {
-                acc += av[i * k + kk] * bv[kk * n + j];
+    // Wider rows reuse each left operand across contiguous output columns.
+    // Each output still starts at +0 and visits the inner axis in order.
+    if n < 4 {
+        for i in 0..m {
+            for j in 0..n {
+                let mut acc = 0.0f32;
+                for kk in 0..k {
+                    acc += av[i * k + kk] * bv[kk * n + j];
+                }
+                cv[i * n + j] = acc;
             }
-            cv[i * n + j] = acc;
+        }
+    } else if k != 0 {
+        for (a_row, c_row) in av.chunks_exact(k).zip(cv.chunks_exact_mut(n)) {
+            for (&left, b_row) in a_row.iter().zip(bv.chunks_exact(n)) {
+                for (out, &right) in c_row.iter_mut().zip(b_row) {
+                    *out += left * right;
+                }
+            }
         }
     }
     write_f32_vec(c, &cv);
@@ -584,26 +596,51 @@ pub fn transpose_bytes(
 
 // ──────────────────────────── Broadcast ────────────────────────────
 
+/// Expand a validated equal-rank broadcast by copying contiguous byte blocks.
 pub fn broadcast_bytes(
     input: &[u8],
     in_dims: &[u32],
     target_dims: &[u32],
     elem_bytes: usize,
 ) -> Vec<u8> {
-    let n = numel(target_dims);
-    let mut out = vec![0u8; n * elem_bytes];
-    let in_strides = row_major_strides(in_dims);
-    let target_strides = row_major_strides(target_dims);
-    for flat_t in 0..n {
-        let t_coords = unravel_with_strides(flat_t, &target_strides, target_dims.len());
-        let in_coords: Vec<usize> = t_coords
-            .iter()
-            .zip(in_dims.iter())
-            .map(|(c, &d)| if d == 1 { 0 } else { *c })
-            .collect();
-        let flat_in = ravel(&in_coords, &in_strides);
-        out[flat_t * elem_bytes..(flat_t + 1) * elem_bytes]
-            .copy_from_slice(&input[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
+    if target_dims.contains(&0) || elem_bytes == 0 {
+        return Vec::new();
+    }
+
+    let output_bytes = numel(target_dims) * elem_bytes;
+    let Some(last_expanded) = in_dims
+        .iter()
+        .zip(target_dims)
+        .rposition(|(input, target)| input != target)
+    else {
+        return input[..output_bytes].to_vec();
+    };
+
+    // The unchanged suffix is contiguous in both layouts. Only the prefix
+    // needs an index calculation. Many broadcasts repeat one complete row.
+    let (in_prefix, suffix) = in_dims.split_at(last_expanded + 1);
+    let target_prefix = &target_dims[..in_prefix.len()];
+    let block_bytes = numel(suffix) * elem_bytes;
+    let block_count = output_bytes / block_bytes;
+    if in_prefix.iter().all(|&dim| dim == 1) {
+        return input[..block_bytes].repeat(block_count);
+    }
+
+    let mut out = Vec::with_capacity(output_bytes);
+    for block in 0..block_count {
+        let mut remaining = block;
+        let mut source_block = 0;
+        let mut source_stride = 1;
+        for (&input_dim, &target_dim) in in_prefix.iter().zip(target_prefix).rev() {
+            let target_dim = target_dim as usize;
+            if input_dim != 1 {
+                source_block += (remaining % target_dim) * source_stride;
+                source_stride *= input_dim as usize;
+            }
+            remaining /= target_dim;
+        }
+        let start = source_block * block_bytes;
+        out.extend_from_slice(&input[start..start + block_bytes]);
     }
     out
 }
@@ -830,6 +867,34 @@ mod tests {
     }
 
     #[test]
+    fn matmul_f32_preserves_each_dot_order() {
+        let values = [16_777_216.0f32, 1.0, -16_777_216.0, -0.0, 0.25, -3.0];
+        for (rows, inner, columns) in [(2, 3, 1), (2, 3, 4), (3, 5, 7), (2, 0, 4)] {
+            let left: Vec<_> = (0..rows * inner)
+                .map(|i| values[i % values.len()])
+                .collect();
+            let right: Vec<_> = (0..inner * columns)
+                .map(|i| if i % 3 == 0 { -1.0f32 } else { 1.0 })
+                .collect();
+            let left_bytes: Vec<_> = left.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let right_bytes: Vec<_> = right.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let mut expected = Vec::new();
+            for row in 0..rows {
+                for column in 0..columns {
+                    let mut dot = 0.0f32;
+                    for index in 0..inner {
+                        dot += left[row * inner + index] * right[index * columns + column];
+                    }
+                    expected.extend_from_slice(&dot.to_le_bytes());
+                }
+            }
+            let mut actual = vec![0xff; expected.len()];
+            matmul_f32(&left_bytes, &right_bytes, &mut actual, rows, inner, columns);
+            assert_eq!(actual, expected, "shape {rows}×{inner}×{columns}");
+        }
+    }
+
+    #[test]
     fn transpose_2x3_to_3x2() {
         // [[0,1,2],[3,4,5]] → [[0,3],[1,4],[2,5]]
         let xs: [f32; 6] = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
@@ -880,6 +945,26 @@ mod tests {
         let out = broadcast_bytes(&input, &[1, 3], &[2, 3], 4);
         let r = read_f32_vec(&out, 6);
         assert_eq!(r, vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn broadcast_repeats_blocks_across_separated_axes() {
+        let input: Vec<u8> = (0..16).collect();
+        let mut expected = Vec::new();
+        for _ in 0..2 {
+            for row in 0..2 {
+                for _ in 0..3 {
+                    expected.extend_from_slice(&input[row * 8..(row + 1) * 8]);
+                }
+            }
+        }
+        assert_eq!(
+            broadcast_bytes(&input, &[1, 2, 1, 4], &[2, 2, 3, 4], 2),
+            expected
+        );
+        assert_eq!(broadcast_bytes(&input, &[2, 4], &[2, 4], 2), input);
+        assert!(broadcast_bytes(&[], &[0, 1], &[0, 4], 2).is_empty());
+        assert_eq!(broadcast_bytes(&input[..2], &[], &[], 2), input[..2]);
     }
 
     // ── Slice tests (MX01 Phase 3a / DSP01 prerequisite) ────────
