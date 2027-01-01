@@ -176,6 +176,116 @@ fn bounded_capacity(n: u64, min_elem_bytes: usize, remaining: usize) -> usize {
     }
 }
 
+// ─────────────────────── borrowed buffer payloads ───────────────────────
+
+use crate::buffer_views::{BufferDataView, BufferViewError, UploadBufferView};
+use std::cmp::Ordering;
+
+impl<'a> UploadBufferView<'a> {
+    /// Borrow an upload from one exact request payload without allocating.
+    ///
+    /// The data cap is inclusive. This checks that the destination offset
+    /// plus the data length fits in `u64`. Buffer existence and capacity
+    /// are the executor's responsibility.
+    pub fn from_payload(
+        kind: MessageKind,
+        payload: &'a [u8],
+        max_data_len: u64,
+    ) -> Result<Self, BufferViewError> {
+        let (mut reader, buffer) =
+            buffer_view_header(payload, kind, MessageKind::Request, 0x03, "UploadBuffer")?;
+        let offset = reader.u64()?;
+        let data = buffer_view_data(&mut reader, max_data_len, Some(offset))?;
+        Ok(Self {
+            buffer,
+            offset,
+            data,
+        })
+    }
+}
+
+impl<'a> BufferDataView<'a> {
+    /// Borrow data from one exact response payload without allocating.
+    ///
+    /// The caller supplies an inclusive data byte cap and an outer frame
+    /// kind already obtained from the transport's frame envelope.
+    pub fn from_payload(
+        kind: MessageKind,
+        payload: &'a [u8],
+        max_data_len: u64,
+    ) -> Result<Self, BufferViewError> {
+        let (mut reader, buffer) =
+            buffer_view_header(payload, kind, MessageKind::Response, 0x05, "BufferData")?;
+        let data = buffer_view_data(&mut reader, max_data_len, None)?;
+        Ok(Self { buffer, data })
+    }
+}
+
+fn buffer_view_header<'a>(
+    payload: &'a [u8],
+    kind: MessageKind,
+    expected: MessageKind,
+    expected_tag: u8,
+    variant: &'static str,
+) -> Result<(Reader<'a>, BufferId), BufferViewError> {
+    if kind != expected {
+        return Err(BufferViewError::WrongKind {
+            expected,
+            actual: kind,
+        });
+    }
+    let mut reader = Reader::new(payload);
+    let tag = reader.u8()?;
+    if tag != expected_tag {
+        return Err(WireError::UnknownTag {
+            what: variant,
+            tag: u64::from(tag),
+        }
+        .into());
+    }
+    let buffer = BufferId(reader.u64()?);
+    Ok((reader, buffer))
+}
+
+fn buffer_view_data<'a>(
+    reader: &mut Reader<'a>,
+    max_data_len: u64,
+    upload_offset: Option<u64>,
+) -> Result<&'a [u8], BufferViewError> {
+    let length_at = reader.pos;
+    let data_len = reader.uv64()?;
+    let prefix_len = reader.pos;
+    // The legacy varint reader accepts any terminal tenth byte. Only its
+    // low bit is representable in u64; check the source byte before use.
+    if prefix_len - length_at == 10 && reader.buf[prefix_len - 1] > 1 {
+        return Err(WireError::OversizedVarint.into());
+    }
+    let end = usize::try_from(data_len)
+        .ok()
+        .and_then(|len| prefix_len.checked_add(len))
+        .filter(|&extent| extent <= isize::MAX as usize)
+        .ok_or(BufferViewError::DataLengthOverflow {
+            prefix_len,
+            data_len,
+        })?;
+    if data_len > max_data_len {
+        return Err(BufferViewError::DataLimitExceeded {
+            data_len,
+            max_data_len,
+        });
+    }
+    if let Some(offset) = upload_offset {
+        offset
+            .checked_add(data_len)
+            .ok_or(BufferViewError::UploadOffsetOverflow { offset, data_len })?;
+    }
+    match end.cmp(&reader.buf.len()) {
+        Ordering::Greater => Err(WireError::UnexpectedEof.into()),
+        Ordering::Less => Err(WireError::TrailingBytes.into()),
+        Ordering::Equal => Ok(&reader.buf[prefix_len..end]),
+    }
+}
+
 // ─────────────────────── BackendProfile ───────────────────────
 
 fn encode_profile(p: &BackendProfile, w: &mut Writer<'_>) {

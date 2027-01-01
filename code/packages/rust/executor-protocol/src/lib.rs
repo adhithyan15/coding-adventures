@@ -48,6 +48,7 @@ mod local;
 mod local_buffer_pool;
 mod block_on;
 mod kernel_cache;
+mod buffer_views;
 
 pub use frame::{MessageFrame, MessageKind};
 pub use messages::{
@@ -63,6 +64,7 @@ pub use local_buffer_pool::{
 pub use block_on::block_on;
 pub use kernel_cache::KernelCacheKey;
 pub use wire::WireError;
+pub use buffer_views::{BufferDataView, BufferViewError, UploadBufferView};
 
 /// Protocol version.  Distinct from the wire-frame version; bump when
 /// a message variant's payload layout changes incompatibly.

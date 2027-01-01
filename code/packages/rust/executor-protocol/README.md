@@ -126,6 +126,14 @@ format on every `request()` call in **debug builds**.  This catches
 "I accidentally put a non-serializable type in the protocol" bugs at
 PR-test time.  Release builds skip the round-trip.
 
+## Borrowed buffer bytes
+
+Call `UploadBufferView::from_payload` or `BufferDataView::from_payload`
+with an existing frame's kind, its exact message bytes and a data byte
+cap. The view borrows the bytes in wire order and leaves buffer
+authorization and execution to the caller. See the
+[borrowed transfer contract](../../../specs/MX03-buffer-payload-views.md).
+
 ## Protocol surface summary
 
 `protocol_surface_summary()` returns a compact, payload-free snapshot of
