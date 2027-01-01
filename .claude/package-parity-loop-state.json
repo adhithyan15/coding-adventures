@@ -15408,11 +15408,13 @@
     {
       "id": "compiler-source-map-language-neutral-conformance",
       "title": "Define language-neutral compiler source-map conformance",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [],
       "branch": "feat/dart-compiler-source-map-lane-parity",
       "pr_number": 24538,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24538",
+      "merged_at": "2027-01-01T16:13:28Z",
+      "merge_commit": "b1e05dc7292104ea0cc2fe258da519ffdb93d9c3",
       "notes": "Freeze the four-stage SourceToAst, AstToIr, IrToIr, and IrToMachineCode model; forward and reverse lookup; interval boundaries and precedence; optimizer-pass composition; deterministic ordering; immutable ownership; stable errors; and resource ceilings in a versioned corpus. Reconcile the 11 canonical existing established lanes with an empty capability profile.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-source-map-fixture-refinement.json",
@@ -15438,13 +15440,15 @@
     {
       "id": "compiler-source-map-dart-lane-parity",
       "title": "Complete compiler-source-map parity in Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "compiler-source-map-language-neutral-conformance"
       ],
       "branch": "feat/dart-compiler-source-map-lane-parity",
       "pr_number": 24538,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24538",
+      "merged_at": "2027-01-01T16:13:28Z",
+      "merge_commit": "b1e05dc7292104ea0cc2fe258da519ffdb93d9c3",
       "notes": "Consume the full neutral corpus with VM- and web-safe checked offsets, immutable copied outputs, empty capabilities, and no host authority.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-source-map-dart-lane-parity"
@@ -19394,10 +19398,11 @@
     {
       "id": "brainfuck-language-neutral-interpreter-conformance",
       "title": "Freeze portable Brainfuck interpreter behavior and reconcile existing lanes",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
+      "branch": "feat/dart-brainfuck-interpreter-lane-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "The brainfuck core identity exists in 11/15 lanes; Dart, Java, Kotlin, and Swift are missing. Reconcile bounded versus wrapping tape pointers, 30,000 wrapping byte cells, EOF, bracket prevalidation, explicit step and output ceilings, and in-memory input/output API into neutral fixtures before ports. This is distinct from the Brainfuck-to-Wasm compiler identity."
     },
     {
@@ -19414,12 +19419,13 @@
     {
       "id": "brainfuck-dart-lane-parity",
       "title": "Port the Brainfuck interpreter to Dart",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
-      "branch": null,
+      "branch": "feat/dart-brainfuck-interpreter-lane-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "One missing high-consensus core interpreter slot. Implement a bounded pure interpreter using the neutral fixtures, native tests, dart analyze, coverage, and BUILD. Keep Wasm compilation separate."
     },
     {
