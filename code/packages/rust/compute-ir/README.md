@@ -103,6 +103,21 @@ g.validate().unwrap();
 print!("{}", g.dump());
 ```
 
+## Active tensor descriptors
+
+Use `ComputeGraph::project_active_descriptors` to prepare a dense table and
+old-to-new ID lookup from an existing placed packet. It retains all
+descriptors referenced by ports, literal entries, computation and transfers.
+The rows stay in the original table order, with their shape, dtype and
+stored residency preserved.
+
+The lookup lets a packet emitter rebind each ID occurrence in its original
+order. For example, repeated output ports use the same dense ID and retain
+their own ending residencies. The original graph remains available for
+schedule validation. See the
+[active descriptor spec](../../../specs/MX02-active-tensor-descriptors.md)
+for the table checks and rebinding contract.
+
 ## Inspection: `dump()`
 
 A goal of having an explicit placed graph is that it should be

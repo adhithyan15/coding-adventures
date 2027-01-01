@@ -6,7 +6,6 @@
 
 use crate::graph::ComputeGraph;
 use crate::placement::{ExecutorId, PlacedOp, Residency};
-use crate::WIRE_FORMAT_VERSION;
 use matrix_ir::TensorId;
 use std::collections::{HashMap, HashSet};
 
@@ -31,7 +30,7 @@ pub enum ComputeIrError {
         expected: usize,
         actual: usize,
     },
-    /// An input or constant references a tensor id outside the table.
+    /// A port or literal references a tensor ID outside the table.
     InputOutOfRange {
         tensor: TensorId,
     },
@@ -107,20 +106,7 @@ impl ComputeGraph {
     /// - No double-`Alloc` of the same residency (without an
     ///   intervening `Free`).
     pub fn validate(&self) -> Result<(), ComputeIrError> {
-        // ──── format version ────
-        if self.format_version != WIRE_FORMAT_VERSION {
-            return Err(ComputeIrError::UnsupportedFormatVersion(self.format_version));
-        }
-
-        // ──── tensor table consistency ────
-        for (i, t) in self.tensors.iter().enumerate() {
-            if t.id.0 as usize != i {
-                return Err(ComputeIrError::TensorIdMismatch {
-                    position: i as u32,
-                    declared: t.id,
-                });
-            }
-        }
+        self.check_indexed_descriptor_table()?;
 
         // ──── inputs reference real tensors ────
         for inp in &self.inputs {
