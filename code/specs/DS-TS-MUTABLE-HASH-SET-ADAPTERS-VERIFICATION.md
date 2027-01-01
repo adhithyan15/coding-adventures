@@ -77,7 +77,14 @@ package/program `BUILD` files, every package-local `cabal.project`, TypeScript
 checkout, the metadata-complete `sync-boundary --check` passed with no root
 delta. The boundary digest remains
 `e671510de35cc862bec044c2ee627eab831880c0fcce51cd3ad451370692040d`.
-`validate-corpus` passed 210 cases and 328 validated files. CI-S19 push
-scan/trigger check and independent exact-source review are tracked before the
-warehouse branch is pushed. No hosted CI, PR, merge, package publication or
-native Windows result is claimed.
+`validate-corpus` passed 210 cases and 328 validated files. The CI-S19 secret
+scan returned zero hits, the private-commit check found no marked item, and
+the trigger check found no workflow started by a branch push on the reviewed
+head or then-current main `3ea93796672bfd212990f54f9d9cb7f202d71141`.
+Independent Luna source and security review passed on exact source commit
+`92960bb7c57814dea9b8716332297575d3833265`, tree
+`6545ea2a37d4d34b7cfee15d5872d4cba50732b8`. The CI-S19 warehouse push
+confirmed that remote ref, tree, spec-first trailers and six key blob SHAs.
+This documentation-only SHA pin is a later commit and does not change the
+reviewed source tree. No hosted CI, PR, merge, package publication or native
+Windows result is claimed.
