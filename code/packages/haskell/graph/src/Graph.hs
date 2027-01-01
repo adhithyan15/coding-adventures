@@ -1,3 +1,5 @@
+{-# LANGUAGE BangPatterns #-}
+
 module Graph
     ( Graph
     , GraphPropertyBag
@@ -14,6 +16,7 @@ module Graph
     , graphProperties
     , hasEdge
     , hasNode
+    , isBipartite
     , neighbors
     , nodeProperties
     , nodes
@@ -31,6 +34,8 @@ module Graph
 import Data.List (nub)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
+import qualified Data.Sequence as Seq
+import Data.Sequence (Seq, ViewL(..), (|>))
 
 data WeightedEdge = WeightedEdge
     { edgeLeft :: String
@@ -104,6 +109,44 @@ nodes graph = Map.keys (adjacency graph)
 
 size :: Graph -> Int
 size graph = Map.size (adjacency graph)
+
+-- | Check every component of this undirected graph with two colors.
+-- Edge weights and property bags do not affect adjacency.
+isBipartite :: Graph -> Bool
+isBipartite graph = visitComponents (Map.keys adjacencyMap) Map.empty
+  where
+    adjacencyMap = adjacency graph
+
+    visitComponents [] !_ = True
+    visitComponents (node : remaining) !colors
+        | Map.member node colors = visitComponents remaining colors
+        | otherwise =
+            case visitQueue (Seq.singleton node) (Map.insert node False colors) of
+                Nothing -> False
+                Just nextColors -> visitComponents remaining nextColors
+
+    visitQueue :: Seq String -> Map String Bool -> Maybe (Map String Bool)
+    visitQueue !queue !colors =
+        case Seq.viewl queue of
+            EmptyL -> Just colors
+            node :< rest ->
+                let color = colors Map.! node
+                    adjacent = Map.keys (Map.findWithDefault Map.empty node adjacencyMap)
+                 in case visitNeighbors color adjacent rest colors of
+                        Nothing -> Nothing
+                        Just (nextQueue, nextColors) -> visitQueue nextQueue nextColors
+
+    visitNeighbors :: Bool -> [String] -> Seq String -> Map String Bool
+        -> Maybe (Seq String, Map String Bool)
+    visitNeighbors _ [] !queue !colors = Just (queue, colors)
+    visitNeighbors color (neighbor : remaining) !queue !colors =
+        case Map.lookup neighbor colors of
+            Nothing ->
+                visitNeighbors color remaining (queue |> neighbor)
+                    (Map.insert neighbor (not color) colors)
+            Just existing
+                | existing == color -> Nothing
+                | otherwise -> visitNeighbors color remaining queue colors
 
 addEdge :: String -> String -> Double -> Graph -> Graph
 addEdge left right weight = addEdgeWithProperties left right weight Map.empty

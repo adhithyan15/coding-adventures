@@ -12,6 +12,64 @@ import qualified Data.Map.Strict as Map
 spec :: Spec
 spec = do
     describe "Graph" $ do
+        it "reports an empty graph as bipartite" $ do
+            isBipartite empty `shouldBe` True
+
+        it "colors every component and treats exact labels as distinct" $ do
+            let evenCycle = foldl' (\graph (left, right) -> addEdge left right 0 graph)
+                    (addNode "isolated" empty)
+                    [("", "λ"), ("λ", "A"), ("A", "a"), ("a", "")]
+            isBipartite evenCycle `shouldBe` True
+            let oddOther = addEdge "X" "Z" (-2)
+                    (addEdge "Y" "Z" 3 (addEdge "X" "Y" 0 evenCycle))
+            isBipartite oddOther `shouldBe` False
+            isBipartite evenCycle `shouldBe` True
+            let Right repaired = removeEdge "X" "Z" oddOther
+            isBipartite repaired `shouldBe` True
+            isBipartite (addEdge "X" "Z" 0 repaired) `shouldBe` False
+
+        it "rejects a loop regardless of weight or metadata" $ do
+            let decorated = setGraphProperty "name" (GraphString "loop") $
+                    addEdgeWithProperties "" "" 0 (Map.singleton "tag" (GraphBool True)) empty
+            isBipartite decorated `shouldBe` False
+            graphProperties decorated `shouldBe` Map.singleton "name" (GraphString "loop")
+            edgeProperties "" "" decorated `shouldBe` Right
+                (Map.fromList [("tag", GraphBool True), ("weight", GraphNumber 0)])
+            let Right noLoop = removeEdge "" "" decorated
+            isBipartite noLoop `shouldBe` True
+
+        it "matches a separate exhaustive two-color oracle for all looped four-node masks" $ do
+            forM_ [0 .. 4] $ \count -> do
+                let labels = take count ["", "λ", "A", "a"]
+                let candidates = edgePairs labels
+                forM_ ([0 .. (2 ^ length candidates) - 1] :: [Int]) $ \mask -> do
+                    let selected = [pair | (index, pair) <- zip [0 ..] candidates,
+                                            testBit mask index]
+                    let graph = foldl' (\acc (left, right) -> addEdge left right
+                            (if left == right then 0 else -2) acc)
+                            (foldl' (flip addNode) empty labels) selected
+                    when (not (bipartiteMatches labels selected graph)) $
+                        expectationFailure ("bipartite mask mismatch at n=" ++ show count ++
+                            " mask=" ++ show mask)
+
+        it "replays fixed seeded bipartite mutations against the independent oracle" $ do
+            forM_ [1 .. 32] replayBipartiteHistory
+
+        it "rejects fabricated wrong bipartite answers through the oracle comparator" $ do
+            let labels = ["A", "B", "C"]
+            let triangle = foldl' (\g (left, right) -> addEdge left right 0 g)
+                    empty [("A", "B"), ("B", "C"), ("A", "C")]
+            bipartiteAnswerMatches labels [("A", "B"), ("B", "C"), ("A", "C")]
+                True `shouldBe` False
+            bipartiteMatches labels [("A", "B"), ("B", "C"), ("A", "C")]
+                triangle `shouldBe` True
+
+        it "colors a deep path without traversal stack growth" $ do
+            let labels = map show ([0 .. 12000] :: [Int])
+            let graph = foldl' (\acc (left, right) -> addEdge left right 0 acc)
+                    empty (zip labels (drop 1 labels))
+            isBipartite graph `shouldBe` True
+
         it "adds nodes and edges symmetrically" $ do
             let graph = addEdge "A" "B" 2.5 empty
             hasNode "A" graph `shouldBe` True
@@ -222,5 +280,54 @@ replayHistory initial = go 0 initial starting Map.empty
                 else pure (addEdge left right weight graph, Map.insert key weight model)
             when (not (modelMatches labels nextModel nextGraph)) $
                 expectationFailure ("mutation model mismatch at seed=" ++
+                    show initial ++ " step=" ++ show step)
+            go (step + 1) state nextGraph nextModel
+
+-- Own only canonical edge identities, never Graph's traversal observations.
+-- Enumerate every assignment of two colors to the model's named vertices.
+bipartiteOracle :: [String] -> [(String, String)] -> Bool
+bipartiteOracle labels selected =
+    any valid ([0 .. (2 ^ length labels) - 1] :: [Int])
+  where
+    indexed = Map.fromList (zip labels [0 ..])
+    valid assignment = all (opposite assignment) selected
+    opposite assignment (left, right) =
+        testBit assignment (indexed Map.! left) /=
+            testBit assignment (indexed Map.! right)
+
+bipartiteAnswerMatches :: [String] -> [(String, String)] -> Bool -> Bool
+bipartiteAnswerMatches labels selected actual =
+    actual == bipartiteOracle labels selected
+
+bipartiteMatches :: [String] -> [(String, String)] -> Graph -> Bool
+bipartiteMatches labels selected graph =
+    bipartiteAnswerMatches labels selected (isBipartite graph)
+
+replayBipartiteHistory :: Integer -> IO ()
+replayBipartiteHistory initial = go 0 initial starting Map.empty
+  where
+    labels = ["", "λ", "A", "a"]
+    starting = foldl' (flip addNode) empty labels
+    go step seed graph model
+        | step == 128 = pure ()
+        | otherwise = do
+            let state = nextSeed seed
+            let left = labels !! fromInteger (state `mod` 4)
+            let right = labels !! fromInteger ((state `div` 7) `mod` 4)
+            let key = canonical left right
+            let weight = [0, -2.5, 3] !! fromInteger ((state `div` 17) `mod` 3)
+            let remove = (state `div` 31) `mod` 4 == 0
+            (nextGraph, nextModel) <-
+                if remove then
+                    case removeEdge left right graph of
+                        Left _ -> do
+                            Map.member key model `shouldBe` False
+                            pure (graph, model)
+                        Right updated -> do
+                            Map.member key model `shouldBe` True
+                            pure (updated, Map.delete key model)
+                else pure (addEdge left right weight graph, Map.insert key () model)
+            when (not (bipartiteMatches labels (Map.keys nextModel) nextGraph)) $
+                expectationFailure ("bipartite replay mismatch at seed=" ++
                     show initial ++ " step=" ++ show step)
             go (step + 1) state nextGraph nextModel
