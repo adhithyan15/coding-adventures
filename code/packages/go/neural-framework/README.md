@@ -21,6 +21,12 @@ model state; invalid updates commit neither parameters nor optimizer step.
 `Fit` returns initial plus post-update losses, including one loss for zero
 epochs. Networks require external synchronization for concurrent mutation.
 
+`ApplyAdamWPage` applies one binary32 update to caller-owned weights and
+moments with a separate gradient slice. Supply the already-advanced beta
+powers for the update and reuse them across its pages. The function checks
+the entire page before writing. The [page spec](../../../specs/NN41b-go-binary32-adamw-page.md)
+defines the arithmetic and refusal rules.
+
 JSON readers reject missing/unknown fields, null/boolean numeric cells,
 malformed shapes and unsafe step counts. Text loading is bounded to 4 MiB;
 the owned record API operates on already-allocated typed data. Checkpoints
