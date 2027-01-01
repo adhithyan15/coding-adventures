@@ -28,6 +28,15 @@ pub struct LocalGraphOutput {
     pub timings: Vec<OpTiming>,
 }
 
+/// Logical buffer requirements of a validated single-device graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalGraphStorage {
+    /// Requested capacity before dispatch, including one byte per operation result.
+    pub initial_reservation_bytes: u64,
+    /// Declared input, constant and operation-result extents retained by the graph.
+    pub resident_tensor_bytes: u64,
+}
+
 /// First failing stage of a local execution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalRunFailure {
@@ -36,6 +45,11 @@ pub enum LocalRunFailure {
     UnsupportedProfile,
     InputCount,
     InputLength,
+    /// Declared resident tensors exceed the caller's available logical buffer bytes.
+    BudgetExceeded {
+        required_bytes: u64,
+        available_bytes: u64,
+    },
     InvalidPlacement,
     Allocate,
     Upload,
@@ -73,6 +87,27 @@ impl From<LocalRunFailure> for LocalRunError {
     }
 }
 
+/// Determine the direct graph's logical storage without making endpoint requests.
+///
+/// The resident charge includes result buffers created inside dispatch. It covers
+/// the declared extents of the graph's tensors. Hosts account for backend scratch,
+/// transient replacement allocation, and memory shared with other requests separately.
+pub fn local_graph_storage(
+    graph: &Graph,
+    inputs: &[&[u8]],
+    profile: &BackendProfile,
+) -> Result<LocalGraphStorage, LocalRunFailure> {
+    let (sizes, initial) = preflight(graph, inputs, Some(profile))?;
+    Ok(LocalGraphStorage {
+        initial_reservation_bytes: sizes
+            .iter()
+            .zip(initial)
+            .map(|(&size, initial)| reservation_bytes(size, initial))
+            .sum(),
+        resident_tensor_bytes: sizes.iter().sum(),
+    })
+}
+
 /// Execute a bounded graph on one selected device with no transfers or fallback.
 ///
 /// Bind `exchange` to a synchronous endpoint with that device ID and profile.
@@ -88,14 +123,65 @@ pub fn run_local_graph(
     executor: ExecutorId,
     profile: &BackendProfile,
     job_id: u64,
-    mut exchange: impl FnMut(Request) -> Reply,
+    exchange: impl FnMut(Request) -> Reply,
 ) -> Result<LocalGraphOutput, LocalRunError> {
     let (sizes, initial) = preflight(graph, inputs, Some(profile))?;
+    run_preflighted_local_graph(
+        graph,
+        inputs,
+        executor,
+        job_id,
+        (&sizes, &initial),
+        exchange,
+    )
+}
+
+/// Execute a local graph only when its resident tensor extent fits the supplied budget.
+///
+/// Takes the same endpoint and cleanup contract as [`run_local_graph`]. The
+/// caller is responsible for making the budget available for the execution.
+/// Exhaustion refuses the graph before invoking the endpoint.
+pub fn run_local_graph_with_budget(
+    graph: &Graph,
+    inputs: &[&[u8]],
+    executor: ExecutorId,
+    profile: &BackendProfile,
+    job_id: u64,
+    available_bytes: u64,
+    exchange: impl FnMut(Request) -> Reply,
+) -> Result<LocalGraphOutput, LocalRunError> {
+    let (sizes, initial) = preflight(graph, inputs, Some(profile))?;
+    let required_bytes = sizes.iter().sum();
+    if required_bytes > available_bytes {
+        return Err(LocalRunFailure::BudgetExceeded {
+            required_bytes,
+            available_bytes,
+        }
+        .into());
+    }
+    run_preflighted_local_graph(
+        graph,
+        inputs,
+        executor,
+        job_id,
+        (&sizes, &initial),
+        exchange,
+    )
+}
+
+fn run_preflighted_local_graph(
+    graph: &Graph,
+    inputs: &[&[u8]],
+    executor: ExecutorId,
+    job_id: u64,
+    (sizes, initial): (&[u64], &[bool]),
+    mut exchange: impl FnMut(Request) -> Reply,
+) -> Result<LocalGraphOutput, LocalRunError> {
     let mut reservations = Vec::with_capacity(graph.tensors.len());
     let result = (|| {
         let mut unique = HashSet::with_capacity(graph.tensors.len());
-        for (index, &size) in sizes.iter().enumerate() {
-            let bytes = if initial[index] { size } else { 1 };
+        for (&size, &initial) in sizes.iter().zip(initial) {
+            let bytes = reservation_bytes(size, initial);
             match exchange(Request::AllocBuffer { bytes }) {
                 Reply::BufferAllocated { buffer } if unique.insert(buffer) => {
                     reservations.push(buffer);
@@ -103,11 +189,11 @@ pub fn run_local_graph(
                 _ => return Err(LocalRunFailure::Allocate),
             }
         }
-        let placed = place(graph, executor, &sizes, &reservations);
+        let placed = place(graph, executor, sizes, &reservations);
         placed
             .validate()
             .map_err(|_| LocalRunFailure::InvalidPlacement)?;
-        execute(placed, inputs, &sizes, job_id, &mut exchange)
+        execute(placed, inputs, sizes, job_id, &mut exchange)
     })();
 
     // Each ID belongs to this call and is attempted exactly once. Keep
@@ -123,6 +209,14 @@ pub fn run_local_graph(
             failure: result.err(),
             unreleased,
         }),
+    }
+}
+
+fn reservation_bytes(size: u64, initial: bool) -> u64 {
+    if initial {
+        size
+    } else {
+        1
     }
 }
 

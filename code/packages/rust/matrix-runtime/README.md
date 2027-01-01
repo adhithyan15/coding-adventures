@@ -190,3 +190,9 @@ The helper bounds storage, checks reply identities and lengths, and
 releases its buffers before publishing outputs. An error includes the
 first failing stage and any buffer IDs with unconfirmed release. Use
 the same endpoint when explicitly recovering those IDs.
+
+Use `local_graph_storage` to compare the initial buffer reservations with the
+declared resident tensor extent, including buffers allocated inside dispatch.
+`run_local_graph_with_budget` checks the latter against an available-byte
+snapshot before calling the endpoint. The caller separately accounts for
+backend scratch, allocation overlap and concurrent requests.

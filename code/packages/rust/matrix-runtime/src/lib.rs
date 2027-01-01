@@ -44,7 +44,10 @@ mod registry;
 mod runtime;
 
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
-pub use local_execution::{run_local_graph, LocalGraphOutput, LocalRunError, LocalRunFailure};
+pub use local_execution::{
+    local_graph_storage, run_local_graph, run_local_graph_with_budget, LocalGraphOutput,
+    LocalGraphStorage, LocalRunError, LocalRunFailure,
+};
 pub use mixed_execution::{MixedGraphOutput, MixedIoStage, MixedRunError, MixedRunFailure};
 pub use planner::{plan, PlanError};
 pub use registry::{RegisteredExecutor, Registry};
