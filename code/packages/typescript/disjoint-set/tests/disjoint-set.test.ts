@@ -15,11 +15,27 @@ function sameValueZero<T>(left: T, right: T): boolean {
 /** A deliberately simple model: each component is just a list of its members. */
 class PartitionModel<T> {
   private readonly groups: T[][] = [];
+  private readonly initialOrder: T[] = [];
 
   constructor(elements: Iterable<T>) {
     for (const element of elements) {
-      if (this._groupIndex(element) === -1) this.groups.push([element]);
+      if (this._groupIndex(element) === -1) {
+        this.groups.push([element]);
+        this.initialOrder.push(element);
+      }
     }
+  }
+
+  /** Rebuild display order from original membership, not union/root order. */
+  components(): T[][] {
+    const ordered = new Map<number, T[]>();
+    for (const element of this.initialOrder) {
+      const index = this._groupIndexOrThrow(element);
+      const group = ordered.get(index);
+      if (group === undefined) ordered.set(index, [element]);
+      else group.push(element);
+    }
+    return [...ordered.values()];
   }
 
   find(element: T): T {
@@ -67,6 +83,7 @@ function assertStateMatches<T>(
   elements: readonly T[],
 ): void {
   assert.equal(actual.componentCount(), model.componentCount());
+  assertComponentsMatch(actual, model);
   for (const left of elements) {
     assert.equal(actual.sizeOf(left), model.sizeOf(left));
     const representative = actual.find(left);
@@ -76,6 +93,27 @@ function assertStateMatches<T>(
         actual.connected(left, right),
         model.connected(left, right),
       );
+    }
+  }
+}
+
+function assertComponentsMatch<T>(
+  actual: Pick<DisjointSet<T>, "componentsIterator">,
+  model: PartitionModel<T>,
+): void {
+  assertObservedComponents(actual.componentsIterator(), model.components());
+}
+
+function assertObservedComponents<T>(
+  snapshot: IterableIterator<readonly T[]>,
+  expected: T[][],
+): void {
+  const observed = [...snapshot];
+  assert.equal(observed.length, expected.length);
+  for (let component = 0; component < expected.length; component += 1) {
+    assert.equal(observed[component]!.length, expected[component]!.length);
+    for (let member = 0; member < expected[component]!.length; member += 1) {
+      assert.ok(sameValueZero(observed[component]![member]!, expected[component]![member]!));
     }
   }
 }
@@ -211,6 +249,9 @@ test("seeded long operation replay agrees after every operation", () => {
   };
 
   for (let step = 0; step < 5000; step += 1) {
+    const checkSnapshot = step % 101 === 0;
+    const snapshot = checkSnapshot ? actual.componentsIterator() : undefined;
+    const expected = checkSnapshot ? model.components() : undefined;
     const left = elements[random() % elements.length]!;
     const right = elements[random() % elements.length]!;
     switch (random() % 4) {
@@ -226,7 +267,10 @@ test("seeded long operation replay agrees after every operation", () => {
         assert.ok(sameValueZero(actual.find(right), model.find(right)) || actual.connected(right, model.find(right)));
         break;
     }
-    if (step % 101 === 0) assertStateMatches(actual, model, elements);
+    if (checkSnapshot) {
+      assertObservedComponents(snapshot!, expected!);
+      assertStateMatches(actual, model, elements);
+    }
   }
   assertStateMatches(actual, model, elements);
 });
@@ -245,6 +289,9 @@ test("deterministic byte-driven fuzz sequences agree with the partition model", 
   }
 
   for (let index = 0; index + 2 < bytes.length; index += 3) {
+    const checkSnapshot = index % 300 === 0;
+    const snapshot = checkSnapshot ? actual.componentsIterator() : undefined;
+    const expected = checkSnapshot ? model.components() : undefined;
     const left = elements[bytes[index + 1]! % elements.length]!;
     const right = elements[bytes[index + 2]! % elements.length]!;
     switch (bytes[index]! % 4) {
@@ -260,7 +307,60 @@ test("deterministic byte-driven fuzz sequences agree with the partition model", 
       default:
         assert.ok(sameValueZero(actual.find(left), model.find(left)) || actual.connected(left, model.find(left)));
     }
-    if (index % 300 === 0) assertStateMatches(actual, model, elements);
+    if (checkSnapshot) {
+      assertObservedComponents(snapshot!, expected!);
+      assertStateMatches(actual, model, elements);
+    }
   }
   assertStateMatches(actual, model, elements);
+});
+
+test("componentsIterator captures a partition before its first pull", () => {
+  const actual = new DisjointSet(["a", "b"]);
+  const snapshot = actual.componentsIterator();
+  actual.union("a", "b");
+  assert.deepEqual(Array.from(snapshot), [["a"], ["b"]]);
+  assert.deepEqual(Array.from(actual.componentsIterator()), [["a", "b"]]);
+});
+
+test("component snapshots retain first-member order and detached frozen groups", () => {
+  const actual = new DisjointSet(["a", "b", "c", "d", "e"]);
+  actual.union("d", "b");
+  actual.union("e", "c");
+  actual.union("d", "e");
+  const snapshot = actual.componentsIterator();
+  const first = snapshot.next().value!;
+  assert.deepEqual(first, ["a"]);
+  assert.ok(Object.isFrozen(first));
+  actual.union("a", "d");
+  assert.deepEqual([...snapshot], [["b", "c", "d", "e"]]);
+  assert.deepEqual([...actual.componentsIterator()], [["a", "b", "c", "d", "e"]]);
+  assert.throws(() => (first as string[]).push("x"), TypeError);
+  assert.equal(actual.sizeOf("a"), 5);
+});
+
+test("component snapshots honor SameValueZero and object identity", () => {
+  const first = { id: "same" };
+  const second = { id: "same" };
+  const symbol = Symbol("member");
+  const input: unknown[] = [-0, +0, NaN, NaN, undefined, "", first, second, symbol];
+  const actual = new DisjointSet(input);
+  const model = new PartitionModel(input);
+  actual.union(second, NaN);
+  model.union(second, NaN);
+  actual.union("", undefined);
+  model.union("", undefined);
+  assertComponentsMatch(actual, model);
+  const components = [...actual.componentsIterator()];
+  assert.equal(components.length, 5);
+  assert.ok(Object.is(components[0]![0], +0));
+  assert.ok(components.some((group) => group.includes(first) && !group.includes(second)));
+  assert.ok(components.some((group) => group.includes(second) && group.some(Number.isNaN)));
+  assert.ok(components.some((group) => group.includes(symbol)));
+});
+
+test("the component oracle rejects a fabricated wrong answer", () => {
+  const model = new PartitionModel(["a", "b"]);
+  const wrong = { componentsIterator: () => [["a", "b"]][Symbol.iterator]() };
+  assert.throws(() => assertComponentsMatch(wrong, model), assert.AssertionError);
 });

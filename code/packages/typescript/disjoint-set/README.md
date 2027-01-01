@@ -16,6 +16,11 @@ sets.union("Ada", "Grace");
 console.log(sets.connected("Ada", "Grace")); // true
 console.log(sets.sizeOf("Ada")); // 2
 console.log(sets.componentCount()); // 2
+
+// The method captures groups now; pulling from the iterator can wait.
+const snapshot = sets.componentsIterator();
+sets.union("Ada", "Edsger");
+console.log([...snapshot]); // [["Ada", "Grace"], ["Edsger"]]
 ```
 
 ## Semantics
@@ -30,7 +35,13 @@ available as its `element` property.
 `union(left, right)` returns `true` only when it joins two separate components.
 Repeated or already-connected pairs return `false`. Representatives are
 implementation details and can change after a merge. The structure is mutable
-and synchronous; it does not provide iteration, rollback, or thread safety.
+and synchronous. `componentsIterator()` captures a shallow partition snapshot
+when called, then yields frozen, detached arrays when consumed. Components
+appear by their first initialized member and members follow constructor order,
+regardless of union root selection. Later unions do not change an existing
+iterator. Capture uses O(n α(n)) amortized work and O(n) additional space; each
+pull is O(1). It does not provide rollback or thread safety.
 
-See [the specification](../../../specs/DS-TS-DISJOINT-SET.md) for the complete
-contract and validation plan.
+See [the base specification](../../../specs/DS-TS-DISJOINT-SET.md) and
+[component iterator contract](../../../specs/DS-TS-DISJOINT-SET-COMPONENT-ITERATOR.md)
+for the complete contracts and validation plans.

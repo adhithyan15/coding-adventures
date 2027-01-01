@@ -41,8 +41,8 @@ function sameValueZero<T>(left: T, right: T): boolean {
  *
  * Membership uses Map's SameValueZero equality: NaN equals itself, +0 and -0
  * are one key, and objects use identity. The class is mutable and synchronous;
- * it does not promise thread safety, persistence, rollback, iteration, or
- * stable representatives.
+ * it does not promise thread safety, persistence, rollback, or stable
+ * representatives. Component iteration is a shallow snapshot.
  */
 export class DisjointSet<T> {
   private readonly _parent = new Map<T, T>();
@@ -109,6 +109,29 @@ export class DisjointSet<T> {
   /** Return the number of initialized values in this element's component. */
   sizeOf(element: T): number {
     return this._size.get(this.find(element))!;
+  }
+
+  /**
+   * Capture components now, then let the caller pull the frozen groups later.
+   *
+   * Map keys retain constructor order, even when union by size chooses a root
+   * from a later group. Grouping by root while visiting those keys therefore
+   * orders both the components and their members by initial appearance. The
+   * arrays belong to this snapshot; no parent or size map escapes. Finding a
+   * root may compress a path but cannot change component membership.
+   */
+  componentsIterator(): IterableIterator<readonly T[]> {
+    const groups = new Map<T, T[]>();
+    for (const element of this._parent.keys()) {
+      const root = this.find(element);
+      const group = groups.get(root);
+      if (group === undefined) groups.set(root, [element]);
+      else group.push(element);
+    }
+    const snapshot = Object.freeze(
+      Array.from(groups.values(), (group) => Object.freeze(group)),
+    );
+    return snapshot[Symbol.iterator]();
   }
 
   /** Map.has separates an absent key from a present key named undefined. */
