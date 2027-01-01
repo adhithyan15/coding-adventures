@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Brainfuck Interpreter v1 (BF08) Conformance Cases",
+  "type": "object",
+  "required": ["version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "cases": {
+      "type": "array",
+      "minItems": 45,
+      "items": {
+        "type": "object",
+        "required": ["id", "about", "source", "stdin_hex", "expect"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "about": { "type": "string", "minLength": 1 },
+          "source": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                { "type": "string" },
+                {
+                  "type": "array",
+                  "prefixItems": [
+                    { "type": "string" },
+                    { "type": "integer", "minimum": 0 }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              ]
+            }
+          },
+          "stdin_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$" },
+          "max_steps": { "type": "integer" },
+          "max_output_bytes": { "type": "integer" },
+          "expect": {
+            "type": "object",
+            "required": ["ending"],
+            "additionalProperties": false,
+            "properties": {
+              "ending": { "enum": ["returned", "trapped", "refused"] },
+              "exit": { "enum": [0, "nonzero"] },
+              "trap": { "enum": ["Trap.Bounds", "stepLimit", "outputLimit"] },
+              "stdout_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$" },
+              "reason": {
+                "enum": ["nesting-limit", "unmatched-bracket", "invalid-budget"]
+              },
+              "line": { "type": "integer", "minimum": 1 },
+              "column": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
