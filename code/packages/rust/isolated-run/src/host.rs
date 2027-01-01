@@ -100,7 +100,7 @@ fn next_depth(inherited: Option<&str>) -> Option<u32> {
 /// Normally it is immediate. If something else still holds the pipe, stop at
 /// `grace` once a record is in hand; without one, keep listening until
 /// `patient`, so a slow delivery is not mistaken for no record.
-fn await_eof(pipe: &Mutex<Pipe>, nonce: &str, grace: Instant, patient: Instant) {
+fn await_eof(pipe: &Mutex<Pipe>, run_marker: &str, grace: Instant, patient: Instant) {
     let (mut looked_at, mut recorded) = (0, false);
     loop {
         {
@@ -110,7 +110,7 @@ fn await_eof(pipe: &Mutex<Pipe>, nonce: &str, grace: Instant, patient: Instant) 
             }
             if seen.bytes.len() != looked_at {
                 looked_at = seen.bytes.len();
-                recorded = matches!(scan(nonce, &seen.bytes), Scan::Record(..));
+                recorded = matches!(scan(run_marker, &seen.bytes), Scan::Record(..));
             }
         }
         if Instant::now() >= if recorded { grace } else { patient } {

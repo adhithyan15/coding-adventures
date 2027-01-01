@@ -1,0 +1,1 @@
+- Typecheck one pinned import-buffer fixture through the explicit export-data path and verify its alias-qualified wrapper, values, panic frontier, line hits, and close-fault handling; Journal coverage remains unqualified.

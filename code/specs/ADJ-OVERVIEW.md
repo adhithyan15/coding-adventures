@@ -302,3 +302,21 @@ ADJ_DEMO_ENDPOINT=http://127.0.0.1:11434 \
   premise-to-output dependency index, and locally verifiable corrections.
 - [LM00](LM00-llm-gateway-architecture.md) — gateway architecture.
 - [LM00b](LM00b-llm-primitives.md) — primitives layer.
+
+## Reading imported files
+
+`adj-lang` performs no I/O: the application injects an `ImportProvider`. The
+filesystem provider used by `adj-lang-cli` and `adj-verify` enforces, for the
+root program and every import (`adj-formula-audit` shares its path rules but,
+like `adj-formula-inventory`, has its own reader capped at 64 MiB):
+
+- the literal is relative, and the resolved, symlink-free path stays under the
+  root program's directory;
+- it is a **regular file**, checked on the opened handle (a FIFO, device or
+  directory is refused without blocking);
+- at most **8 MiB** are accepted (`MAX_IMPORT_BYTES`), judged by the bytes read,
+  not by the reported size.
+
+`ImportLimits` separately bounds nesting depth (32) and the number of files
+(256). Not closed: a local process that replaces a path with a symlink between
+resolving and reading it can still redirect the read.

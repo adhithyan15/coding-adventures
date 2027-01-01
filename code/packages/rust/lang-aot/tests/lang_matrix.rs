@@ -1474,6 +1474,18 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — parenthesised sum of variables (P0 #21472, first
+    // reproducer). The frontend used to keep only the first NAME under
+    // `( expr )`, compiling `(a + b)` to `ret a`. Exits 3.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; return (a + b); }",
+        expect: Expect::Exit(3),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — a void helper writing a static, called as a statement
     // (P0 #21476, second reproducer). Same dest-less lowering; the
     // static write is observed through the return value.
@@ -1482,6 +1494,103 @@ const PROGRAMS: &[Prog] = &[
         ext: "nib",
         src: "static c: u8 = 0; fn inc() { c = c + 1; } fn main() -> u8 { inc(); return c + 41; }",
         expect: Expect::Exit(42),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised left operand under `&` (#21472 family).
+    // `(1 + 2) & 3` is `3 & 3` is 3.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; return (a + b) & c; }",
+        expect: Expect::Exit(3),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised right operand under `&` (#21472 family).
+    // `6 + (3 & 2)` is `6 + 2` is 8.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return a + (b & c); }",
+        expect: Expect::Exit(8),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised operand under `==` (#21472 family). The
+    // comparison is a `bool`, bridged to an exit code through `if`.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 7; let b: u8 = 3; if a == (b + 4) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised sum under `==` (#21472 family).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let b: u8 = 3; if (a + b) == 8 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — bitwise-not of a parenthesised `&` (#21472 family).
+    // `~(5 & 3)` is `~1` is 254.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let b: u8 = 3; return ~(a & b); }",
+        expect: Expect::Exit(254),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of a comparison (#21472 family). `!(3 == 4)`
+    // is 1.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 3; if !(x == 4) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of an equality-to-zero (#21472 family).
+    // `!(0 == 0)` is 0.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 0; if !(x == 0) { return 1; } return 0; }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of a `!=` (#21472 family). `!(5 != 5)` is 1.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 5; if !(x != 5) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of a conjunction (#21472 family).
+    // `!(1 == 1 && 3 == 3)` is 0.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 3; if !(a == 1 && b == 3) { return 1; } return 0; }",
+        expect: Expect::Exit(0),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
@@ -17338,9 +17447,10 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // #21477 adds seven `<<` / `>>` rows on all eight columns (56 cells),
         // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
         // `bool` return / static / argument / `&&` rows on all eight columns
-        // (48 cells); #21476 adds two dest-less void-call rows on all eight
-        // columns (16 cells).
-        (Language::Nib, 87, 692),
+        // (48 cells); #21472's paren family adds ten rows on all eight
+        // columns (80 cells); #21476 adds two dest-less void-call rows
+        // on all eight columns (16 cells).
+        (Language::Nib, 97, 772),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30919,7 +31029,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 87);
+    assert_eq!(executed, 97);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 
