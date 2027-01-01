@@ -7124,10 +7124,11 @@
     {
       "id": "brotli-language-neutral-conformance",
       "title": "Repair and fixture the bounded portable Brotli contract",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
+      "branch": "feat/haskell-brotli-cmp06-lane-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Discovered by the post-#14615 Haskell tail audit. CMP06 currently lacks malformed-input behavior and explicit output/resource ceilings. Define a closed byte-exact neutral corpus, stable errors, malformed-stream rejection, and bounded decompression before any new lane claims conformance.",
       "validation_plan": "brotli-neutral-wire-fixture-preparation.md: four source witnesses Rust/Python/C#/F#, independent hand-assembled candidate bytes only, with conflicting CMP06 encoder/decoder grammar, ICC extras/literals/distance/terminal-tail/padding/strict consumption to adjudicate before oracle acceptance. uint8 literal-table count versus context alphabet256 requires explicit restriction/error or deliberate versioned encoding;512-byte concat(0,b) witness has509 unique4-byte windows. These are unadjudicated proposals within this owner, not native execution or standard RFC7932 interoperability. Actual .NET roots reviewed are custom codecs, not BrotliStream wrappers. Known Rust distance32 dialect stays in its existing child; eventual neutral closure readies Rust repair and Haskell port, not an unsplit three-lane implementation.",
       "postmerge_preparation_evidence": [
@@ -7153,13 +7154,14 @@
     {
       "id": "brotli-haskell-lane-parity",
       "title": "Implement bounded Brotli conformance in Haskell",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "brotli-language-neutral-conformance",
         "haskell-scaffold-capability-schema"
       ],
-      "branch": null,
+      "branch": "feat/haskell-brotli-cmp06-lane-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Consume the repaired CMP06 neutral corpus through a pure Haskell implementation with explicit resource ceilings, stable malformed-input failures, empty capabilities, and package-native coverage. Keep it separate from event-loop and the remaining Haskell tail children.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/brotli-haskell-lane-parity"
