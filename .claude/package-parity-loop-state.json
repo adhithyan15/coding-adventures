@@ -15407,10 +15407,11 @@
     {
       "id": "compiler-source-map-language-neutral-conformance",
       "title": "Define language-neutral compiler source-map conformance",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
+      "branch": "feat/dart-compiler-source-map-lane-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Freeze the four-stage SourceToAst, AstToIr, IrToIr, and IrToMachineCode model; forward and reverse lookup; interval boundaries and precedence; optimizer-pass composition; deterministic ordering; immutable ownership; stable errors; and resource ceilings in a versioned corpus. Reconcile the 11 canonical existing established lanes with an empty capability profile.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-source-map-fixture-refinement.json",
@@ -15436,12 +15437,13 @@
     {
       "id": "compiler-source-map-dart-lane-parity",
       "title": "Complete compiler-source-map parity in Dart",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "compiler-source-map-language-neutral-conformance"
       ],
-      "branch": null,
+      "branch": "feat/dart-compiler-source-map-lane-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Consume the full neutral corpus with VM- and web-safe checked offsets, immutable copied outputs, empty capabilities, and no host authority.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-source-map-dart-lane-parity"
@@ -18448,11 +18450,13 @@
     {
       "id": "json-value-d20-neutral-conformance",
       "title": "Freeze D20 JSON value and serializer semantics",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [],
       "branch": "feat/dart-json-value-serializer-d20-parity",
       "pr_number": 24529,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24529",
+      "merged_at": "2027-01-01T11:30:51Z",
+      "merge_commit": "37bfb4aeb4fdcac937cc58cd4f91b320cc2a3d4f",
       "notes": "Post-#16798 re-audit: json-serializer is 12/15 and lacks Dart, Java, Kotlin; this existing D20 umbrella explicitly owns both json-value and json-serializer, so no duplicate serializer owner is added. Freeze value ownership, compact/pretty output, escaping, nonfinite errors, ordering, and independent neutral cases. Java/Kotlin JSON lexer/parser ping stubs are prerequisites, not parser readiness.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/json-value-d20-neutral-conformance"
@@ -18462,13 +18466,15 @@
     {
       "id": "json-value-dart-lane-parity",
       "title": "Port D20 JSON value and serializer to Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "json-value-d20-neutral-conformance"
       ],
       "branch": "feat/dart-json-value-serializer-d20-parity",
       "pr_number": 24529,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24529",
+      "merged_at": "2027-01-01T11:30:51Z",
+      "merge_commit": "37bfb4aeb4fdcac937cc58cd4f91b320cc2a3d4f",
       "notes": "Dart lane implementation of D20 json-value and json-serializer backed by coding_adventures_json_parser, advancing both identities from 13/15 to 14/15 and closing 2 Dart High-Consensus gaps."
     },
     {
@@ -18614,11 +18620,13 @@
     {
       "id": "dartmouth-basic-neutral-lexer-parser-conformance",
       "title": "Freeze Dartmouth BASIC lexer and parser conformance",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [],
       "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
       "pr_number": 24534,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
+      "merged_at": "2027-01-01T12:12:58Z",
+      "merge_commit": "e0a6262e541ed0824d9ffd4f5b5a446f6152b613",
       "notes": "Lexer and parser each lack Dart/Java/Kotlin (six slots). Pin token/AST fixtures and complete-consumption rules; JVM generic lexer keyword promotion and parser token-consumption bugs must be fixed before language wrappers.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/dartmouth-basic-neutral-lexer-parser-conformance"
@@ -18628,13 +18636,15 @@
     {
       "id": "dartmouth-basic-dart-parser-lane-parity",
       "title": "Port Dartmouth BASIC parser to Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "dartmouth-basic-neutral-lexer-parser-conformance"
       ],
       "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
       "pr_number": 24534,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
+      "merged_at": "2027-01-01T12:12:58Z",
+      "merge_commit": "e0a6262e541ed0824d9ffd4f5b5a446f6152b613",
       "notes": "Dart lane implementation of grammar-driven dartmouth-basic-parser backed by dartmouth-basic-lexer and coding_adventures_parser, advancing dartmouth-basic-parser from 12/15 to 13/15 and closing 1 Dart High-Consensus gap."
     },
     {
@@ -19316,23 +19326,27 @@
     {
       "id": "sql-csv-source-neutral-conformance",
       "title": "Freeze sql-csv-source-v1 neutral conformance corpus",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [],
       "branch": "feat/dart-sql-csv-source-lane-parity",
       "pr_number": 24531,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "merged_at": "2027-01-01T11:55:45Z",
+      "merge_commit": "a944d95305a1979d53c03a8ea631ac0685420b28",
       "notes": "47 literal conformance vectors covering pure CsvTableReader boundary, RFC 4180 quoted/multiline/escaped headers, empty/duplicate header and unclosed-quote rejections, ragged-row pad/truncate semantics, deterministic coercion, live snapshots, and SQL query integration."
     },
     {
       "id": "sql-csv-source-dart-lane-parity",
       "title": "Port sql-csv-source adapter to Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "sql-csv-source-neutral-conformance"
       ],
       "branch": "feat/dart-sql-csv-source-lane-parity",
       "pr_number": 24531,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "merged_at": "2027-01-01T11:55:45Z",
+      "merge_commit": "a944d95305a1979d53c03a8ea631ac0685420b28",
       "notes": "Dart lane implementation of pure CsvTableReader-injected sql-csv-source backed by coding_adventures_csv_parser and implementing coding_adventures_sql_execution_engine DataSource, advancing sql-csv-source from 13/15 to 14/15 and closing 1 Dart High-Consensus gap (leaving only Swift)."
     },
     {
@@ -19431,13 +19445,15 @@
     {
       "id": "dart-javascript-frontend-vertical-parity",
       "title": "Port JavaScript lexer and parser vertical to Dart",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "dart-swift-language-frontends-neutral-fixtures"
       ],
       "branch": "feat/dart-javascript-frontend-vertical-parity",
       "pr_number": 24526,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24526",
+      "merged_at": "2027-01-01T11:12:21Z",
+      "merge_commit": "bb2b8e3cc51fa1fe7106bc0ea6f359055c81ac6d",
       "notes": "Dart subtranche of JavaScript frontend vertical parity. Delivers coding_adventures_javascript_lexer and coding_adventures_javascript_parser with 15 embedded editions (javascript, es1, es3, es5, es2015..es2025, plus es6 alias), F10 bare-RBRACE template-to-div transitions (#21923), combined nesting-depth defense (64) covering delimiters and prefix-operator chains (including yield), GrammarDepthExceededError mapping (#22378), token ceiling (65536), CI-S20 sharded CHANGELOG.d/, and shared neutral fixture conformance."
     },
     {
@@ -21500,7 +21516,8 @@
       ],
       "branch": null,
       "pr_number": null,
-      "notes": "Missing BF03 slot; consume neutral typed IR and text round-trip fixtures.",
+      "selection_blocked": true,
+      "notes": "Selection blocked under LANG106 (compiler_ir_freeze.py): Route A compiler-ir is frozen in favor of Route B IIR; PR #24527 closed without merge.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-swift-dart-bf03-validation-plan.json",
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-ir-bf03-dart-lane-parity"
