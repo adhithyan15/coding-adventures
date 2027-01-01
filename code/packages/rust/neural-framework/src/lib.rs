@@ -12,6 +12,9 @@ use coding_adventures_bounded_json::{self as json, JsonNumber, JsonValue};
 use matrix::Matrix;
 use std::fmt;
 
+mod dropout_mask;
+pub use dropout_mask::{write_dropout_mask, MaskError};
+
 /// Row-major, sample-by-feature data (weights instead use input-by-output).
 pub type Grid = Vec<Vec<f64>>;
 /// NN37 step counts must survive a JavaScript JSON round trip exactly.

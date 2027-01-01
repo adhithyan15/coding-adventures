@@ -84,3 +84,23 @@ alone is not proof of interchange. C ABI,
 bindings, CNN/RNN/transformer training, GPU execution, and large-model performance
 are not provided here. See [NN38](../../../specs/NN38-native-rust-dense-framework.md)
 and the [framework roadmap](../../../learning/machine-learning/FRAMEWORK-ROADMAP.md).
+
+### Reproducible dropout masks
+
+`write_dropout_mask` fills caller-owned bytes, with `0` for drop and `1`
+for keep. Persist the seed, threshold, and returned exclusive cursor with
+the application checkpoint. A threshold of `1 << 29` drops one eighth of
+the upper-word domain.
+
+```rust
+use neural_framework::write_dropout_mask;
+
+let mut keep = [0; 16];
+let next_draw = write_dropout_mask(7, 128, 1 << 29, &mut keep)?;
+assert_eq!(next_draw, 144);
+# Ok::<(), neural_framework::MaskError>(())
+```
+
+The [mask spec](../../../specs/NN38e-rust-absolute-dropout-mask.md) defines
+the exact byte sequence, cursor bounds, and atomic refusal behavior. The
+application selects the keep scaling and applies the mask to its tensors.
