@@ -159,6 +159,34 @@ void main() {
             Token(type: 'STRING', value: r'\uDC00', line: 1, column: 1)),
         throwsA(isA<JsonValueException>()),
       );
+      // Direct token conversion rejects unescaped '"' and raw lone surrogates.
+      expect(
+        () => jsonValueFromToken(
+            Token(type: 'STRING', value: 'a"b', line: 1, column: 1)),
+        throwsA(isA<JsonValueException>()),
+      );
+      for (final rawBad in <String>[
+        String.fromCharCode(0xD800),
+        '${String.fromCharCode(0xD800)}x',
+        String.fromCharCode(0xDC00),
+      ]) {
+        expect(
+          () => jsonValueFromToken(
+              Token(type: 'STRING', value: rawBad, line: 1, column: 1)),
+          throwsA(
+            isA<JsonValueException>().having(
+              (e) => e.errorCode,
+              'errorCode',
+              equals(JsonValueErrorCode.invalidString),
+            ),
+          ),
+        );
+      }
+      expect(
+        jsonValueFromToken(
+            Token(type: 'STRING', value: '\u{1F600}', line: 1, column: 1)),
+        equals(const JsonString('\u{1F600}')),
+      );
       expect(
         () => jsonValueFromToken(Token(
             type: 'NUMBER',
@@ -250,6 +278,37 @@ void main() {
             (e) => e.errorCode,
             'errorCode',
             equals(JsonValueErrorCode.nestingTooDeep),
+          ),
+        ),
+      );
+
+      // Programmatic deep JsonArray chain & 10-way depth-14 DAG in jsonValueToNative.
+      JsonValue deepVal = JsonNull.instance;
+      for (var i = 0; i < maxNestingDepth + 2; i++) {
+        deepVal = JsonArray(<JsonValue>[deepVal]);
+      }
+      expect(
+        () => jsonValueToNative(deepVal),
+        throwsA(
+          isA<JsonValueException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            equals(JsonValueErrorCode.nestingTooDeep),
+          ),
+        ),
+      );
+
+      JsonValue dagVal = JsonArray(<JsonValue>[JsonNull.instance]);
+      for (var i = 0; i < 14; i++) {
+        dagVal = JsonArray(List<JsonValue>.filled(10, dagVal));
+      }
+      expect(
+        () => jsonValueToNative(dagVal),
+        throwsA(
+          isA<JsonValueException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            equals(JsonValueErrorCode.budgetExceeded),
           ),
         ),
       );

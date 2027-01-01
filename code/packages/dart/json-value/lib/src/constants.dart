@@ -28,6 +28,28 @@ const int lowSurrogateMax = 0xDFFF;
 /// Control character upper bound (exclusive) for RFC 8259 unescaped strings.
 const int minUnescapedStringCodeUnit = 0x20;
 
+/// ASCII code units for JSON delimiters and RFC 8259 string escapes.
+const int charDoubleQuote = 0x22;
+const int charSlash = 0x2F;
+const int charLeftBracket = 0x5B;
+const int charBackslash = 0x5C;
+const int charRightBracket = 0x5D;
+const int charLeftBrace = 0x7B;
+const int charRightBrace = 0x7D;
+
+const int charBackspace = 0x08;
+const int charTab = 0x09;
+const int charLineFeed = 0x0A;
+const int charFormFeed = 0x0C;
+const int charCarriageReturn = 0x0D;
+
+const int charLowerB = 0x62;
+const int charLowerF = 0x66;
+const int charLowerN = 0x6E;
+const int charLowerR = 0x72;
+const int charLowerT = 0x74;
+const int charLowerU = 0x75;
+
 /// UTF-8 byte-width thresholds.
 const int utf8OneByteMax = 0x7F;
 const int utf8TwoByteMax = 0x7FF;

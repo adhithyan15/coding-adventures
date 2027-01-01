@@ -85,6 +85,20 @@ void main() {
           ),
         ),
       );
+
+      final hugeBigInt = JsonNumber.bigInteger(
+        BigInt.one << (maxBigIntBitLength + 1),
+      );
+      expect(
+        () => serialize(hugeBigInt),
+        throwsA(
+          isA<JsonSerializerException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            equals(JsonSerializerErrorCode.outputTooLarge),
+          ),
+        ),
+      );
     });
 
     test('Class 2 (CWE-674): Rejects nesting deeper than maxNestingDepth', () {

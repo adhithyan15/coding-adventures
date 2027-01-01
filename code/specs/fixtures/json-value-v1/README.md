@@ -5,7 +5,7 @@ Independent, language-neutral conformance vectors for D20 (`json-value` and
 
 ## Files
 - `schema.json`: JSON Schema describing `cases.json`.
-- `cases.json`: 36 literal vectors covering parsing, numeric distinction
+- `cases.json`: 37 literal vectors covering parsing, numeric distinction
   (`int` vs `BigInt` vs `double`), string escaping and UTF-16 surrogate pairs,
   duplicate decoded object keys (last value wins in original slot), compact and
   pretty formatting (`indent_size`, `indent_char`, `sort_keys`,

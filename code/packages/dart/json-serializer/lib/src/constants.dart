@@ -27,6 +27,44 @@ const int maxVisitedNodes = 100000;
 /// Maximum serialized output size in UTF-8 bytes (4 MiB).
 const int maxOutputBytes = 4194304;
 
+/// Maximum `BigInt` bit length allowed before decimal conversion (prevents
+/// quadratic `toString()` DoS above ~4,932 decimal digits).
+const int maxBigIntBitLength = 16384;
+
+/// ASCII code units for JSON delimiters and RFC 8259 string escapes.
+const int charBackspace = 0x08;
+const int charTab = 0x09;
+const int charLineFeed = 0x0A;
+const int charFormFeed = 0x0C;
+const int charCarriageReturn = 0x0D;
+const int charDoubleQuote = 0x22;
+const int charComma = 0x2C;
+const int charColon = 0x3A;
+const int charLeftBracket = 0x5B;
+const int charBackslash = 0x5C;
+const int charRightBracket = 0x5D;
+const int charLeftBrace = 0x7B;
+const int charRightBrace = 0x7D;
+
+/// Bit-shift and nibble-mask constants for `\u00xx` control-char escaping.
+const int hexNibbleShift = 4;
+const int hexNibbleMask = 0xF;
+
+/// Escaped control-character spellings.
+const String escapedQuote = r'\"';
+const String escapedBackslash = r'\\';
+const String escapedBackspace = r'\b';
+const String escapedFormFeed = r'\f';
+const String escapedNewline = r'\n';
+const String escapedCarriageReturn = r'\r';
+const String escapedTab = r'\t';
+
+/// Pretty-printing punctuation literals.
+const String prettyArrayOpen = '[\n';
+const String prettyObjectOpen = '{\n';
+const String prettyCommaNewline = ',\n';
+const String prettyColonSpace = ': ';
+
 /// UTF-16 surrogate code-unit bounds.
 const int highSurrogateMin = 0xD800;
 const int highSurrogateMax = 0xDBFF;

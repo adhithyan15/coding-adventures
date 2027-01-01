@@ -50,19 +50,19 @@ void _rejectExcessiveNesting(String text) {
   for (var i = 0; i < text.length; i++) {
     final cu = text.codeUnitAt(i);
     if (inString) {
-      if (cu == 0x5C) {
+      if (cu == charBackslash) {
         i++; // escaped char cannot terminate the string
-      } else if (cu == 0x22) {
+      } else if (cu == charDoubleQuote) {
         inString = false;
       }
-    } else if (cu == 0x22) {
+    } else if (cu == charDoubleQuote) {
       inString = true;
-    } else if (cu == 0x5B || cu == 0x7B) {
+    } else if (cu == charLeftBracket || cu == charLeftBrace) {
       depth++;
       if (depth > maxNestingDepth) {
         throw const JsonValueException.nestingTooDeep();
       }
-    } else if (cu == 0x5D || cu == 0x7D) {
+    } else if (cu == charRightBracket || cu == charRightBrace) {
       depth--;
       if (depth < 0) {
         throw const JsonValueException.invalidSyntax();
@@ -91,11 +91,26 @@ String _decodeJsonStringToken(String inner) {
   final out = StringBuffer();
   for (var i = 0; i < inner.length; i++) {
     final cu = inner.codeUnitAt(i);
-    if (cu < minUnescapedStringCodeUnit) {
+    if (cu < minUnescapedStringCodeUnit || cu == charDoubleQuote) {
       throw const JsonValueException.invalidString();
     }
-    if (cu != 0x5C) {
-      out.writeCharCode(cu);
+    if (cu != charBackslash) {
+      if (cu >= highSurrogateMin && cu <= highSurrogateMax) {
+        if (i + 1 >= inner.length) {
+          throw const JsonValueException.invalidString();
+        }
+        final next = inner.codeUnitAt(i + 1);
+        if (next < lowSurrogateMin || next > lowSurrogateMax) {
+          throw const JsonValueException.invalidString();
+        }
+        i++;
+        out.writeCharCode(cu);
+        out.writeCharCode(next);
+      } else if (cu >= lowSurrogateMin && cu <= lowSurrogateMax) {
+        throw const JsonValueException.invalidString();
+      } else {
+        out.writeCharCode(cu);
+      }
       continue;
     }
     i++;
@@ -104,29 +119,29 @@ String _decodeJsonStringToken(String inner) {
     }
     final esc = inner.codeUnitAt(i);
     switch (esc) {
-      case 0x22: // "
-        out.writeCharCode(0x22);
-      case 0x5C: // \
-        out.writeCharCode(0x5C);
-      case 0x2F: // /
-        out.writeCharCode(0x2F);
-      case 0x62: // b
-        out.writeCharCode(0x08);
-      case 0x66: // f
-        out.writeCharCode(0x0C);
-      case 0x6E: // n
-        out.writeCharCode(0x0A);
-      case 0x72: // r
-        out.writeCharCode(0x0D);
-      case 0x74: // t
-        out.writeCharCode(0x09);
-      case 0x75: // uXXXX
+      case charDoubleQuote:
+        out.writeCharCode(charDoubleQuote);
+      case charBackslash:
+        out.writeCharCode(charBackslash);
+      case charSlash:
+        out.writeCharCode(charSlash);
+      case charLowerB:
+        out.writeCharCode(charBackspace);
+      case charLowerF:
+        out.writeCharCode(charFormFeed);
+      case charLowerN:
+        out.writeCharCode(charLineFeed);
+      case charLowerR:
+        out.writeCharCode(charCarriageReturn);
+      case charLowerT:
+        out.writeCharCode(charTab);
+      case charLowerU:
         final first = _parseHex4(inner, i + 1);
         i += hexEscapeDigits;
         if (first >= highSurrogateMin && first <= highSurrogateMax) {
           if (i + 2 >= inner.length ||
-              inner.codeUnitAt(i + 1) != 0x5C ||
-              inner.codeUnitAt(i + 2) != 0x75) {
+              inner.codeUnitAt(i + 1) != charBackslash ||
+              inner.codeUnitAt(i + 2) != charLowerU) {
             throw const JsonValueException.invalidString();
           }
           final second = _parseHex4(inner, i + 3);
@@ -365,18 +380,35 @@ JsonValue _fromNativeValue(
 JsonValue jsonValueFromNative(Object? value) =>
     _fromNativeValue(value, 0, Set<Object>.identity(), _VisitBudget());
 
+Object? _toNativeValue(JsonValue value, int depth, _VisitBudget budget) {
+  if (depth > maxNestingDepth) {
+    throw const JsonValueException.nestingTooDeep();
+  }
+  budget.visit();
+  return switch (value) {
+    JsonNull() => null,
+    JsonBool(:final value) => value,
+    JsonNumber(:final value) => value,
+    JsonString(:final value) => value,
+    JsonArray(:final elements) => <Object?>[
+        for (final element in elements)
+          _toNativeValue(element, depth + 1, budget),
+      ],
+    JsonObject(:final pairs) => LinkedHashMap<String, Object?>.fromEntries(
+        pairs.entries.map((e) {
+          budget.visit();
+          return MapEntry<String, Object?>(
+            e.key,
+            _toNativeValue(e.value, depth + 1, budget),
+          );
+        }),
+      ),
+  };
+}
+
 /// Converts a [JsonValue] into fresh mutable native Dart objects.
-Object? jsonValueToNative(JsonValue value) => switch (value) {
-      JsonNull() => null,
-      JsonBool(:final value) => value,
-      JsonNumber(:final value) => value,
-      JsonString(:final value) => value,
-      JsonArray(:final elements) => <Object?>[
-          for (final element in elements) jsonValueToNative(element),
-        ],
-      JsonObject(:final pairs) => LinkedHashMap<String, Object?>.fromEntries(
-          pairs.entries.map(
-            (e) => MapEntry<String, Object?>(e.key, jsonValueToNative(e.value)),
-          ),
-        ),
-    };
+///
+/// Enforces [maxNestingDepth] and [maxVisitedNodes] so shared-reference
+/// `JsonArray`/`JsonObject` DAGs cannot exhaust memory or stack frames.
+Object? jsonValueToNative(JsonValue value) =>
+    _toNativeValue(value, 0, _VisitBudget());

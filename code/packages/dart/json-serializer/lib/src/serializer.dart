@@ -4,6 +4,7 @@ import 'package:coding_adventures_json_value/coding_adventures_json_value.dart'
         JsonBool,
         JsonNull,
         JsonNumber,
+        JsonNumberKind,
         JsonObject,
         JsonString,
         JsonValue,
@@ -55,6 +56,10 @@ final class _BoundedWriter {
 
 void _writeNumber(JsonNumber number, _BoundedWriter writer) {
   if (number.isInteger) {
+    if (number.kind == JsonNumberKind.bigInteger &&
+        number.bigIntValue.bitLength > maxBigIntBitLength) {
+      throw const JsonSerializerException.outputTooLarge();
+    }
     writer.writeAscii(number.value.toString());
     return;
   }
@@ -66,28 +71,28 @@ void _writeNumber(JsonNumber number, _BoundedWriter writer) {
 }
 
 void _writeString(String value, _BoundedWriter writer) {
-  writer.writeChar(0x22, 1);
+  writer.writeChar(charDoubleQuote, 1);
   for (var i = 0; i < value.length; i++) {
     final cu = value.codeUnitAt(i);
     switch (cu) {
-      case 0x22:
-        writer.writeAscii(r'\"');
-      case 0x5C:
-        writer.writeAscii(r'\\');
-      case 0x08:
-        writer.writeAscii(r'\b');
-      case 0x0C:
-        writer.writeAscii(r'\f');
-      case 0x0A:
-        writer.writeAscii(r'\n');
-      case 0x0D:
-        writer.writeAscii(r'\r');
-      case 0x09:
-        writer.writeAscii(r'\t');
+      case charDoubleQuote:
+        writer.writeAscii(escapedQuote);
+      case charBackslash:
+        writer.writeAscii(escapedBackslash);
+      case charBackspace:
+        writer.writeAscii(escapedBackspace);
+      case charFormFeed:
+        writer.writeAscii(escapedFormFeed);
+      case charLineFeed:
+        writer.writeAscii(escapedNewline);
+      case charCarriageReturn:
+        writer.writeAscii(escapedCarriageReturn);
+      case charTab:
+        writer.writeAscii(escapedTab);
       default:
         if (cu < controlCharLimit) {
-          final hi = hexDigits[(cu >> 4) & 0xF];
-          final lo = hexDigits[cu & 0xF];
+          final hi = hexDigits[(cu >> hexNibbleShift) & hexNibbleMask];
+          final lo = hexDigits[cu & hexNibbleMask];
           writer.writeAscii('$unicodeEscapePrefix$hi$lo');
         } else if (cu <= utf8OneByteMax) {
           writer.writeChar(cu, 1);
@@ -111,7 +116,7 @@ void _writeString(String value, _BoundedWriter writer) {
         }
     }
   }
-  writer.writeChar(0x22, 1);
+  writer.writeChar(charDoubleQuote, 1);
 }
 
 void _writeCompact(JsonValue value, int depth, _BoundedWriter writer) {
@@ -133,27 +138,27 @@ void _writeCompact(JsonValue value, int depth, _BoundedWriter writer) {
         writer.writeAscii(literalEmptyArray);
         return;
       }
-      writer.writeChar(0x5B, 1);
+      writer.writeChar(charLeftBracket, 1);
       for (var i = 0; i < elements.length; i++) {
-        if (i > 0) writer.writeChar(0x2C, 1);
+        if (i > 0) writer.writeChar(charComma, 1);
         _writeCompact(elements[i], depth + 1, writer);
       }
-      writer.writeChar(0x5D, 1);
+      writer.writeChar(charRightBracket, 1);
     case JsonObject(:final pairs):
       if (pairs.isEmpty) {
         writer.writeAscii(literalEmptyObject);
         return;
       }
-      writer.writeChar(0x7B, 1);
+      writer.writeChar(charLeftBrace, 1);
       var first = true;
       for (final entry in pairs.entries) {
-        if (!first) writer.writeChar(0x2C, 1);
+        if (!first) writer.writeChar(charComma, 1);
         first = false;
         _writeString(entry.key, writer);
-        writer.writeChar(0x3A, 1);
+        writer.writeChar(charColon, 1);
         _writeCompact(entry.value, depth + 1, writer);
       }
-      writer.writeChar(0x7D, 1);
+      writer.writeChar(charRightBrace, 1);
   }
 }
 
@@ -169,33 +174,33 @@ void _writePretty(
   switch (value) {
     case JsonArray(:final elements) when elements.isNotEmpty:
       writer.visitNode();
-      writer.writeAscii('[\n');
+      writer.writeAscii(prettyArrayOpen);
       for (var i = 0; i < elements.length; i++) {
-        if (i > 0) writer.writeAscii(',\n');
+        if (i > 0) writer.writeAscii(prettyCommaNewline);
         writer.writeIndent(cfg, depth + 1);
         _writePretty(elements[i], cfg, depth + 1, writer);
       }
-      writer.writeChar(0x0A, 1);
+      writer.writeChar(charLineFeed, 1);
       writer.writeIndent(cfg, depth);
-      writer.writeChar(0x5D, 1);
+      writer.writeChar(charRightBracket, 1);
     case JsonObject(:final pairs) when pairs.isNotEmpty:
       writer.visitNode();
-      writer.writeAscii('{\n');
+      writer.writeAscii(prettyObjectOpen);
       final keys = pairs.keys.toList(growable: false);
       if (cfg.sortKeys) {
         keys.sort();
       }
       for (var i = 0; i < keys.length; i++) {
-        if (i > 0) writer.writeAscii(',\n');
+        if (i > 0) writer.writeAscii(prettyCommaNewline);
         final key = keys[i];
         writer.writeIndent(cfg, depth + 1);
         _writeString(key, writer);
-        writer.writeAscii(': ');
+        writer.writeAscii(prettyColonSpace);
         _writePretty(pairs[key]!, cfg, depth + 1, writer);
       }
-      writer.writeChar(0x0A, 1);
+      writer.writeChar(charLineFeed, 1);
       writer.writeIndent(cfg, depth);
-      writer.writeChar(0x7D, 1);
+      writer.writeChar(charRightBrace, 1);
     default:
       _writeCompact(value, depth, writer);
   }
