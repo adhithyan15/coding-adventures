@@ -15,7 +15,7 @@
 //! - `bytes()` rejects `u64` lengths exceeding `usize::MAX`.
 //! - Varint is capped at 10 bytes.
 
-use crate::frame::{MessageFrame, MessageKind, FRAME_VERSION};
+use crate::frame::{FramePrefix, FramePrefixError, MessageFrame, MessageKind, FRAME_VERSION};
 use crate::messages::{
     BackendProfile, ErrorCode, ExecutorEvent, ExecutorRequest, ExecutorResponse, KernelSource,
     OpTiming,
@@ -581,15 +581,20 @@ fn encode_frame_header(f: &MessageFrame, w: &mut Writer<'_>) {
     w.bytes(&f.payload);
 }
 
-fn decode_frame_header(r: &mut Reader<'_>) -> Result<MessageFrame, WireError> {
+fn decode_frame_metadata(r: &mut Reader<'_>) -> Result<(u8, MessageKind, u64), WireError> {
     let format_version = r.u8()?;
     if format_version != FRAME_VERSION {
         return Err(WireError::UnsupportedFrameVersion(format_version));
     }
     let kind_byte = r.u8()?;
-    let kind = MessageKind::from_wire_byte(kind_byte)
-        .ok_or(WireError::UnknownMessageKind(kind_byte))?;
+    let kind =
+        MessageKind::from_wire_byte(kind_byte).ok_or(WireError::UnknownMessageKind(kind_byte))?;
     let correlation_id = r.u64()?;
+    Ok((format_version, kind, correlation_id))
+}
+
+fn decode_frame_header(r: &mut Reader<'_>) -> Result<MessageFrame, WireError> {
+    let (format_version, kind, correlation_id) = decode_frame_metadata(r)?;
     let payload = r.bytes()?;
     Ok(MessageFrame {
         format_version,
@@ -600,6 +605,64 @@ fn decode_frame_header(r: &mut Reader<'_>) -> Result<MessageFrame, WireError> {
 }
 
 impl MessageFrame {
+    /// Inspect the first V1 frame's header without allocating or reading its
+    /// payload. The caller supplies an inclusive payload byte cap.
+    ///
+    /// A syntactically valid incomplete header returns `Ok(None)`. A full
+    /// header returns its checked extent even if no payload bytes are available.
+    /// Compare the slice length with [`FramePrefix::frame_len`] before slicing.
+    /// Bytes belonging to the payload or to later frames are ignored.
+    ///
+    /// A header refusal takes precedence over extent and cap checks. The cap
+    /// applies after the length terminates and the full extent is representable.
+    pub fn inspect_prefix(
+        bytes: &[u8],
+        max_payload_len: u64,
+    ) -> Result<Option<FramePrefix>, FramePrefixError> {
+        let mut reader = Reader::new(bytes);
+        let (_, kind, correlation_id) = match decode_frame_metadata(&mut reader) {
+            Ok(fields) => fields,
+            Err(WireError::UnexpectedEof) => return Ok(None),
+            Err(error) => return Err(FramePrefixError::InvalidHeader(error)),
+        };
+
+        let mut payload_len = 0;
+        for (index, &byte) in bytes[reader.pos..].iter().take(10).enumerate() {
+            // The first nine groups supply 63 bits. The last supplies one
+            // bit and must terminate; shifting a wider group would lose bits.
+            if index == 9 && byte > 1 {
+                return Err(FramePrefixError::PayloadLengthOverflow);
+            }
+            payload_len |= u64::from(byte & 0x7f) << (7 * index);
+            if byte & 0x80 != 0 {
+                continue;
+            }
+            let header_len = reader.pos + index + 1;
+            let frame_len = usize::try_from(payload_len)
+                .ok()
+                .and_then(|payload_len| header_len.checked_add(payload_len))
+                .filter(|&frame_len| frame_len <= isize::MAX as usize)
+                .ok_or(FramePrefixError::FrameLengthOverflow {
+                    header_len,
+                    payload_len,
+                })?;
+            if payload_len > max_payload_len {
+                return Err(FramePrefixError::PayloadLimitExceeded {
+                    payload_len,
+                    max_payload_len,
+                });
+            }
+            return Ok(Some(FramePrefix {
+                kind,
+                correlation_id,
+                header_len,
+                payload_len: frame_len - header_len,
+                frame_len,
+            }));
+        }
+        Ok(None)
+    }
+
     /// Encode this frame to bytes.  For typed message payloads, prefer
     /// the [`request`](Self::request), [`response`](Self::response),
     /// or [`event`](Self::event) constructors which encode the payload

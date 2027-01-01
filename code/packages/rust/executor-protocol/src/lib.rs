@@ -49,7 +49,7 @@ mod local_buffer_pool;
 mod block_on;
 mod kernel_cache;
 
-pub use frame::{MessageFrame, MessageKind};
+pub use frame::{FramePrefix, FramePrefixError, MessageFrame, MessageKind};
 pub use messages::{
     BackendProfile, ErrorCode, ExecutorEvent, ExecutorRequest, ExecutorResponse, KernelSource,
     OpTiming, EXECUTOR_EVENT_VARIANTS, EXECUTOR_REQUEST_VARIANTS, EXECUTOR_RESPONSE_VARIANTS,

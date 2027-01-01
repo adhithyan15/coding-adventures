@@ -56,6 +56,47 @@ impl MessageKind {
     }
 }
 
+/// Checked extent of a V1 message frame whose header is present.
+///
+/// Use these lengths to split the first frame after all of its bytes have
+/// arrived. The reported extent does not imply the payload has arrived.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct FramePrefix {
+    /// Whether the frame carries a request, response or event.
+    pub kind: MessageKind,
+    /// Correlation ID exactly as encoded by the sender.
+    pub correlation_id: u64,
+    /// Bytes in the fixed fields and the actual encoded length field.
+    pub header_len: usize,
+    /// Bytes declared by the payload length field.
+    pub payload_len: usize,
+    /// Checked sum of the header and payload byte lengths.
+    pub frame_len: usize,
+}
+
+/// Refusal while inspecting an MX03 frame header.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum FramePrefixError {
+    /// The frame version or message kind is unsupported.
+    InvalidHeader(crate::wire::WireError),
+    /// The length cannot be encoded in a V1 unsigned 64-bit varint.
+    PayloadLengthOverflow,
+    /// The complete extent cannot be represented as a Rust byte slice.
+    FrameLengthOverflow {
+        /// Actual header bytes, including the encoded length field.
+        header_len: usize,
+        /// Payload bytes declared on the wire.
+        payload_len: u64,
+    },
+    /// The declared payload exceeds the caller's inclusive cap.
+    PayloadLimitExceeded {
+        /// Payload bytes declared on the wire.
+        payload_len: u64,
+        /// Maximum payload bytes permitted by the caller.
+        max_payload_len: u64,
+    },
+}
+
 /// A framed protocol message.  Carries the frame header plus the
 /// already-encoded payload bytes.  Use [`MessageFrame::request`],
 /// [`MessageFrame::response`], or [`MessageFrame::event`] to build

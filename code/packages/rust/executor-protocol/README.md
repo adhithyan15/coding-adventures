@@ -108,6 +108,13 @@ can carry multiple in-flight requests), and self-delimitation (so
 stream-oriented transports like TCP can frame messages without an
 extra layer).
 
+For incremental readers, `MessageFrame::inspect_prefix(bytes, max_payload_len)`
+checks the borrowed header against an inclusive payload cap. It returns
+`Ok(None)` for a valid incomplete header and returns the checked frame
+extent as soon as the full header is available. Check the available byte
+count before slicing the payload or advancing to a concatenated frame.
+See the [bounded prefix contract](../../../specs/MX03-frame-prefix.md).
+
 ## Async-first
 
 The `Transport` trait uses `async fn` so future network transports
