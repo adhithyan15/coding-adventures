@@ -5,5 +5,9 @@
 pub mod gpio;
 pub mod input_sync;
 pub mod port_latch;
+pub mod read_reg;
+pub mod reset_sync;
 pub mod ripple_adder;
+pub mod rom_image;
+pub mod rom_model;
 pub mod vga_timing;

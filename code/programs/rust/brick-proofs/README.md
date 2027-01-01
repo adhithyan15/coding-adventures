@@ -20,6 +20,33 @@ The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_
 The `input-sync` miter is trivial after structural hashing (the model and the netlist are the same
 delay line), so its evidence rests on the enumeration against the plain-integer form.
 
+## The reset synchroniser (B9)
+
+| brick | real | twin | rows | model sabotage |
+|---|---|---|---|---|
+| `reset-sync` | `stages=3` | `stages=2` | `reset`, `miter`, `exhaustive` | release asynchronous, stage short, polarity inverted, assert synchronous, reset missing |
+
+The structural lint `check_reset_synchroniser` runs inside `prove`.  An assert that misses a middle
+flop is equal to the right netlist in whole clocks, so only the lint rejects it.  Nothing here is a
+statement about metastability.
+
+## The ROM bricks (B2)
+
+| brick | real | twin | rows | model sabotage |
+|---|---|---|---|---|
+| `rom-image` | `addr_w=8;data_w=8` | `addr_w=3;data_w=4` | `miter`, `exhaustive` (every address) | one word changed, top address bit ignored, unlisted word reads 1 |
+| `read-reg` | `width=8` | `width=3` | `reset`, `miter`, `exhaustive` | enable ignored, reset missing, read-through |
+
+The `rom-image` params hold the image digest (`image=sha256:...`) and the module name its first 12
+hex digits, so only the images written in `src/bricks/rom_image.rs` can be built here.
+"Captures one clock late" needs one more flip-flop than `read-reg` has, so it is a netlist mutant
+in `tests/test_rom.rs`, caught by co-simulation (`tested`).  The real ROM netlist also has an
+external vote against a `case` table of its image (`../hnl-verilog-votes`; Yosys 0.33, Icarus 12.0,
+Verilator 5.020); `conform` row 8 is still `pending (K5)`.
+
+`contracts/rom-cut.md` is not a brick's contract: it is the one definition of the ROM **cut** (an
+attached memory), with its assumption id and model, and it has no rung.
+
 ## Commands
 
 ```

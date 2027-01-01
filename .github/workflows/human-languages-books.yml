@@ -147,6 +147,7 @@ jobs:
               'code/packages/typescript/parser/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
+              'code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
@@ -169,12 +170,14 @@ jobs:
               'code/packages/rust/jit-core/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
+              'code/packages/rust/nib-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-to-paint/CHANGELOG.d/*.md'
               'code/packages/rust/spice-netlist-parser/CHANGELOG.d/*.md'
               'code/packages/rust/venture-browser-core/CHANGELOG.d/*.md'
+              'code/packages/rust/venture-browser-windows/CHANGELOG.d/*.md'
               'code/packages/rust/oauth-broker/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-emit-compose/CHANGELOG.d/*.md'
@@ -187,6 +190,8 @@ jobs:
               'code/packages/rust/mosaic-package-manifest/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-compile/CHANGELOG.d/*.md'
               'code/packages/rust/moslayout-compiler/CHANGELOG.d/*.md'
+              'code/packages/rust/html-to-paint/CHANGELOG.d/*.md'
+              'code/packages/rust/browser-form-submission/CHANGELOG.d/*.md'
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
               'code/packages/rust/dom-core/CHANGELOG.d/*.md'
               'code/packages/rust/image-codec-gif/CHANGELOG.d/*.md'
@@ -303,6 +308,7 @@ jobs:
               'code/packages/rust/html-lexer/CHANGELOG.d/*.md'
               'code/packages/rust/html-tree-builder/CHANGELOG.d/*.md'
               'code/packages/rust/state-machine-tokenizer/CHANGELOG.d/*.md'
+              'code/packages/python/storage-sqlite/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
               'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
@@ -391,6 +397,7 @@ jobs:
             code/packages/typescript/parser/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/go/storage-lsm-run-store/CHANGELOG.md \
+            code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
@@ -413,12 +420,14 @@ jobs:
             code/packages/rust/jit-core/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
+            code/packages/rust/nib-iir-compiler/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
             code/packages/rust/wasm-conformance/CHANGELOG.md \
             code/packages/rust/diagram-ir/CHANGELOG.md \
             code/packages/rust/diagram-to-paint/CHANGELOG.md \
             code/packages/rust/spice-netlist-parser/CHANGELOG.md \
             code/packages/rust/venture-browser-core/CHANGELOG.md \
+            code/packages/rust/venture-browser-windows/CHANGELOG.md \
             code/packages/rust/oauth-broker/CHANGELOG.md \
             code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md \
             code/packages/rust/mosaic-emit-compose/CHANGELOG.md \
@@ -431,6 +440,8 @@ jobs:
             code/packages/rust/mosaic-package-manifest/CHANGELOG.md \
             code/packages/rust/mosaic-compile/CHANGELOG.md \
             code/packages/rust/moslayout-compiler/CHANGELOG.md \
+            code/packages/rust/html-to-paint/CHANGELOG.md \
+            code/packages/rust/browser-form-submission/CHANGELOG.md \
             code/packages/rust/html-parser/CHANGELOG.md \
             code/packages/rust/dom-core/CHANGELOG.md \
             code/packages/rust/image-codec-gif/CHANGELOG.md \
@@ -552,6 +563,7 @@ jobs:
             code/programs/swift/build-tool/CHANGELOG.md \
             code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md \
             code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
+            code/packages/python/storage-sqlite/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"

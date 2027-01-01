@@ -248,10 +248,16 @@ impl SystemRunner {
 
 impl ProcessRunner for SystemRunner {
     fn run(&self, request: &ProcessRequest<'_>) -> Result<ProcessOutput, RunError> {
+        // Only the fixed argument list of the tool is ever passed on: nothing
+        // that came from a file or a user can become an option.
+        if request.args != request.tool.args() {
+            return Err(RunError::Spawn);
+        }
         let program = match request.tool {
             Tool::Djpeg => &self.tools.djpeg,
             Tool::GifText => &self.tools.giftext,
             Tool::GifImage | Tool::GifAlpha => &self.tools.giftopnm,
+            Tool::PngImage => &self.tools.pngtopam,
         };
         // A relative name would be looked up wherever we happen to be.
         let program = program
@@ -326,6 +332,11 @@ impl ProcessRunner for SystemRunner {
 /// has already failed. The standard library cannot signal a group, so the
 /// system's `kill` does it. A child that called `setsid` has left the group and
 /// survives; the run still fails.
+///
+/// A residual window: if the tool has been reaped and only such an escapee
+/// holds a pipe, the group has no members left, and the group kill could hit a
+/// new group reusing the number, but only if the process-id space wrapped
+/// within the deadline. That is accepted for a dogfood app.
 fn stop(child: &mut Child) {
     #[cfg(unix)]
     {

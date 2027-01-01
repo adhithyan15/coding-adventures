@@ -90,6 +90,7 @@ version = "0.37.0"
 dependencies = [
  "adj-constraint-solver",
  "adj-lang",
+ "bounded-source-file",
  "cli-builder",
  "coding_adventures_sha256",
  "logic-core",
@@ -733,6 +734,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-time-pitch"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "dsp-fft",
+ "dsp-stft",
+ "pcm-audio",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -846,6 +857,21 @@ dependencies = [
  "paint-vm-direct2d",
  "paint-vm-runtime",
  "paint-vm-skia",
+]
+
+[[package]]
+name = "barcode-decode-1d"
+version = "0.1.0"
+dependencies = [
+ "barcode-layout-1d",
+ "codabar",
+ "code128",
+ "code39",
+ "coding_adventures_test_bootstrap",
+ "ean-13",
+ "itf",
+ "png",
+ "upc-a",
 ]
 
 [[package]]
@@ -1238,6 +1264,23 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "board-vm-qualification-lab"
+version = "0.1.0"
+dependencies = [
+ "board-vm-bluetooth",
+ "board-vm-client",
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-esp32-firmware",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
 ]
 
 [[package]]
@@ -6275,7 +6318,7 @@ version = "0.1.0"
 
 [[package]]
 name = "data-matrix"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "barcode-2d",
  "paint-instructions",
@@ -7291,6 +7334,7 @@ name = "gallery-corpus"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+ "zip",
 ]
 
 [[package]]
@@ -8041,7 +8085,7 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
@@ -8054,6 +8098,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
@@ -8916,6 +8961,7 @@ dependencies = [
  "gallery-corpus",
  "image-oracle",
  "pixel-container",
+ "zip",
 ]
 
 [[package]]
@@ -9039,6 +9085,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4m-sim"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "ingot4-isa",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "ingot8-isa"
 version = "0.1.0"
 dependencies = [
@@ -9076,6 +9131,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-lockstep"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+]
+
+[[package]]
 name = "ingotg1-netlist"
 version = "0.1.0"
 dependencies = [
@@ -9087,6 +9153,17 @@ dependencies = [
  "hnl-builder",
  "hw-proof",
  "ingotg1-isa",
+]
+
+[[package]]
+name = "ingotg1-render"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+ "vcd-writer",
 ]
 
 [[package]]
@@ -11113,6 +11190,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-warrant-gate"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+ "mosaic-package-manifest",
+ "moslayout-compiler",
+ "mosmodel-compiler",
+ "mosstyle-compiler",
+]
+
+[[package]]
 name = "mosfet-models"
 version = "0.1.0"
 dependencies = [
@@ -11310,6 +11400,7 @@ name = "neural-framework"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
  "matrix",
 ]
 
@@ -11317,6 +11408,8 @@ dependencies = [
 name = "neural-graph-vm"
 version = "0.1.0"
 dependencies = [
+ "matrix-cpu",
+ "matrix-ir",
  "neural-network",
 ]
 
@@ -15324,6 +15417,7 @@ dependencies = [
 name = "stream-reactor"
 version = "0.1.0"
 dependencies = [
+ "socket2 0.5.10",
  "transport-platform",
 ]
 
@@ -17161,9 +17255,11 @@ dependencies = [
  "browser-bookmarks-file",
  "html-to-layout",
  "html-to-paint",
+ "layout-ir",
  "layout-text-measure-native",
  "mosaic-package-artifact-builder",
  "paint-vm-direct2d",
+ "text-interfaces",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",

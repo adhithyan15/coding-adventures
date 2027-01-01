@@ -1,0 +1,7299 @@
+{
+  "citation_id": "paper_plan9_from_bell_labs_1995",
+  "controls": {
+    "reverse_b_precedence": {
+      "expected_probes": [
+        "R"
+      ],
+      "expected_source_directory": "R",
+      "expected_value": "R:shared",
+      "name": "shared",
+      "observed_probes": [
+        "L"
+      ],
+      "observed_source_directory": "L",
+      "policy": "retained",
+      "schedule": "ABAB",
+      "selected_mapping_view": "B",
+      "turn": 2,
+      "wrong_shared_value": "L:shared"
+    },
+    "stale_first_b_mapping": {
+      "expected_mapping_view": "B",
+      "expected_probes": [
+        "R"
+      ],
+      "expected_source_directory": "R",
+      "expected_value": "R:shared",
+      "installations": 2,
+      "name": "shared",
+      "observed_mapping_view": "A",
+      "observed_probes": [
+        "L"
+      ],
+      "observed_source_directory": "L",
+      "policy": "serial",
+      "schedule": "ABAB",
+      "turn": 2,
+      "wrong_shared_value": "L:shared"
+    },
+    "stop_early_left_only": {
+      "expected_probes": [
+        "R",
+        "L"
+      ],
+      "expected_value": "L:left-only",
+      "genuine_absent_probes": [
+        "R",
+        "L"
+      ],
+      "genuine_absent_value": null,
+      "name": "left-only",
+      "observed_probes": [
+        "R"
+      ],
+      "observed_value": null,
+      "policy": "retained",
+      "schedule": "ABAB",
+      "turn": 2
+    }
+  },
+  "directory_values": {
+    "L": {
+      "left-only": "L:left-only",
+      "shared": "L:shared"
+    },
+    "R": {
+      "right-only": "R:right-only",
+      "shared": "R:shared"
+    }
+  },
+  "format": "plan9-ordered-namespace-experiment/v1",
+  "limitations": [
+    "directory contents and lookup requests are synthetic and immutable",
+    "the model performs no host filesystem or namespace operation",
+    "installations are logical mapping counts, not memory or latency measurements",
+    "the result does not establish security isolation or kernel behavior"
+  ],
+  "mixed_peak_mappings": {
+    "retained": 2,
+    "serial": 1
+  },
+  "mixed_schedule_count": 14,
+  "names": [
+    "shared",
+    "left-only",
+    "right-only",
+    "absent"
+  ],
+  "probes_per_policy": 384,
+  "results_per_policy": 256,
+  "schedule_order": [
+    "AAAA",
+    "AAAB",
+    "AABA",
+    "AABB",
+    "ABAA",
+    "ABAB",
+    "ABBA",
+    "ABBB",
+    "BAAA",
+    "BAAB",
+    "BABA",
+    "BABB",
+    "BBAA",
+    "BBAB",
+    "BBBA",
+    "BBBB"
+  ],
+  "schedules": [
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 1,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AAAA"
+      },
+      "schedule": "AAAA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 1,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AAAA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 4,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AAAB"
+      },
+      "schedule": "AAAB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 4,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AAAB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 3,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AABA"
+      },
+      "schedule": "AABA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 3,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 3,
+            "view": "B"
+          },
+          {
+            "turn": 4,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AABA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 3,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AABB"
+      },
+      "schedule": "AABB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 3,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "AABB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABAA"
+      },
+      "schedule": "ABAA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 3,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          },
+          {
+            "turn": 3,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABAA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABAB"
+      },
+      "schedule": "ABAB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 4,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          },
+          {
+            "turn": 3,
+            "view": "A"
+          },
+          {
+            "turn": 4,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABAB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABBA"
+      },
+      "schedule": "ABBA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 3,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          },
+          {
+            "turn": 4,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABBA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABBB"
+      },
+      "schedule": "ABBB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "A"
+          },
+          {
+            "turn": 2,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "ABBB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BAAA"
+      },
+      "schedule": "BAAA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BAAA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BAAB"
+      },
+      "schedule": "BAAB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 3,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          },
+          {
+            "turn": 4,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BAAB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BABA"
+      },
+      "schedule": "BABA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 4,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          },
+          {
+            "turn": 3,
+            "view": "B"
+          },
+          {
+            "turn": 4,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BABA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BABB"
+      },
+      "schedule": "BABB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 3,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 2,
+            "view": "A"
+          },
+          {
+            "turn": 3,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BABB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 3,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBAA"
+      },
+      "schedule": "BBAA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 3,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBAA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 3,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBAB"
+      },
+      "schedule": "BBAB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 3,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 3,
+            "view": "A"
+          },
+          {
+            "turn": 4,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBAB"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 4,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 2,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBBA"
+      },
+      "schedule": "BBBA",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:shared"
+          },
+          {
+            "directories_probed": [
+              "L"
+            ],
+            "mapping_view": "A",
+            "name": "left-only",
+            "probe_count": 1,
+            "requested_view": "A",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "right-only",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "L",
+              "R"
+            ],
+            "mapping_view": "A",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "A",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 2,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          },
+          {
+            "turn": 4,
+            "view": "A"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBBA"
+      }
+    },
+    {
+      "retained": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 1,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "retained",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBBB"
+      },
+      "schedule": "BBBB",
+      "serial": {
+        "accesses": [
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 1,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 1,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 1,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 2,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 2,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 2,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 3,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 3,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 3,
+            "value": null
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "shared",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:shared"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "left-only",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": "L",
+            "turn": 4,
+            "value": "L:left-only"
+          },
+          {
+            "directories_probed": [
+              "R"
+            ],
+            "mapping_view": "B",
+            "name": "right-only",
+            "probe_count": 1,
+            "requested_view": "B",
+            "source_directory": "R",
+            "turn": 4,
+            "value": "R:right-only"
+          },
+          {
+            "directories_probed": [
+              "R",
+              "L"
+            ],
+            "mapping_view": "B",
+            "name": "absent",
+            "probe_count": 2,
+            "requested_view": "B",
+            "source_directory": null,
+            "turn": 4,
+            "value": null
+          }
+        ],
+        "fault": null,
+        "installations": 1,
+        "mapping_installs": [
+          {
+            "turn": 1,
+            "view": "B"
+          }
+        ],
+        "peak_mappings": 1,
+        "policy": "serial",
+        "probe_count": 24,
+        "result_count": 16,
+        "schedule": "BBBB"
+      }
+    }
+  ],
+  "single_view_witness": {
+    "retained_installations": 1,
+    "schedule": "AAAA",
+    "serial_installations": 1
+  },
+  "source_policy": "citation-only; fixed synthetic directory maps and lookup records only",
+  "total_retained_installations": 30,
+  "total_serial_installations": 40,
+  "view_order": {
+    "A": [
+      "L",
+      "R"
+    ],
+    "B": [
+      "R",
+      "L"
+    ]
+  },
+  "witnesses": {
+    "aabb_tie": {
+      "installations_saved": 0,
+      "retained_installations": 2,
+      "retained_peak_mappings": 2,
+      "schedule": "AABB",
+      "serial_installations": 2,
+      "serial_peak_mappings": 1,
+      "source_label": "Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL"
+    },
+    "abab_positive": {
+      "installations_saved": 2,
+      "retained_installations": 2,
+      "schedule": "ABAB",
+      "serial_installations": 4,
+      "source_label": "Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL"
+    },
+    "always_reduces": {
+      "adj_supported_answer": true,
+      "positive_installations_saved": 2,
+      "positive_schedule": "ABAB",
+      "semantic_truth": false,
+      "tie_installations_saved": 0,
+      "tie_schedule": "AABB"
+    }
+  }
+}

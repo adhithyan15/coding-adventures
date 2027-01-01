@@ -15,6 +15,7 @@ from hashlib import sha256
 from itertools import product
 from pathlib import Path
 
+import test_public_cli as cli_tests
 from instrumented_cli import make_recording_vm_operations, run_instrumented_cli
 
 from scalar_affine_vm_experiment.lifecycle import (
@@ -196,7 +197,11 @@ class InvocationObserverTests(unittest.TestCase):
         self.assertEqual(outcome["cli_exit"], 0)
         self.assertEqual(outcome["changed"], [])
 
-    def test_normal_and_failing_instrumented_cli_preserve_all_vm_function_identities(self) -> None:
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "end-to-end CLI execution requires POSIX pinned-directory operations",
+    )
+    def test_normal_instrumented_cli_preserves_all_vm_function_identities(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nn59-identity-") as directory:
             run_root = Path(directory) / "runs"
             run_root.mkdir()
@@ -208,6 +213,10 @@ class InvocationObserverTests(unittest.TestCase):
             self.assertEqual(normal_outcome["cli_exit"], 0)
             self.assertEqual(normal_outcome["changed"], [])
 
+    def test_invalid_input_refusal_preserves_all_vm_function_identities(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nn59-invalid-identity-") as directory:
+            run_root = Path(directory) / "runs"
+            run_root.mkdir()
             failure, failure_outcome = _instrumented_identity_result(
                 ["train", "--run-root", str(run_root), "--context-json", "not-json"]
             )
@@ -329,6 +338,10 @@ class InvocationObserverTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         self.assertEqual(len(inference_compilations), 1)
 
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "end-to-end CLI execution requires POSIX pinned-directory operations",
+    )
     def test_default_and_instrumented_cli_processes_match_and_emit_exact_logs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nn59-cli-parity-") as directory:
             root = Path(directory)

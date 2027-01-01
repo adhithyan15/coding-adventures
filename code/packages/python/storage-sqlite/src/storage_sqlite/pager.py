@@ -34,6 +34,11 @@ staged in memory. :meth:`commit` does this sequence:
     4. Apply every dirty page to the main file, fsync the main file.
     5. Delete the journal.
 
+The journal's directory entry is synced after step 3 and its removal after
+step 5.  If a step *fails* rather than crashes (disk full, I/O error), the
+pager restores the file from the journal before raising; if it cannot, it
+refuses all further work and leaves the journal for the next :meth:`open`.
+
 A crash anywhere in steps 1–3 leaves a non-finalised journal that
 recovery discards (main file untouched). A crash in step 4 leaves a
 finalised journal that recovery replays, rolling the main file back to
@@ -44,11 +49,25 @@ protocol.
 
 :meth:`rollback` just drops the in-memory dirty-page table. Nothing has
 been written to disk mid-transaction, so there is no journal file to
-clean up on the mid-transaction path.
+clean up on the mid-transaction path.  (The exception: a pager left broken
+by a failed commit retries the restore first.)
 
 :meth:`open` performs crash recovery before returning: if a journal
 file is present, it is replayed (if finalised) or deleted (if not) so
 the main file is consistent before any caller sees it.
+
+**The journal is ``<db>-rjournal``.**  ``<db>-journal`` is sqlite3's name,
+for sqlite3's format.  Sharing it would invite sqlite3 to discard ours, so we
+use our own; and a ``<db>-journal`` found at :meth:`open` or :meth:`create`
+means some other tool has unfinished work, so both refuse with
+:class:`~storage_sqlite.errors.ForeignJournalError`.
+
+**A damaged journal is never applied.** The header and every record carry a
+CRC-32, and the whole journal is verified before the first byte is written to
+the database.  A journal that fails is kept and :meth:`open` raises
+:class:`~storage_sqlite.errors.JournalError`: the database may be half
+applied, so reading it would be worse than refusing.  See
+:meth:`Pager._verify_journal`.
 
 **v1 limitations** (deferred per ``code/specs/storage-sqlite.md``):
 
@@ -67,11 +86,22 @@ from __future__ import annotations
 import contextlib
 import os
 import struct
+import zlib
 from collections import OrderedDict
-from pathlib import Path
 from types import TracebackType
 
-from storage_sqlite.errors import CorruptDatabaseError, JournalError
+from storage_sqlite.errors import (
+    CorruptDatabaseError,
+    ForeignJournalError,
+    JournalError,
+)
+from storage_sqlite.vfs import (
+    DBFile,
+    FileSystem,
+    OsFileSystem,
+    read_exact,
+    write_all,
+)
 
 PAGE_SIZE: int = 4096
 """Default page size.  SQLite supports 512, 1024, 2048, 4096, 8192,
@@ -85,25 +115,75 @@ _VALID_PAGE_SIZES: frozenset[int] = frozenset(
 
 _DEFAULT_CACHE_PAGES: int = 32
 
-# Our rollback journal format. See module docstring for the protocol.
+# Our rollback journal format (version 2). See module docstring for the protocol.
 #
-#   [20-byte header]
-#     0..8   magic      b"RJRNL\\0\\1\\0"   (8 bytes, arbitrary — not SQLite's)
-#     8..12  page_size  u32 BE
-#     12..16 record_cnt u32 BE  (sentinel 0xFFFFFFFF while mid-flight;
-#                                 real count after finalisation)
-#     16..20 initial_size_pages u32 BE  (file size at txn start — used
-#                                        to truncate the main file back
-#                                        on replay)
+#   [28-byte header]
+#     0..8    magic      b"RJRNL\\0\\2\\0"   (8 bytes, arbitrary — not SQLite's)
+#     8..12   page_size  u32 BE
+#     12..16  record_cnt u32 BE  (sentinel 0xFFFFFFFF while mid-flight;
+#                                  real count after finalisation)
+#     16..20  initial_size_pages u32 BE  (file size at txn start — used
+#                                         to truncate the main file back
+#                                         on replay)
+#     20..24  nonce      4 random bytes, new for every journal
+#     24..28  header_crc u32 BE  CRC-32 of bytes 0..24
 #   [each record]
-#     0..4   page_no    u32 BE
-#     4..4 + PAGE_SIZE  original page contents
-_JOURNAL_MAGIC: bytes = b"RJRNL\x00\x01\x00"
-_JOURNAL_HEADER_FMT: str = ">8sIII"
-_JOURNAL_HEADER_SIZE: int = 20
+#     0..4        page_no    u32 BE
+#     4..4+PS     original page contents
+#     4+PS..8+PS  crc        u32 BE  CRC-32 of nonce + page_no + contents
+#
+# CRC-32 catches every single-bit error.  Mixing in the nonce means a record
+# left over from an earlier journal (stale blocks resurfacing after a power
+# cut) does not verify.  SQLite's own journal checksum samples only every
+# 200th byte, so it could not make the first promise; that, and no
+# compatibility with sqlite3's journal, is the trade taken here.
+_JOURNAL_MAGIC: bytes = b"RJRNL\x00\x02\x00"
+_JOURNAL_PREAMBLE_FMT: str = ">8sIII4s"
+_JOURNAL_PREAMBLE_SIZE: int = 24
+_JOURNAL_HEADER_SIZE: int = 28
 _JOURNAL_SENTINEL: int = 0xFFFFFFFF
-_RECORD_PREFIX_FMT: str = ">I"
-_RECORD_PREFIX_SIZE: int = 4
+_NONCE_SIZE: int = 4
+
+
+def _u32(value: int) -> bytes:
+    return struct.pack(">I", value)
+
+
+def _journal_header(
+    page_size: int, record_count: int, initial_size: int, nonce: bytes
+) -> bytes:
+    preamble = struct.pack(
+        _JOURNAL_PREAMBLE_FMT,
+        _JOURNAL_MAGIC,
+        page_size,
+        record_count,
+        initial_size,
+        nonce,
+    )
+    return preamble + _u32(zlib.crc32(preamble))
+
+
+def _journal_record(nonce: bytes, page_no: int, payload: bytes) -> bytes:
+    body = _u32(page_no) + payload
+    return body + _u32(zlib.crc32(nonce + body))
+
+
+def _parse_records(
+    data: bytes, page_size: int, nonce: bytes
+) -> list[tuple[int, bytes]]:
+    """Every record after the header, or :class:`JournalError` if any is bad."""
+    size = 4 + page_size + 4
+    records = []
+    for offset in range(_JOURNAL_HEADER_SIZE, len(data), size):
+        record = data[offset : offset + size]
+        if len(record) < size:
+            raise JournalError("journal record truncated")
+        (page_no,) = struct.unpack_from(">I", record)
+        payload = record[4:-4]
+        if record != _journal_record(nonce, page_no, payload):
+            raise JournalError(f"journal record checksum mismatch (page {page_no})")
+        records.append((page_no, payload))
+    return records
 
 
 class Pager:
@@ -117,9 +197,13 @@ class Pager:
     __slots__ = (
         "_cache",
         "_cache_pages",
+        "_broken",
+        "_broken_recoverable",
         "_closed",
         "_dirty",
         "_f",
+        "_foreign_journal_path",
+        "_fs",
         "_initial_size_pages",
         "_journal_path",
         "_journaled",
@@ -134,9 +218,12 @@ class Pager:
         path: str | os.PathLike[str],
         *,
         cache_pages: int = _DEFAULT_CACHE_PAGES,
+        fs: FileSystem | None = None,
     ) -> None:
+        self._fs: FileSystem = fs if fs is not None else OsFileSystem()
         self._path: str = str(path)
-        self._journal_path: str = self._path + "-journal"
+        self._journal_path: str = self._path + "-rjournal"
+        self._foreign_journal_path: str = self._path + "-journal"
         self._cache_pages: int = cache_pages
         # Opened lazily in ``create`` / ``open``.
         self._f = None  # type: ignore[assignment]
@@ -148,6 +235,10 @@ class Pager:
         self._journaled: set[int] = set()
         self._originals: dict[int, bytes] = {}
         self._closed: bool = False
+        # Set when a commit failed and the file could not be put back.  See
+        # :meth:`commit`.
+        self._broken: str | None = None
+        self._broken_recoverable: bool = False
 
     # ------------------------------------------------------------------
     # Public surface properties.
@@ -176,6 +267,7 @@ class Pager:
         *,
         page_size: int = PAGE_SIZE,
         cache_pages: int = _DEFAULT_CACHE_PAGES,
+        fs: FileSystem | None = None,
     ) -> Pager:
         """Create a fresh zero-page file and return a pager over it.
 
@@ -193,11 +285,18 @@ class Pager:
             raise ValueError(
                 f"page_size must be one of {sorted(_VALID_PAGE_SIZES)}, got {page_size}"
             )
-        p = Path(path)
-        if p.exists():
-            raise FileExistsError(f"refusing to overwrite existing file: {p}")
-        p.touch()
-        pager = cls(p, cache_pages=cache_pages)
+        pager = cls(path, cache_pages=cache_pages, fs=fs)
+        if pager._fs.exists(pager._path):
+            raise FileExistsError(
+                f"refusing to overwrite existing file: {pager._path}"
+            )
+        pager._refuse_foreign_journal()
+        # A journal with no database belongs to a file that no longer exists;
+        # replaying it into the new one would invent contents.
+        if pager._fs.exists(pager._journal_path):
+            pager._fs.remove(pager._journal_path)
+            pager._fs.sync_dir(pager._journal_path)
+        pager._fs.open(pager._path, create=True, exclusive=True).close()
         pager._open_file(page_size=page_size)
         return pager
 
@@ -207,6 +306,7 @@ class Pager:
         path: str | os.PathLike[str],
         *,
         cache_pages: int = _DEFAULT_CACHE_PAGES,
+        fs: FileSystem | None = None,
     ) -> Pager:
         """Open an existing file. Replays a hot journal if present.
 
@@ -216,59 +316,58 @@ class Pager:
         write the header immediately so subsequent opens detect the correct
         size.
         """
-        p = Path(path)
-        if not p.exists():
-            raise FileNotFoundError(str(p))
-        pager = cls(p, cache_pages=cache_pages)
+        pager = cls(path, cache_pages=cache_pages, fs=fs)
+        if not pager._fs.exists(pager._path):
+            raise FileNotFoundError(pager._path)
         pager._open_file()
         return pager
 
-    def _open_file(self, page_size: int = PAGE_SIZE) -> None:
-        file_size = os.path.getsize(self._path)
-
-        if file_size >= 18:
-            # Read the magic + page-size field via a short-lived probe handle
-            # that is closed before self._f is opened.  Using self._f for this
-            # read would fill Python's read-ahead buffer with the first page's
-            # data; after an external truncation, seek(0)+read(page_size) on a
-            # buffered handle serves from that buffer instead of going to the
-            # OS, masking short-read detection (observed on macOS).
-            with open(self._path, "rb") as _probe:
-                magic = _probe.read(18)
-            _SQLITE_MAGIC = b"SQLite format 3\x00"
-            if magic[:16] == _SQLITE_MAGIC:
-                (encoded,) = struct.unpack(">H", magic[16:18])
-                actual = 65536 if encoded == 1 else encoded
-                if actual not in _VALID_PAGE_SIZES:
-                    raise CorruptDatabaseError(
-                        f"invalid page size in database header: {actual}"
-                    )
-                self._page_size = actual
-            else:
-                # Raw file without a proper header — use the caller-supplied
-                # default (only reached in tests or when creating non-schema pagers).
-                self._page_size = page_size
-        else:
-            # Fresh / empty file: use the caller-supplied default.
-            self._page_size = page_size
-
-        # Open self._f only after the probe so its read-ahead buffer starts
-        # empty — guarantees that _read_from_main always goes to the OS.
-        self._f = open(self._path, "r+b")  # noqa: SIM115 — lifetime is the pager
-
-        if file_size % self._page_size != 0:
-            self._f.close()
-            raise CorruptDatabaseError(
-                f"file size {file_size} is not a multiple of page size {self._page_size}"
+    def _refuse_foreign_journal(self) -> None:
+        """Fail closed on a journal we did not write and cannot read."""
+        if self._fs.exists(self._foreign_journal_path):
+            raise ForeignJournalError(
+                f"{self._foreign_journal_path} exists: another tool (sqlite3, or "
+                "an older version of this package) left a journal. Resolve it "
+                "with that tool first; it has not been read or changed."
             )
+
+    def _open_file(self, page_size: int = PAGE_SIZE) -> None:
+        self._refuse_foreign_journal()
+        self._f = self._fs.open(self._path)
+        try:
+            self._page_size = self._probe_page_size(page_size)
+            # Recover *first*: a hot journal must be resolved before any
+            # caller reads a page, and a crash half way through appending
+            # pages leaves a length that only recovery can repair.
+            if self._fs.exists(self._journal_path):
+                self._recover()
+            file_size = self._f.size()
+            if file_size % self._page_size != 0:
+                raise CorruptDatabaseError(
+                    f"file size {file_size} is not a multiple of "
+                    f"page size {self._page_size}"
+                )
+        except BaseException:
+            self._f.close()
+            raise
         self._size_pages = file_size // self._page_size
         self._initial_size_pages = self._size_pages
 
-        # Recover before returning: a hot journal must be resolved before
-        # any caller reads a page, or they might see a partially-committed
-        # main file.
-        if os.path.exists(self._journal_path):
-            self._recover()
+    def _probe_page_size(self, default: int) -> int:
+        """Page size from the database header, or *default* if there is none."""
+        assert self._f is not None
+        magic = read_exact(self._f, 0, 18)
+        if len(magic) < 18 or magic[:16] != b"SQLite format 3\x00":
+            # Fresh, or a raw file without a proper header (tests, non-schema
+            # pagers).
+            return default
+        (encoded,) = struct.unpack(">H", magic[16:18])
+        actual = 65536 if encoded == 1 else encoded
+        if actual not in _VALID_PAGE_SIZES:
+            raise CorruptDatabaseError(
+                f"invalid page size in database header: {actual}"
+            )
+        return actual
 
     # ------------------------------------------------------------------
     # Transaction-level operations.
@@ -281,7 +380,7 @@ class Pager:
         the same transaction), then the LRU cache, then falls through to
         the main file.
         """
-        self._assert_open()
+        self._assert_usable()
         self._check_page_no(page_no)
 
         if page_no in self._dirty:
@@ -304,7 +403,7 @@ class Pager:
         are snapshotted so the journal can restore them on a crashed
         commit.
         """
-        self._assert_open()
+        self._assert_usable()
         self._check_page_no(page_no)
         if len(data) != self._page_size:
             raise ValueError(f"data must be exactly {self._page_size} bytes, got {len(data)}")
@@ -327,7 +426,7 @@ class Pager:
         dirty-page table, so subsequent reads see a defined state. The
         page number is one past the current size.
         """
-        self._assert_open()
+        self._assert_usable()
         self._size_pages += 1
         new_no = self._size_pages
         self._dirty[new_no] = b"\x00" * self._page_size
@@ -340,22 +439,38 @@ class Pager:
         case. Callers can call ``commit`` freely at transaction
         boundaries regardless of whether anything was actually written.
         """
-        self._assert_open()
+        self._assert_usable()
         if not self._dirty:
             return
 
+        # Phase 1: the journal.  The database file has not been touched, so a
+        # failure here only needs the half-written journal thrown away.
         try:
             self._write_journal()
+        except BaseException:
+            with contextlib.suppress(Exception):
+                self._drop_journal()
+            raise
+
+        # Phase 2: the database.  From the first write until the journal is
+        # removed, the file may be a mixture of old and new pages.
+        try:
             self._apply_dirty_to_main()
             # The journal becoming unlinked is the "this transaction
             # committed" signal. A crash before this point → recovery
             # replays. A crash after → nothing to replay.
-            os.remove(self._journal_path)
-        except Exception:
-            # Leave state as-is; the caller must rollback or close. We
-            # don't attempt a partial cleanup because the journal /
-            # main-file state could be anywhere between "untouched" and
-            # "fully applied" and guessing wrong would corrupt the file.
+            self._fs.remove(self._journal_path)
+        except BaseException:
+            self._restore_after_failed_commit()
+            raise
+
+        try:
+            self._fs.sync_dir(self._journal_path)
+        except BaseException:
+            # The journal is gone, so there is nothing to restore from, and we
+            # cannot tell whether its removal will survive a power cut.
+            self._broken = "the outcome of the last commit is unknown; reopen"
+            self._broken_recoverable = False
             raise
 
         # Success: the txn boundary moves forward.
@@ -376,8 +491,18 @@ class Pager:
         self._journaled.clear()
 
     def rollback(self) -> None:
-        """Discard every pending write. No disk I/O."""
+        """Discard every pending write.
+
+        Normally no disk I/O.  After a commit that failed and could not be
+        undone, this retries the undo and raises if it still cannot.
+        """
         self._assert_open()
+        if self._broken is not None:
+            if not self._broken_recoverable:
+                raise JournalError(f"pager needs recovery: {self._broken}")
+            self._replay_journal()
+            self._drop_journal()
+            self._broken = None
         # Evict any dirty pages from the cache before clearing dirty, so
         # subsequent reads see the *committed* state (from the last commit
         # or the initial file contents) rather than the discarded dirty
@@ -446,8 +571,7 @@ class Pager:
         if page_no > self._initial_size_pages:
             return b"\x00" * self._page_size
         assert self._f is not None
-        self._f.seek((page_no - 1) * self._page_size)
-        data = self._f.read(self._page_size)
+        data = read_exact(self._f, (page_no - 1) * self._page_size, self._page_size)
         if len(data) != self._page_size:
             raise CorruptDatabaseError(
                 f"short read: page {page_no} returned {len(data)} bytes"
@@ -464,6 +588,27 @@ class Pager:
         if self._closed:
             raise RuntimeError("pager is closed")
 
+    def _assert_usable(self) -> None:
+        self._assert_open()
+        if self._broken is not None:
+            raise JournalError(f"pager needs recovery: {self._broken}")
+
+    def _restore_after_failed_commit(self) -> None:
+        """Put the database file back, or refuse all further work.
+
+        The alternative — carrying on with a half-applied file — is how a
+        transaction becomes permanent by accident: the next commit would
+        overwrite the only journal able to undo it.  So the pager is marked
+        broken *before* the attempt, and only a complete restore clears that.
+        The original error is left to propagate.
+        """
+        self._broken = "a commit failed part way; the journal is kept"
+        self._broken_recoverable = True
+        with contextlib.suppress(Exception):
+            self._replay_journal()
+            self._drop_journal()
+            self._broken = None
+
     # ---- Journal write path (commit side). ----
 
     def _write_journal(self) -> None:
@@ -478,34 +623,30 @@ class Pager:
         # finalised header — recovery for such a journal is a no-op but
         # the presence of *any* journal file on disk during the apply
         # phase is what makes the commit atomic.
-        with open(self._journal_path, "wb") as j:
-            j.write(
-                struct.pack(
-                    _JOURNAL_HEADER_FMT,
-                    _JOURNAL_MAGIC,
-                    self._page_size,
-                    _JOURNAL_SENTINEL,
-                    self._initial_size_pages,
+        nonce = self._fs.random_bytes(_NONCE_SIZE)
+        j = self._fs.open(self._journal_path, create=True, journal_of=self._path)
+        try:
+            j.truncate(0)
+            def header(record_count: int) -> bytes:
+                return _journal_header(
+                    self._page_size, record_count, self._initial_size_pages, nonce
                 )
-            )
+
+            write_all(j, 0, header(_JOURNAL_SENTINEL))
+            offset = _JOURNAL_HEADER_SIZE
             for page_no in sorted(self._originals):
-                j.write(struct.pack(_RECORD_PREFIX_FMT, page_no))
-                j.write(self._originals[page_no])
-            j.flush()
-            os.fsync(j.fileno())
+                record = _journal_record(nonce, page_no, self._originals[page_no])
+                write_all(j, offset, record)
+                offset += len(record)
+            j.sync()
             # Finalise: rewrite header with the real record count.
-            j.seek(0)
-            j.write(
-                struct.pack(
-                    _JOURNAL_HEADER_FMT,
-                    _JOURNAL_MAGIC,
-                    self._page_size,
-                    len(self._originals),
-                    self._initial_size_pages,
-                )
-            )
-            j.flush()
-            os.fsync(j.fileno())
+            write_all(j, 0, header(len(self._originals)))
+            j.sync()
+        finally:
+            j.close()
+        # The journal's *name* must be durable too before the database is
+        # touched, or a power cut could leave a half-applied file and no journal.
+        self._fs.sync_dir(self._journal_path)
 
     def _apply_dirty_to_main(self) -> None:
         """Write every dirty page to the main file and fsync."""
@@ -513,69 +654,148 @@ class Pager:
         # Sort for deterministic on-disk write order — makes tests and
         # golden-file diffs behave predictably.
         for page_no in sorted(self._dirty):
-            self._f.seek((page_no - 1) * self._page_size)
-            self._f.write(self._dirty[page_no])
+            write_all(self._f, (page_no - 1) * self._page_size, self._dirty[page_no])
         # Shrink if this txn allocated pages that rollback later undid —
         # _size_pages at this point is the *committed* size.
         self._f.truncate(self._size_pages * self._page_size)
-        self._f.flush()
-        os.fsync(self._f.fileno())
+        self._f.sync()
 
     # ---- Crash recovery (open path). ----
 
     def _recover(self) -> None:
         """Replay or discard a hot journal left by a crashed writer."""
-        try:
-            with open(self._journal_path, "rb") as j:
-                header = j.read(_JOURNAL_HEADER_SIZE)
-                if len(header) < _JOURNAL_HEADER_SIZE:
-                    # Partial header → commit never began → discard.
-                    header = None
-                else:
-                    magic, page_size, record_count, initial_size = struct.unpack(
-                        _JOURNAL_HEADER_FMT, header
-                    )
-                    if magic != _JOURNAL_MAGIC:
-                        raise JournalError(f"bad journal magic: {magic!r}")
-                    if page_size != self._page_size:
-                        raise JournalError(
-                            f"journal page size {page_size} != main {self._page_size}"
-                        )
+        self._replay_journal()
+        # The journal is closed by now — Windows refuses to remove a file that
+        # is still open elsewhere. Partial header, aborted commit, and
+        # successful replay all converge here.
+        self._drop_journal()
 
-                if header is not None and record_count != _JOURNAL_SENTINEL:
-                    # Finalised: replay every record to undo the partial
-                    # application on main. (record_count == _JOURNAL_SENTINEL
-                    # means the commit aborted mid-flight — main is still
-                    # pre-txn, so there is nothing to replay.)
-                    assert self._f is not None
-                    for _ in range(record_count):
-                        prefix = j.read(_RECORD_PREFIX_SIZE)
-                        if len(prefix) < _RECORD_PREFIX_SIZE:
-                            raise JournalError("journal record prefix truncated")
-                        (page_no,) = struct.unpack(_RECORD_PREFIX_FMT, prefix)
-                        payload = j.read(self._page_size)
-                        if len(payload) < self._page_size:
-                            raise JournalError("journal record payload truncated")
-                        self._f.seek((page_no - 1) * self._page_size)
-                        self._f.write(payload)
-                    # Truncate main back to the pre-txn size so any pages
-                    # allocated during the failed txn disappear.
-                    self._f.truncate(initial_size * self._page_size)
-                    self._f.flush()
-                    os.fsync(self._f.fileno())
-                    self._size_pages = initial_size
-                    self._initial_size_pages = initial_size
+    def _replay_journal(self) -> None:
+        """Restore the database from the journal. Idempotent; keeps the journal."""
+        try:
+            journal = self._fs.open(self._journal_path, journal_of=self._path)
+            try:
+                plan = self._verify_journal(journal)
+            finally:
+                journal.close()
+            if plan is None:
+                return
+            # Nothing is written until the whole journal has been verified.
+            records, initial_size, page_size = plan
+            assert self._f is not None
+            for page_no, payload in records:
+                write_all(self._f, (page_no - 1) * page_size, payload)
+            # Truncate main back to the pre-txn size so any pages allocated
+            # during the failed txn disappear.
+            self._f.truncate(initial_size * page_size)
+            self._f.sync()
         except JournalError:
             raise
         except OSError as e:
             raise JournalError(f"journal recovery failed: {e}") from e
 
-        # `j` is closed by now — Windows refuses to remove a file that is
-        # still open elsewhere, so the drop must happen after the `with`
-        # block above, in every case (partial header, aborted commit, and
-        # successful replay all converge here).
-        self._drop_journal()
+    def _verify_journal(
+        self, journal: DBFile
+    ) -> tuple[list[tuple[int, bytes]], int, int] | None:
+        """Decide what a journal's bytes entitle us to do.
+
+        Only the header is read at first.  The rest is read once the header
+        has said how long the file should be and that length is no more than
+        the database could need, so a huge or lying file costs 28 bytes.
+
+        Returns ``(records, initial_size_pages, page_size)`` to replay, or
+        ``None`` if the journal is provably harmless to discard.  Anything
+        else raises :class:`JournalError`, leaving both files as they are.
+
+        ==================================  ===============================
+        journal                             verdict
+        ==================================  ===============================
+        shorter than a header               discard (commit never began)
+        header all zeroes                   discard (SQLite's "not hot")
+        wrong magic                         refuse
+        bad header checksum, database       discard (a torn header write;
+        already equals every record         there is nothing to undo)
+        bad header checksum otherwise       refuse
+        count is the sentinel               discard (never finalised)
+        more records than database pages    refuse
+        finalised, every check passes       replay
+        finalised, any check fails          refuse
+        ==================================  ===============================
+        """
+        size = journal.size()
+        header = read_exact(journal, 0, _JOURNAL_HEADER_SIZE)
+        if len(header) < _JOURNAL_HEADER_SIZE or not any(header):
+            return None
+        magic, page_size, record_count, initial_size, nonce = struct.unpack_from(
+            _JOURNAL_PREAMBLE_FMT, header
+        )
+        if magic != _JOURNAL_MAGIC:
+            raise JournalError(f"bad journal magic: {magic!r}")
+        if header[_JOURNAL_PREAMBLE_SIZE:] != _u32(
+            zlib.crc32(header[:_JOURNAL_PREAMBLE_SIZE])
+        ):
+            # The count is not to be trusted here; bound the read by the
+            # database, which must be exactly its pre-transaction length.
+            assert self._f is not None
+            if (
+                page_size == self._page_size
+                and self._f.size() == initial_size * page_size
+                and size <= _JOURNAL_HEADER_SIZE + initial_size * (page_size + 8)
+                and self._database_matches(
+                    read_exact(journal, 0, size), page_size, initial_size, nonce
+                )
+            ):
+                return None
+            raise JournalError("journal header checksum mismatch")
+        if page_size not in _VALID_PAGE_SIZES:
+            raise JournalError(f"journal page size {page_size} is invalid")
+        assert self._f is not None
+        has_header = read_exact(self._f, 0, 16) == b"SQLite format 3\x00"
+        # A database that was being created has no page size of its own yet.
+        if (has_header or initial_size) and page_size != self._page_size:
+            raise JournalError(
+                f"journal page size {page_size} != main {self._page_size}"
+            )
+        if record_count == _JOURNAL_SENTINEL:
+            # The commit aborted mid-flight — main is still pre-txn, so there
+            # is nothing to replay.
+            return None
+        # Every journaled page existed before the transaction, and a commit
+        # never shortens the file below that.
+        if record_count > min(initial_size, self._f.size() // page_size):
+            raise JournalError("journal names more pages than the database holds")
+        if size != _JOURNAL_HEADER_SIZE + record_count * (page_size + 8):
+            raise JournalError("journal is truncated or has trailing bytes")
+        data = read_exact(journal, 0, size)
+        if len(data) != size:
+            raise JournalError("journal record truncated")
+        records = _parse_records(data, page_size, nonce)
+        pages = [page_no for page_no, _ in records]
+        if len(set(pages)) != len(pages) or not all(
+            1 <= page_no <= initial_size for page_no in pages
+        ):
+            raise JournalError("journal names a page twice or out of range")
+        return records, initial_size, page_size
+
+    def _database_matches(
+        self, data: bytes, page_size: int, initial_size: int, nonce: bytes
+    ) -> bool:
+        """Whether the database is already exactly what the journal would restore.
+
+        The caller has checked the page size and the database's length.
+        """
+        assert self._f is not None
+        try:
+            records = _parse_records(data, page_size, nonce)
+        except JournalError:
+            return False
+        return all(
+            1 <= page_no <= initial_size
+            and read_exact(self._f, (page_no - 1) * page_size, page_size) == payload
+            for page_no, payload in records
+        )
 
     def _drop_journal(self) -> None:
         with contextlib.suppress(FileNotFoundError):
-            os.remove(self._journal_path)
+            self._fs.remove(self._journal_path)
+            self._fs.sync_dir(self._journal_path)

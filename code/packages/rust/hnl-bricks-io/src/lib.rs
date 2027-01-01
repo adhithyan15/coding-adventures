@@ -5,7 +5,8 @@
 //! (`uart-tx`, `timer`, `pwm`, ...).  So far it holds `vga-timing` (slice B14), the line and frame
 //! counters that make `hsync`, `vsync` and `active`, and the three port bricks of slice B4:
 //! **`port-latch`** (an output register), **`input-sync`** (the two-flop synchroniser) and
-//! **`gpio`** (both, plus a direction register and a small register map).
+//! **`gpio`** (both, plus a direction register and a small register map).  Slice B9 adds
+//! **`reset-sync`**: assert a reset at once, release it on a clock edge.
 //!
 //! Dependency direction: `gate-netlist-format` <- `hnl-builder` <- `hnl-bricks-comb` <-
 //! `hnl-bricks-mem` <- `hnl-bricks-io`.  `port-latch` is the `register` of `hnl-bricks-mem`, and
@@ -21,11 +22,13 @@ pub mod capabilities;
 mod gpio;
 mod input_sync;
 mod port_latch;
+mod reset_sync;
 mod vga_timing;
 
 pub use gpio::*;
 pub use input_sync::*;
 pub use port_latch::*;
+pub use reset_sync::*;
 pub use vga_timing::*;
 
 use hnl_builder::{BuildError, NetlistBuilder};

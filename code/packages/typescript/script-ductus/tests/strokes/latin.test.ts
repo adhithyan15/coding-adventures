@@ -27,7 +27,8 @@
 // pen going back the way it came) is skipped: it has no sense of rotation.
 // ---------------------------------------------------------------------------
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "../support/expect.ts";
 import { verifiedLetterFont } from "../../src/scriptdata";
 import {
   DUCTUS,

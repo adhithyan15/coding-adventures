@@ -105,7 +105,7 @@ permissions:
 # repository, and almost no job reads it. Non-cone mode is required: cone mode
 # cannot express "everything except this directory". The 2.4 MB _fonts folder
 # stays because rust/font-subset, glyph-parser and pdf read it. Jobs that do read
-# the corpus keep a full checkout: the contracts job always, and the build job
+# the corpus keep a full checkout: selected contracts-job steps and the build job
 # when the human-language-corpus gate fires. See code/specs/ci-gate-registry.md.
 #
 # Every third-party Python package resolves to the version, and sha256 hash,
@@ -169,10 +169,14 @@ jobs:
       needs_mosaic_qt_runtime: ${{ steps.mosaic-qt-runtime.outputs.required }}
       needs_mosaic_flutter_runtime: ${{ steps.mosaic-flutter-runtime.outputs.required }}
       needs_mosaic_compose_runtime: ${{ steps.mosaic-compose-runtime.outputs.required }}
+      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}
+      mosaic_capability_crates: ${{ steps.mosaic-capability.outputs.crates }}
       diff_base: ${{ steps.diff-base.outputs.base }}
       is_main: ${{ steps.detect-main.outputs.is_main }}
       full_build: ${{ steps.detect-main.outputs.full_build }}
       cross_os_full: ${{ steps.detect-main.outputs.cross_os_full }}
+      contracts_required: ${{ steps.metadata-scope.outputs.required }}
+      metadata_diff_base: ${{ steps.metadata-scope.outputs.base }}
       build_shards: ${{ steps.detect.outputs.build_shards }}
       pr_sharded: ${{ steps.detect.outputs.pr_sharded }}
       windows_pr_sharded: ${{ steps.detect.outputs.windows_pr_sharded }}
@@ -475,6 +479,53 @@ jobs:
             echo "cross_os_full=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Select metadata contracts
+        id: metadata-scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TREE_REV: ${{ github.sha }}
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          DAILY: ${{ steps.detect-main.outputs.cross_os_full }}
+          FORCED: ${{ steps.detect-main.outputs.full_build }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "required=$DAILY" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$FORCED" = "true" ] || { [ "$EVENT_NAME" != "pull_request" ] && [ "$EVENT_NAME" != "push" ]; }; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE="${PR_BASE_SHA:-$DIFF_BASE}"
+          BASE="$(git rev-parse --verify --end-of-options "$BASE^{commit}" 2>/dev/null || true)"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # A candidate edit to the selector or guard must never get to decide
+          # whether its own gate runs. Admit only top-level Markdown paths.
+          if [ -z "$BASE" ] || ! git diff --quiet --no-renames --no-ext-diff --no-textconv \
+            "$BASE" HEAD -- . ':(exclude,glob)code/specs/*.md'; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          selection="$(env -u GITHUB_OUTPUT python3 code/scripts/metadata_contract_scope.py --base "$BASE")"
+          case "$selection" in
+            required=true) printf '%s\n' "$selection" >> "$GITHUB_OUTPUT" ;;
+            required=false)
+              # This fast path may omit the contracts job only if its existing
+              # first-parent VOS guard also passes. A failure or refused history
+              # keeps that required job scheduled, where the exact guard command
+              # below runs with its normal failure status and full history.
+              if [ "$EVENT_NAME" = "pull_request" ] && ! python3 code/scripts/vos_results_guard.py \
+                --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"; then
+                echo "required=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "required=false" >> "$GITHUB_OUTPUT"
+              fi ;;
+            *) echo "::error::metadata selector returned an invalid result"; exit 1 ;;
+          esac
+
       - name: Detect needed languages and emit build plan
         id: detect
         shell: bash
@@ -675,6 +726,31 @@ jobs:
             build-plan.json \
             --repo-root . \
             --diff-base "${{ steps.diff-base.outputs.base }}" >> "$GITHUB_OUTPUT"
+
+      # CI-S18: which crates the capability gate must look at, taken from the
+      # changed files. A full build of main reconciles all of them. No cargo
+      # here.
+      - name: Select Mosaic capability checks
+        id: mosaic-capability
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          RECONCILE: ${{ steps.detect-main.outputs.full_build == 'true' && steps.detect-main.outputs.is_main == 'true' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"
 
       - name: Detect Mosaic Compose runtime acceptance
         id: mosaic-compose-runtime
@@ -1153,17 +1229,16 @@ jobs:
           package-manager-cache: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          enable-cache: false
 
       - name: Install Python contract dependencies
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       - name: Set up Rust for ADJ stdlib contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -1335,16 +1410,9 @@ jobs:
   # exists to do — and nothing later in `detect` depends on any of it. Moving it
   # here lets `build` start as soon as the plan is ready.
   #
-  # The job itself stays unconditional, because several of these checks are
-  # genuinely repo-wide invariants (portfolio aggregates are computed from
-  # `git ls-files` across every language bucket, so any package added or
-  # renamed anywhere changes the answer). Package parity is deliberately
-  # not one of them: it is tracked in GitHub Issues, not gated here. What
-  # IS gated is the expensive minority: two
-  # cargo builds, a cgroup-scoped provenance verification, the build-tool
-  # conformance corpus, and the capability-cage Go/Rust suites. On a change that
-  # touches none of them this job does about a minute of cheap Python instead of
-  # six minutes of everything.
+  # Detect skips the repo-wide metadata validation step for standalone prose
+  # edits and selects it on the daily 00:00 UTC schedule. Shared inventories,
+  # workflow policy and metadata inputs also get validation before merge.
   contracts:
     name: Repo-wide metadata contracts
     needs: detect
@@ -1355,6 +1423,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    outputs:
+      metadata_contracts_result: ${{ steps.metadata-contracts.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1369,12 +1439,14 @@ jobs:
 
       # The detect job checks the repository out without the human-languages
       # corpus (about 60% of it), so it cannot scan that directory. This job
-      # always has the whole tree, on every event, so the corpus keeps the same
-      # double-encoding check it had when detect scanned the full tree.
+      # has the whole tree whenever its shared metadata selector is true,
+      # including on corpus edits.
       - name: Reject double-encoded UTF-8 in the human-languages corpus
+        if: needs.detect.outputs.contracts_required == 'true'
         run: python3 code/scripts/check_mojibake.py code/learning/human-languages
 
       - name: Set up Go
+        if: needs.detect.outputs.contracts_required == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.1'
@@ -1382,11 +1454,12 @@ jobs:
 
       - name: Set up Rust for ADJ and capability-cage contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
       - name: Install Python contract dependencies
+        if: needs.detect.outputs.contracts_required == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       # The repository-source-input boundary lists every package with some
@@ -1399,6 +1472,7 @@ jobs:
       # from the tree with the same function the corpus test uses and takes
       # about five seconds. If it fails, run the command in its message.
       - name: Verify the repository-source-input boundary is in sync
+        if: needs.detect.outputs.contracts_required == 'true'
         run: python3 code/scripts/build_tool_conformance.py sync-boundary --check
 
       # `DOC_SHARD_PLANS` now names a document outside human-languages
@@ -1408,14 +1482,15 @@ jobs:
       # only that Rust package never sets `books`, so the plan would have been
       # governed by a check that cannot run on any PR able to break it.
       #
-      # This job has `needs: detect` but no `if:`, so it runs on every pull
-      # request. That is the property being relied on.
+      # A change to shards anywhere in the repository still selects this job.
       - name: Set up Node for the document-shard registry
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '22.23.5'
 
       - name: Verify sharded documents rebuild
+        if: needs.detect.outputs.contracts_required == 'true'
         run: |
           set -euo pipefail
           cd code/packages/typescript/human-language-data
@@ -1436,25 +1511,27 @@ jobs:
           npm run check:doc-shards --silent
 
       - name: Verify Cargo lockfiles are current
+        if: needs.detect.outputs.contracts_required == 'true'
         # Every Cargo root that resolves a crates.io (or git) package commits
         # its Cargo.lock; see code/scripts/cargo_lockfiles.py. Lives in this
-        # job because it has no `if:`: a native-extension crate under
+        # job because a native-extension crate under
         # python/ruby/elixir may trip none of the Rust needs_* outputs. The
         # script installs the exact rust version pinned in mise.toml itself.
         # Pull requests check only roots whose manifests (or path-dependency
-        # manifests) changed; pushes check every root. A failure prints the
-        # exact `cargo update --workspace` to run.
+        # manifests) changed. Main pushes, daily reconciliation and manual runs
+        # check every root. A failure prints the exact `cargo update --workspace` to run.
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            python3 code/scripts/cargo_lockfiles.py check
-          else
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             python3 code/scripts/cargo_lockfiles.py check --changed-since origin/main
+          else
+            python3 code/scripts/cargo_lockfiles.py check
           fi
       # `python_pins.py check` shells out to `uv pip compile`, so this job needs uv.
       - name: Install uv for the Python pin check
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.detect.outputs.contracts_required == 'true'
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
 
@@ -1481,11 +1558,44 @@ jobs:
           TREE_REV: ${{ github.sha }}
         run: python3 code/scripts/vos_results_guard.py --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"
 
+      # CI-S18 (#22274): runs only for affected Mosaic crates, or on a full
+      # build of main. Otherwise it shows as skipped, which is not a pass; the
+      # selector in `detect` prints why.
+      - name: Mosaic capability gate
+        if: needs.detect.outputs.mosaic_capability_mode != 'none'
+        env:
+          MODE: ${{ needs.detect.outputs.mosaic_capability_mode }}
+          CRATES: ${{ needs.detect.outputs.mosaic_capability_crates }}
+        run: |
+          set -euo pipefail
+          gate=code/scripts/mosaic_capability_policy.py
+          case "$MODE" in
+            crates)
+              # One argument: the gate splits it, so the shell never does.
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+            full)
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            reconcile)
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            *)
+              echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
+              exit 1 ;;
+          esac
+
       - name: Verify repo-wide metadata contracts
+        id: metadata-contracts
+        if: needs.detect.outputs.contracts_required == 'true'
+        env:
+          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}
         run: |
           # The inventory is pinned to cb60dc and the checker also verifies
           # that committed audited inputs at HEAD still match that subject.
-          # Run this on the unconditional metadata path so inventory/checker
+          # Run this on the selected metadata path so inventory/checker
           # edits cannot bypass the semantic controls.
           python3 code/scripts/validate_dsp_filter_assurance_inventory.py --repo-root . --self-test
           # `lessons.d/` is one file per lesson so concurrent PRs cannot
@@ -1680,19 +1790,12 @@ jobs:
           python3 code/scripts/ct_compare_conformance.py
           python3 code/scripts/ct_compare_tfv.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_ct_compare_tfv.py'
-          # TF01: the bootstrap harness's self-corpus and its independent
-          # reference. The crate's BUILD runs the validator too, but only when
-          # the build tool selects the crate; this keeps it always on.
-          python3 code/scripts/bootstrap_harness_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_bootstrap_harness_conformance.py'
+          # The TF01 bootstrap harness and VER06 fuzz-v1 validators run from
+          # python/test-bootstrap's BUILD files, including on the daily build.
           # VER05 pbt-v1 conformance runs at package level from
           # python/test-bootstrap's BUILD files; the build tool selects
           # that package when the pbt-v1 corpus, the validator, its
           # tests, or tfv.py change (issue #21974).
-          # VER06: the coverage-guided fuzz engine's conformance corpus (fuzz-v1) and its
-          # independent reference.
-          python3 code/scripts/fuzz_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_fuzz_conformance.py'
           # rng spec v2 conformance runs at package level from python/rng's
           # BUILD files; the build tool selects that package when the rng-v1
           # corpus, the validator, or its tests change (issue #21974).
@@ -1726,6 +1829,8 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_setup_lua.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_verify_gradle_wrapper_jar.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_workflows_drop_checkout_credentials.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_gh_pages.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_forme_pages.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_vos_capacity_full_workflow.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_vos_results_guard.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_phy00_phy01_fixtures.py'
@@ -1737,6 +1842,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_metadata_contract_scope.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_main_catch_up_diff_base.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'
@@ -1779,11 +1885,13 @@ jobs:
           cargo test -p capability-cage --manifest-path code/packages/rust/Cargo.toml
 
       - name: Set up Python for language frontend oracle replay
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.13.17'
 
       - name: Verify language frontend neutral fixtures
+        if: needs.detect.outputs.contracts_required == 'true'
         run: |
           python -c 'import sys; assert sys.version_info >= (3, 13)'
           python -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
@@ -1986,10 +2094,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2006,7 +2113,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2052,10 +2159,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2072,7 +2178,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2118,10 +2224,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2138,7 +2243,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2191,10 +2296,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2211,7 +2315,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2693,7 +2797,7 @@ jobs:
           sdk: '3.12.2'
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2764,7 +2868,7 @@ jobs:
 
       - name: Set up Rust for the native macOS product
         if: runner.os == 'macOS'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # rust-toolchain action
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: '1.95.0'
 
@@ -2773,20 +2877,14 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true
@@ -3220,7 +3318,7 @@ jobs:
       # Every lane builds a Rust engine. cargo-ndk and the Android targets
       # are added by the Android steps themselves.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -4783,6 +4881,54 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: build-plan
+
+      - name: Select Forme host setup for this shard
+        id: forme-host-setup
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLATFORM: linux
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform "$PLATFORM" \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Delegate Forme sandbox cgroup v2 root
+        if: runner.os == 'Linux' && (needs.detect.outputs.run_build_linux_os_suites == 'true' || steps.forme-host-setup.outputs.linux_cgroup_required == 'true')
+        run: |
+          test -f /sys/fs/cgroup/cgroup.controllers
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sudo mkdir -p \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/runner
+          sudo chown "$(id -u):$(id -g)" \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
+            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
+            /sys/fs/cgroup/forme-sandbox/runner \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
+          test -w /sys/fs/cgroup/forme-sandbox
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          for controller in cpu memory pids; do
+            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
+            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          done
+
       - name: Diagnose tracked root Cargo config after checkout (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         shell: pwsh
@@ -4908,6 +5054,22 @@ jobs:
           python-version: '3.13.17'
           allow-prereleases: true
 
+      - name: Select Forme MSVC setup for this worker
+        id: forme-windows-host-setup
+        if: runner.os == 'Windows' && (needs.detect.outputs.full_build == 'true' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform windows \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
       - name: Verify Linux Swift symlink test actually runs
         if: runner.os == 'Linux' && needs.detect.outputs.needs_swift == 'true'
         shell: bash
@@ -4942,10 +5104,9 @@ jobs:
 
       - name: Install uv
         if: needs.detect.outputs.needs_python == 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       # ── Lua must be set up BEFORE Ruby on Windows ──────────────
       #
@@ -4963,7 +5124,7 @@ jobs:
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
       - name: Set up MSVC (Lua + C/C++ + Venture + LANG)
-        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true') && runner.os == 'Windows'
+        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-windows-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
@@ -5191,32 +5352,6 @@ jobs:
           npm install --global --prefix "$node_dir" npm@11.13.0
           test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
 
-      - name: Delegate Forme sandbox cgroup v2 root
-        if: runner.os == 'Linux' && needs.detect.outputs.run_build_linux_os_suites == 'true'
-        run: |
-          test -f /sys/fs/cgroup/cgroup.controllers
-          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          sudo mkdir -p \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/runner
-          sudo chown "$(id -u):$(id -g)" \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
-            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
-            /sys/fs/cgroup/forme-sandbox/runner \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
-          test -w /sys/fs/cgroup/forme-sandbox
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          for controller in cpu memory pids; do
-            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
-            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          done
-
       # ── C/C++ compilers (pure-ISO multi-compiler lane) ──────────
       #
       # The goal is that every pure-ISO C/C++ package compiles under GCC, Clang
@@ -5250,10 +5385,10 @@ jobs:
         # BUILDs now call `cargo` directly, and toolchain_pins.py rejects
         # `rustup run stable` and `+stable` so the alias cannot creep back.
         # `rustup target add` adds the target to the active (pinned) toolchain.
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
-          # dtolnay/rust-toolchain installs the minimal profile, which omits
+          # Our rust-toolchain action installs the minimal profile, which omits
           # clippy; the -clippy gate needs it, so request it explicitly.
           #
           # llvm-tools is required for the same reason. The chief-of-staff
@@ -6120,12 +6255,6 @@ jobs:
           if [ "${{ needs.detect.outputs.needs_dotnet }}" = "true" ]; then
             echo ".NET: $(dotnet --version)"
           fi
-
-      # ── Download build plan (skip discovery in build job) ─────
-      - name: Download build plan
-        uses: actions/download-artifact@v8
-        with:
-          name: build-plan
 
       - name: Detect Board VM C# package SDK requirement
         id: board-vm-csharp-sdk
@@ -7701,6 +7830,19 @@ jobs:
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
 
+      # UI95 section 7.2: the component-contract properties no single package
+      # can judge, and the exhaustive typo walk that the gate's own BUILD only
+      # samples. Full builds of main, one Linux shard; no job of its own. About
+      # 5 minutes from an empty target (release build 50 s, walk 4 minutes).
+      # !cancelled(): a red package elsewhere on this shard must not skip it.
+      - name: Reconcile component contracts
+        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
+          cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
+
       - name: Stage and validate BLE waiter receipts
         if: always() && runner.os == 'macOS'
         id: ble_receipt_stage
@@ -7897,7 +8039,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Rust 1.100.0
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -7993,7 +8135,9 @@ jobs:
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           FULL_BUILD: ${{ needs.detect.outputs.full_build }}
           DETECT_RESULT: ${{ needs.detect.result }}
+          CONTRACTS_REQUIRED: ${{ needs.detect.outputs.contracts_required }}
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
+          METADATA_CONTRACTS_RESULT: ${{ needs.contracts.outputs.metadata_contracts_result || 'skipped' }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           BUILD_TOOL_JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
@@ -8121,6 +8265,14 @@ jobs:
               fail=1
             fi
           fi
+          case "$CONTRACTS_RESULT" in
+            success) ;;
+            *) echo "::error::contracts job failed (result: $CONTRACTS_RESULT)"; fail=1 ;;
+          esac
+          case "$CONTRACTS_REQUIRED:$METADATA_CONTRACTS_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::metadata contracts did not match their selector (required: $CONTRACTS_REQUIRED, result: $METADATA_CONTRACTS_RESULT)"; fail=1 ;;
+          esac
           for selector in \
             "$ADJ_CONSUMER_REQUIRED" \
             "$BUILD_TOOL_CONFORMANCE_REQUIRED" \

@@ -123,6 +123,13 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Python storage-sqlite: one section per release, newest first. Sharded
+    // so concurrent fixes add files instead of sharing one append point.
+    path: "code/packages/python/storage-sqlite/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // Package format policy before DT00H; this compact changelog is not a
     // measured contention-ranking claim.
     path: "code/packages/typescript/graph/CHANGELOG.md",
@@ -189,6 +196,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     // entries are enough for an explicit package owner, not the global size
     // threshold or a contention-ranking claim.
     path: "code/packages/go/storage-lsm-run-store/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // The durable intent journal has one compact Unreleased bullet. Keep the
+    // per-owner floor explicit rather than lowering the usual document floor.
+    path: "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",
@@ -446,6 +461,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
     entryShape: "bullet",
   },
+  {
+    // `## <version>` sections, newest first, the lang-aot shape. Sharded
+    // before the bcd decimal-adjust fix added an entry (#21473).
+    path: "code/packages/rust/nib-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 
   // The remaining contended package changelogs, migrated together rather than
   // one per PR. Every sharding PR edits this list and the two guard lists in
@@ -664,6 +686,29 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     // per security brick that touches the layout analyzer (#22424).
     path: "code/packages/rust/moslayout-compiler/CHANGELOG.md",
     headingLevel: 3,
+    newestFirst: true,
+  },
+  {
+    // Sharded before an entry about ARIA and label lookups was added, as the
+    // package policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/html-to-paint/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // Sharded before an entry about form values was added, as the package
+    // policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/browser-form-submission/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // Sharded before an entry about launch diagnostics was added, as the
+    // package policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/venture-browser-windows/CHANGELOG.md",
+    headingLevel: 2,
     newestFirst: true,
   },
   {

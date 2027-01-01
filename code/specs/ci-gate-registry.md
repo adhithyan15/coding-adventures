@@ -39,43 +39,45 @@ something the planner enforces.
 
 ### Neutral geometry fixtures
 
-The process-free `geometry2d-v1` and `bezier2d-flattening-v1` validators are
-repo-wide source-of-truth checks, not native package builds. The existing
-unconditional `contracts` job's "Verify repo-wide metadata contracts" Python
-step MUST run each validator and its focused unit tests on every pull request:
+The process-free `geometry2d-v1` and `bezier2d-flattening-v1` validators
+and their focused unit tests run in the metadata step. A fixture-only
+change selects that job even when it maps to no native package. Native
+fixture readers and their build-plan scheduling are separate conformance
+owners. The neutral check establishes the shared inputs' validity.
 
-```sh
-python3 code/scripts/geometry2d_conformance.py
-python3 -m unittest discover -s code/scripts/tests -p 'test_geometry2d_conformance.py'
-python3 code/scripts/bezier2d_flattening_conformance.py
-python3 -m unittest discover -s code/scripts/tests -p 'test_bezier2d_flattening_conformance.py'
-```
+## Incremental metadata checks and daily reconciliation
 
-Keep the job and this step free of an `if:` selector. A fixture-only change
-must reach these oracles even when it maps to no native package. Native fixture
-readers and their build-plan scheduling are separate conformance owners; a
-green neutral check does not establish native lane parity.
+The daily 00:00 UTC CI run on `main` MUST reconcile the complete metadata
+inventory. Manual dispatch and a forced full PR build also select the
+contracts job. The other scheduled runs still build the full package
+matrix, including package-owned checks.
 
-## Metadata checkout and historical evidence
+For incremental PRs and pushes, plan against the checked-out tree using
+the PR base SHA or the existing main push catch-up base. A change that
+only adds or edits top-level prose specifications may skip the contracts
+job. Workflow and checker changes, machine data, removals, type changes
+and renames all select it.
+Specifications read by metadata validators, including assumption and
+release ledgers, Windows/toolchain policy and workflow contract specs,
+are metadata inputs. Declare those document paths in the selector. If
+the change set cannot be classified, run the full job.
 
-The unconditional `contracts` job MUST keep the full commit/tree history and
-all branch/tag refs (`fetch-depth: 0`), including `origin/main`. Its checkout
-MUST materialize the complete tracked working tree. Barcode adoption evidence
-still compares pinned package trees and available implementation revisions;
-dependency-policy checks still read their trusted `origin/main` baseline.
+The benchmark content guard checks the changed files on incremental runs,
+including on the lightweight prose path. A policy input change or an
+unreliable changed-file scope selects the full scan. Reconciliation also
+runs the full scan. The required CI gate checks that the contracts
+job result matches a valid selector, including when it was skipped.
+For selected runs keep the full commit/tree history and working tree
+with `fetch-depth: 0` and `filter: blob:none`. Barcode evidence and
+dependency policies continue to use the available historical objects
+and baseline refs. The reconciliation run checks every Cargo root.
 
-Use `filter: blob:none` to defer historical file contents until Git needs
-them. Commit/tree identities and ancestry remain available, current source
-files are fetched during checkout, and historical baseline blobs are fetched
-on demand with the existing read-only repository permission. An unavailable
-required blob MUST fail its consumer; it MUST NOT be treated as a missing
-baseline or accepted provenance. Do not replace this with shallow history,
-sparse source selection, skipped contracts, or a larger job timeout. The
-existing 30-minute metadata-job budget remains in force.
-
-Validate this checkout with the barcode evidence tests, an initially absent
-historical baseline blob that loads on demand, a failed lazy-fetch control,
-and the complete metadata CI job on the final PR head.
+The TF01 bootstrap harness and fuzz-v1 validators and their focused
+tests are owned by the Python test-bootstrap package. Both build fronts
+run them. A change to either corpus, the validators or their tests, or
+their shared TFV helper must select that package. The daily full package
+build runs the same checks. Preserve the selection of the other language
+consumers of these inputs.
 
 ## Registry file
 
@@ -107,6 +109,37 @@ in the repo (`build-plan.json`, `.build-cache.json`, the conformance corpus).
   supports `**` for "zero or more complete path segments".
 - Both lists may be empty individually, but a gate with neither can never fire
   and is rejected at load time.
+- Package clauses normally match the prerequisite-closed `affected_packages`
+  set used by BUILD scheduling. The optional typed
+  `"package_match_scope": "impact"` matches changed packages, their downstream
+  dependents and test-trigger dependents, plus direct repository-input and
+  package-local consumers, before build-only prerequisites are added. Only the
+  Linux/Windows OS suites and Forme release gate opt in. Path clauses and
+  force/self-change fail-open behavior are unchanged; an unavailable impact
+  set selects all gates. See [VER-CI-DOCS-SUITE-SELECTOR](VER-CI-DOCS-SUITE-SELECTOR.md).
+
+The `build-linux-os-suites` gate keeps that impact scope for deciding whether
+its Linux package tests run. The delegated Forme cgroup root is also a host
+prerequisite of the affected-package build step, so setup must run when either
+the gate is selected or the current Linux worker's scheduled package closure
+contains `typescript/forme-sandbox-core` or `typescript/forme-sandbox-linux`.
+The existing Windows MSVC setup must likewise run when its existing toolchain
+or OS-suite conditions select it, or the current Windows worker's closure
+contains `typescript/forme-sandbox-windows`.
+
+Read the downloaded build plan before either setup: a Linux PR-shard worker
+reads its indexed `pr_shards` entry; a Windows PR-shard worker reads its
+indexed `windows_pr_shards` entry; a full-build worker reads its indexed
+`shards` entry; an unsharded worker reads the current platform's
+`platform_overrides[os].affected_packages` when present, otherwise
+`affected_packages`. A null affected-package set means all packages in the
+plan. For shard entries,
+`package_names` is the exact package closure executed by that worker. A missing
+or malformed plan or selected shard is an error, not evidence that setup is
+unnecessary. These host setups do not broaden the impact-scoped test gate or
+change their existing privilege and toolchain behavior. The Windows selector
+runs only on workers where the Windows package build runs, after Python setup;
+it uses isolated mode so it only needs the Python standard library.
 
 ## Why every gate needs BOTH lists
 

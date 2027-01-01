@@ -98,4 +98,4 @@ Not yet:
 npm test
 ```
 
-Coverage thresholds: 80% lines / branches / functions / statements (vitest config).
+Node's test runner with `@coding-adventures/test-bootstrap`. Coverage gate: 80% of lines, with `src/react.ts` excluded.

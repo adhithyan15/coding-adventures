@@ -6,6 +6,7 @@ description = "IC19: the Toy Gallery image corpus: a bounded manifest, case enum
 
 [dependencies]
 coding_adventures_sha256 = { path = "../sha256" }
+zip = { path = "../zip" }
 
 # BR10 section 3.9: no panics and no silent numeric surprises in library code.
 [lints.rust]

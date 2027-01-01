@@ -89,6 +89,24 @@ const crossIssues = crossValidate(tokenGrammar, parserGrammar);
 
 - `crossValidate(tokenGrammar, parserGrammar): string[]` -- Check consistency between grammars
 
+### Warrant byte patterns
+
+`compileByteTokenPattern` is a build-time input to Warrant scanner generation.
+It lowers a parsed definition to ordered byte operations using the bounded
+dialect in [VER04za §5.2](../../../specs/VER04za-warrant-generated-parsers.md#52-typescript-byte-pattern-compilation).
+
+```typescript
+import { compileByteTokenPattern, parseTokenGrammar } from "@coding-adventures/grammar-tools";
+
+const grammar = parseTokenGrammar('NAME = /[A-Za-z_][A-Za-z_0-9]*/');
+const program = compileByteTokenPattern(grammar.definitions[0]);
+```
+
+`program.entry` identifies the first operation. A split tries `first` before
+`second`. The emitter uses this ordering to retain leftmost alternatives and
+greedy repetitions. The scanner backend accounts for work across definitions
+and preserves UTF-8 byte boundaries.
+
 ### Program
 
 The package also ships a CLI-builder-backed `grammar-tools` program for

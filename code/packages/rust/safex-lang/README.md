@@ -52,6 +52,32 @@ explains a pattern and runs it once.
 Outside text enters a pattern only through a `parameter`, and is always
 matched literally.
 
+## Balanced brackets: `nested`
+
+The job regexes do with recursion, `(?R)`, bounded to a depth you state:
+
+```rust
+use safex_lang::{compile, Options, Parameters};
+
+let balanced = "\
+pattern balanced:
+    whole text
+    nested \"(\" and \")\", at most 3 deep, containing ascii letter or \",\"
+";
+let p = compile(balanced, None, &Parameters::new(), &Options::default()).unwrap();
+assert!(p.is_match("(a,(b,(c)))").unwrap());
+assert!(!p.is_match("((((a))))").unwrap()); // four deep
+assert!(!p.is_match("(a,(b)").unwrap()); // not closed
+```
+
+- OPEN and CLOSE are one character each and differ (`SFX-PRIM-004`).
+- The content is one character or one character set, any number of times. A
+  delimiter is never content, even if the set holds it.
+- Longer delimiters (`/*`, `*/`) and other content are `SFX-NYI-001`.
+- The depth is at least 1 (`SFX-BOUND-001`) and at most 64 by default
+  (`SFX-LIM-003`).
+- A list whose item or separator holds `nested` is refused (`SFX-LIM-007`).
+
 ## Separated lists split one way
 
 `X, repeated, separated by S` is refused (`SFX-AMBIG-004`) when a text that
@@ -163,7 +189,8 @@ not been shown.
 ## What it cannot do yet
 
 These parse and are explained, but compiling them returns `SFX-NYI-001`:
-`the same text as`, `nested`, `the same NAME`, count comparisons, `a run of
+`the same text as`, `nested` with longer delimiters or other content than one
+character set, `the same NAME`, count comparisons, `a run of
 the same character`, `all of`, `except` between things that are not both sets,
 `trimmed`, `ignoring case (Unicode)`, `each line (Unicode line breaks)`,
 `a line starting with`, and a capture inside `optionally wrapped in`. Front-end

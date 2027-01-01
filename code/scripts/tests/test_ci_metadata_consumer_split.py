@@ -176,13 +176,17 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             "sdk: '3.12.2'",
             "cache: false",
             "package-manager-cache: false",
-            "enable-cache: false",
             "cache-read-only: true",
         ):
             with self.subTest(setting=exact):
                 self.assertIn(exact, self.consumer)
         self.assertIn("distribution: 'temurin'", self.consumer)
         self.assertNotIn("setup-python@", self.consumer)
+        # uv comes from our own action, which has no cache to write: it is one
+        # composite action with no `uses:` step at all.
+        self.assertIn("uses: ./.github/actions/setup-uv\n", step(self.consumer, "Install uv"))
+        action = Path(__file__).resolve().parents[3] / ".github/actions/setup-uv/action.yml"
+        self.assertNotIn("uses:", action.read_text(encoding="utf-8"))
         self.assertIn("needs.detect.outputs." + ADJ_FLAG + " == 'true'", self.consumer)
         self.assertIn(
             "needs.detect.outputs." + CONFORMANCE_FLAG + " == 'true'", self.consumer
@@ -223,7 +227,15 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         metadata = step(self.contracts, "Verify repo-wide metadata contracts")
         marker = "      - name: Verify repo-wide metadata contracts\n"
         header, commands = metadata.split("        run: |\n", 1)
-        self.assertEqual(header, marker, "metadata must have no condition or error suppression")
+        self.assertEqual(
+            header,
+            marker
+            + "        id: metadata-contracts\n"
+            + "        if: needs.detect.outputs.contracts_required == 'true'\n"
+            + "        env:\n"
+            + "          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n",
+            "metadata step must use the exact package-local selector and benchmark base",
+        )
         for pattern in ("test_torch_embedding_warrant_ci_gate.py", "test_portfolio_checks.py"):
             invocation = (
                 "          python3 -m unittest discover -s code/scripts/tests -p '"
@@ -233,7 +245,47 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                              f"required {pattern} needs one plain unsuppressed invocation")
         self.assertNotRegex(commands, r"(?m)^\s*(?:if|case|while|until)\b")
         job_header = self.contracts.split("\n    steps:\n", 1)[0]
-        self.assertNotRegex(job_header, r"(?m)^    (?:if|continue-on-error):")
+        self.assertNotRegex(job_header, r"(?m)^    (?:if|env):")
+        self.assertNotRegex(job_header, r"(?m)^    continue-on-error:")
+
+    def test_unconditional_contracts_job_preserves_the_old_step_selector(self) -> None:
+        # Mosaic forbids a whole-job selector, so each pre-existing metadata
+        # bundle keeps the same selection at step scope. Its own Mosaic and
+        # VOS selectors remain independent.
+        contracts = job(self.ci, "contracts")
+        metadata_only = (
+            "Reject double-encoded UTF-8 in the human-languages corpus",
+            "Verify the repository-source-input boundary is in sync",
+            "Set up Node for the document-shard registry",
+            "Verify sharded documents rebuild",
+            "Verify Cargo lockfiles are current",
+            "Install uv for the Python pin check",
+            "Verify repo-wide metadata contracts",
+            "Set up Python for language frontend oracle replay",
+            "Verify language frontend neutral fixtures",
+        )
+        for name in metadata_only:
+            with self.subTest(step=name):
+                selected_step = step(contracts, name)
+                self.assertIn(
+                    "        if: needs.detect.outputs.contracts_required == 'true'\n",
+                    selected_step,
+                )
+        capability = (
+            "needs.detect.outputs.contracts_required == 'true' || "
+            "needs.detect.outputs.run_contracts_capability_cage == 'true'"
+        )
+        for name in ("Set up Go", "Install Python contract dependencies"):
+            with self.subTest(step=name):
+                self.assertIn(f"        if: {capability}\n", step(contracts, name))
+        self.assertIn(
+            "        if: needs.detect.outputs.mosaic_capability_mode != 'none'\n",
+            step(contracts, "Mosaic capability gate"),
+        )
+        self.assertIn(
+            "        if: github.event_name == 'pull_request'\n",
+            step(contracts, "Guard VOS capacity results (commits after the recording touch only code/specs)"),
+        )
 
     def test_torch_guard_oracle_rejects_missing_or_suppressed_registration(self) -> None:
         # This checker already runs independently in required metadata. Mutate
@@ -282,7 +334,14 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         self.assertEqual(contracts.count(f"      - name: {metadata_name}\n"), 1)
         metadata = step(contracts, metadata_name)
         header, commands = metadata.split("        run: |\n", 1)
-        self.assertEqual(header, f"      - name: {metadata_name}\n")
+        self.assertEqual(
+            header,
+            f"      - name: {metadata_name}\n"
+            "        id: metadata-contracts\n"
+            "        if: needs.detect.outputs.contracts_required == 'true'\n"
+            "        env:\n"
+            "          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n",
+        )
         for filename in ("test_tf_warrant_ci_gate.py", "test_ci_metadata_consumer_split.py"):
             invocation = f"          python3 -m unittest discover -s code/scripts/tests -p '{filename}'"
             self.assertEqual(commands.splitlines().count(invocation), 1)

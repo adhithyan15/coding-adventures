@@ -615,8 +615,20 @@ impl<'a> Checker<'a> {
                 self.reference(name);
             }
             StepKind::Nested {
-                open, close, inner, ..
+                open,
+                close,
+                depth,
+                inner,
             } => {
+                // The VM would call a depth of 0 a malformed tree. To the
+                // author it is a bound that can match nothing.
+                if *depth == 0 {
+                    self.report(Diagnostic::new(
+                        Code::Bound,
+                        span,
+                        "`nested` needs a depth of at least 1: the outermost group counts",
+                    ));
+                }
                 self.literal(open, span);
                 self.literal(close, span);
                 self.step(inner, repeated);

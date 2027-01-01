@@ -27,6 +27,10 @@ src/models/mod.rs            generated index, one `pub mod` per file (merge=unio
 src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRst, FILES
 src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES
 src/models/port_latch.rs     LatchModel { p, fault }, native(p), LatchCell, LatchRst, FILES
+src/models/read_reg.rs       ReadRegModel { p, fault }, native(p), ReadRegCell, ReadRegRst, FILES
+src/models/reset_sync.rs     ResetModel { p, fault }, native(p), released (closed form), ResetRst, FILES
+src/models/rom_image.rs      RomImageModel (new/wrong), native(rom), Fault, FILES (imports rom_model)
+src/models/rom_model.rs      RomModel: the image as a function, the model of the rom-cut
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES
 src/models/vga_timing.rs     VgaModel { p, fault }, native(p), machine_*, frame_pins, check_sequence, FILES
 ```
@@ -48,3 +52,7 @@ pattern).  `Fault` selects the six named model sabotages.
 
 The three port models (B4) have three views each: the `BvDomain` form, a plain-integer form, and a
 behavioural oracle (`LatchCell`, `delayed`, `PortFile`).
+
+`rom_model` (B2) is the model of the `rom-cut` contract (`brick-proofs/contracts/rom-cut.md`): an
+image read as a function, 0 past its end.  `rom_image` checks the gate ROM against it in a second
+style (one comparator per word).

@@ -198,12 +198,14 @@ build_output.txt
 /code/packages/rust/jit-core/CHANGELOG.md
 /code/specs/data/adj-facts-stdlib/CHANGELOG.md
 /code/specs/data/medical-shorthand/CHANGELOG.md
+/code/packages/rust/nib-iir-compiler/CHANGELOG.md
 /code/packages/rust/mermaid-parser/CHANGELOG.md
 /code/packages/rust/wasm-conformance/CHANGELOG.md
 /code/packages/rust/diagram-ir/CHANGELOG.md
 /code/packages/rust/diagram-to-paint/CHANGELOG.md
 /code/packages/rust/spice-netlist-parser/CHANGELOG.md
 /code/packages/rust/venture-browser-core/CHANGELOG.md
+/code/packages/rust/venture-browser-windows/CHANGELOG.md
 /code/packages/rust/oauth-broker/CHANGELOG.md
 /code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md
 /code/packages/rust/mosaic-emit-compose/CHANGELOG.md
@@ -216,6 +218,8 @@ build_output.txt
 /code/packages/rust/mosaic-package-manifest/CHANGELOG.md
 /code/packages/rust/mosaic-compile/CHANGELOG.md
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
+/code/packages/rust/html-to-paint/CHANGELOG.md
+/code/packages/rust/browser-form-submission/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/packages/rust/image-codec-gif/CHANGELOG.md
 /code/packages/rust/wasm-execution/CHANGELOG.md
@@ -239,6 +243,7 @@ build_output.txt
 /code/packages/python/chief-of-staff-channel-crypto/CHANGELOG.md
 /code/packages/python/chief-of-staff-channel-epoch-activation/CHANGELOG.md
 /code/packages/python/chief-of-staff-channel-store/CHANGELOG.md
+/code/packages/python/storage-sqlite/CHANGELOG.md
 /code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md
 /code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md
 /code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md

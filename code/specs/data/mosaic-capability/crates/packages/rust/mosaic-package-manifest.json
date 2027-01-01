@@ -1,0 +1,12 @@
+{
+  "findings": {
+    "CAP001:env:read:*": 1,
+    "CAP001:fs:delete:*": 1,
+    "CAP001:fs:write:*": 1,
+    "CAP001:proc:exec:*": 1
+  },
+  "capabilities": [
+    "fs:read:*"
+  ],
+  "exceptions": []
+}

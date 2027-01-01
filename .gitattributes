@@ -144,6 +144,7 @@ code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
 code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/gc-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/nib-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/engram-electron/CHANGELOG.d/*.md whitespace=-blank-at-eof
@@ -155,3 +156,6 @@ code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=
 code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.pdf binary
 code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.md whitespace=-blank-at-eof
 code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/results.png binary
+code/packages/rust/ingot4-isa-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/ingot8-isa/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/disjoint-set/CHANGELOG.d/*.md whitespace=-blank-at-eof
