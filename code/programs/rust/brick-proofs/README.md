@@ -20,6 +20,16 @@ The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_
 The `input-sync` miter is trivial after structural hashing (the model and the netlist are the same
 delay line), so its evidence rests on the enumeration against the plain-integer form.
 
+## The reset synchroniser (B9)
+
+| brick | real | twin | rows | model sabotage |
+|---|---|---|---|---|
+| `reset-sync` | `stages=3` | `stages=2` | `reset`, `miter`, `exhaustive` | release asynchronous, stage short, polarity inverted, assert synchronous, reset missing |
+
+The structural lint `check_reset_synchroniser` runs inside `prove`.  An assert that misses a middle
+flop is equal to the right netlist in whole clocks, so only the lint rejects it.  Nothing here is a
+statement about metastability.
+
 ## The ROM bricks (B2)
 
 | brick | real | twin | rows | model sabotage |

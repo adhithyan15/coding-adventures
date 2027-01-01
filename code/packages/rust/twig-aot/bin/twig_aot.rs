@@ -21,8 +21,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cli_builder::parser::Parser;
+use cli_builder::utf8_args;
 use cli_builder::spec_loader::load_spec_from_str;
 use cli_builder::types::ParserOutput;
+use cli_builder::write_output;
 
 /// CLI specification embedded at compile time.
 static CLI_SPEC: &str = include_str!("../twig_aot.cli.json");
@@ -83,8 +85,14 @@ fn main() -> ExitCode {
     };
     let parser = Parser::new(spec);
 
-    let args: Vec<String> = std::env::args().collect();
-    let outcome = match parser.parse(&args) {
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(
+        std::env::args_os().enumerate().map(|(position, arg)| {
+            arg.into_string()
+                .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+        }),
+    ).and_then(|args| parser.parse(&args));
+    let outcome = match parsed {
         Ok(o)  => o,
         Err(e) => {
             eprintln!("twig-aot: {e:?}");
@@ -93,8 +101,12 @@ fn main() -> ExitCode {
     };
 
     let result = match outcome {
-        ParserOutput::Help(h)    => { print!("{}", h.text);    return ExitCode::SUCCESS; }
-        ParserOutput::Version(v) => { println!("{}", v.version); return ExitCode::SUCCESS; }
+        // `print!` would panic if the reader has closed the pipe.
+        ParserOutput::Help(h)    => { return ExitCode::from(write_output(&mut std::io::stdout(), &h.text)); }
+        ParserOutput::Version(v) => {
+            let line = format!("{}\n", v.version);
+            return ExitCode::from(write_output(&mut std::io::stdout(), &line));
+        }
         ParserOutput::Parse(r)   => r,
     };
 

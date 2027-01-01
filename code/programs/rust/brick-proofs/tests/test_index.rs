@@ -166,6 +166,7 @@ fn the_real_indexes_are_current() {
                 "input_sync",
                 "port_latch",
                 "read_reg",
+                "reset_sync",
                 "ripple_adder",
                 "rom_image",
                 "vga_timing"
@@ -183,6 +184,7 @@ fn the_real_indexes_are_current() {
                 "input_sync",
                 "port_latch",
                 "read_reg",
+                "reset_sync",
                 "ripple_adder",
                 "rom_image",
                 "rom_model",

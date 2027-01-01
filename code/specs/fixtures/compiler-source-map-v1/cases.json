@@ -1,0 +1,422 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "pos-format-basic",
+      "category": "position",
+      "operation": "format_position",
+      "outcome": "ok",
+      "position": { "file": "hello.bf", "line": 1, "column": 3, "length": 1 },
+      "expected": "hello.bf:1:3 (len=1)"
+    },
+    {
+      "id": "pos-format-zero-length",
+      "category": "position",
+      "operation": "format_position",
+      "outcome": "ok",
+      "position": { "file": "main.bas", "line": 10, "column": 1, "length": 0 },
+      "expected": "main.bas:10:1 (len=0)"
+    },
+    {
+      "id": "pos-format-max-int32",
+      "category": "position",
+      "operation": "format_position",
+      "outcome": "ok",
+      "position": { "file": "big.src", "line": 2147483647, "column": 2147483647, "length": 2147483647 },
+      "expected": "big.src:2147483647:2147483647 (len=2147483647)"
+    },
+    {
+      "id": "s2a-lookup-hit-first-wins",
+      "category": "source_to_ast",
+      "operation": "source_to_ast_lookup",
+      "outcome": "ok",
+      "source_to_ast": [
+        { "pos": { "file": "a.bf", "line": 1, "column": 1, "length": 1 }, "ast_node_id": 7 },
+        { "pos": { "file": "a.bf", "line": 2, "column": 5, "length": 2 }, "ast_node_id": 7 }
+      ],
+      "query_id": 7,
+      "expected": { "file": "a.bf", "line": 1, "column": 1, "length": 1 }
+    },
+    {
+      "id": "s2a-lookup-miss",
+      "category": "source_to_ast",
+      "operation": "source_to_ast_lookup",
+      "outcome": "ok",
+      "source_to_ast": [
+        { "pos": { "file": "a.bf", "line": 1, "column": 1, "length": 1 }, "ast_node_id": 7 }
+      ],
+      "query_id": 99,
+      "expected": null
+    },
+    {
+      "id": "a2i-lookup-ast-hit-multi",
+      "category": "ast_to_ir",
+      "operation": "ast_to_ir_lookup_ast",
+      "outcome": "ok",
+      "ast_to_ir": [
+        { "ast_node_id": 42, "ir_ids": [7, 8, 9, 10] }
+      ],
+      "query_id": 42,
+      "expected": [7, 8, 9, 10]
+    },
+    {
+      "id": "a2i-lookup-ast-found-empty",
+      "category": "ast_to_ir",
+      "operation": "ast_to_ir_lookup_ast",
+      "outcome": "ok",
+      "ast_to_ir": [
+        { "ast_node_id": 5, "ir_ids": [] }
+      ],
+      "query_id": 5,
+      "expected": []
+    },
+    {
+      "id": "a2i-lookup-ast-miss",
+      "category": "ast_to_ir",
+      "operation": "ast_to_ir_lookup_ast",
+      "outcome": "ok",
+      "ast_to_ir": [
+        { "ast_node_id": 5, "ir_ids": [] }
+      ],
+      "query_id": 6,
+      "expected": null
+    },
+    {
+      "id": "a2i-lookup-ir-first-wins",
+      "category": "ast_to_ir",
+      "operation": "ast_to_ir_lookup_ir",
+      "outcome": "ok",
+      "ast_to_ir": [
+        { "ast_node_id": 10, "ir_ids": [100, 101] },
+        { "ast_node_id": 20, "ir_ids": [101, 102] }
+      ],
+      "query_id": 101,
+      "expected": 10
+    },
+    {
+      "id": "a2i-lookup-ir-miss",
+      "category": "ast_to_ir",
+      "operation": "ast_to_ir_lookup_ir",
+      "outcome": "ok",
+      "ast_to_ir": [
+        { "ast_node_id": 10, "ir_ids": [100] }
+      ],
+      "query_id": 999,
+      "expected": null
+    },
+    {
+      "id": "i2i-lookup-orig-mapped",
+      "category": "ir_to_ir",
+      "operation": "ir_to_ir_lookup_original",
+      "outcome": "ok",
+      "pass_name": "split",
+      "ir_to_ir": [
+        { "pass_name": "split", "mappings": [{ "original_id": 1, "new_ids": [10, 11] }], "deletions": [] }
+      ],
+      "query_id": 1,
+      "expected": [10, 11]
+    },
+    {
+      "id": "i2i-lookup-orig-empty-mapping",
+      "category": "ir_to_ir",
+      "operation": "ir_to_ir_lookup_original",
+      "outcome": "ok",
+      "pass_name": "nop",
+      "ir_to_ir": [
+        { "pass_name": "nop", "mappings": [{ "original_id": 3, "new_ids": [] }], "deletions": [] }
+      ],
+      "query_id": 3,
+      "expected": []
+    },
+    {
+      "id": "i2i-lookup-orig-deleted-returns-null",
+      "category": "ir_to_ir",
+      "operation": "ir_to_ir_lookup_original",
+      "outcome": "ok",
+      "pass_name": "dce",
+      "ir_to_ir": [
+        { "pass_name": "dce", "mappings": [], "deletions": [4, 4] }
+      ],
+      "query_id": 4,
+      "expected": null
+    },
+    {
+      "id": "i2i-lookup-new-contraction-first-wins",
+      "category": "ir_to_ir",
+      "operation": "ir_to_ir_lookup_new",
+      "outcome": "ok",
+      "pass_name": "contract",
+      "ir_to_ir": [
+        {
+          "pass_name": "contract",
+          "mappings": [
+            { "original_id": 7, "new_ids": [100] },
+            { "original_id": 8, "new_ids": [100] }
+          ],
+          "deletions": []
+        }
+      ],
+      "query_id": 100,
+      "expected": 7
+    },
+    {
+      "id": "i2mc-lookup-ir-hit",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_ir",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 10, "mc_offset": 16, "mc_length": 8 }
+      ],
+      "query_id": 10,
+      "expected": { "mc_offset": 16, "mc_length": 8 }
+    },
+    {
+      "id": "i2mc-offset-before-start",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_offset",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 10, "mc_offset": 16, "mc_length": 8 }
+      ],
+      "query_offset": 15,
+      "expected": null
+    },
+    {
+      "id": "i2mc-offset-at-start",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_offset",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 10, "mc_offset": 16, "mc_length": 8 }
+      ],
+      "query_offset": 16,
+      "expected": 10
+    },
+    {
+      "id": "i2mc-offset-last-byte",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_offset",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 10, "mc_offset": 16, "mc_length": 8 }
+      ],
+      "query_offset": 23,
+      "expected": 10
+    },
+    {
+      "id": "i2mc-offset-at-exclusive-end",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_offset",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 10, "mc_offset": 16, "mc_length": 8 }
+      ],
+      "query_offset": 24,
+      "expected": null
+    },
+    {
+      "id": "i2mc-zero-length-contains-nothing",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_offset",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 10, "mc_offset": 16, "mc_length": 0 }
+      ],
+      "query_offset": 16,
+      "expected": null
+    },
+    {
+      "id": "i2mc-overlap-first-row-wins",
+      "category": "ir_to_mc",
+      "operation": "ir_to_mc_lookup_offset",
+      "outcome": "ok",
+      "ir_to_mc": [
+        { "ir_id": 1, "mc_offset": 10, "mc_length": 10 },
+        { "ir_id": 2, "mc_offset": 12, "mc_length": 10 }
+      ],
+      "query_offset": 14,
+      "expected": 1
+    },
+    {
+      "id": "chain-source-to-mc-multi-pass",
+      "category": "chain",
+      "operation": "chain_source_to_mc",
+      "outcome": "ok",
+      "position": { "file": "p.bf", "line": 1, "column": 1, "length": 99 },
+      "source_to_ast": [
+        { "pos": { "file": "p.bf", "line": 1, "column": 1, "length": 1 }, "ast_node_id": 1 }
+      ],
+      "ast_to_ir": [
+        { "ast_node_id": 1, "ir_ids": [10, 11] }
+      ],
+      "ir_to_ir": [
+        {
+          "pass_name": "split",
+          "mappings": [
+            { "original_id": 10, "new_ids": [20, 21] }
+          ],
+          "deletions": [11]
+        },
+        {
+          "pass_name": "contract",
+          "mappings": [
+            { "original_id": 20, "new_ids": [30] },
+            { "original_id": 21, "new_ids": [31] }
+          ],
+          "deletions": []
+        }
+      ],
+      "ir_to_mc": [
+        { "ir_id": 30, "mc_offset": 0, "mc_length": 4 },
+        { "ir_id": 31, "mc_offset": 4, "mc_length": 4 }
+      ],
+      "has_ir_to_mc": true,
+      "expected": [
+        { "ir_id": 30, "mc_offset": 0, "mc_length": 4 },
+        { "ir_id": 31, "mc_offset": 4, "mc_length": 4 }
+      ]
+    },
+    {
+      "id": "chain-source-to-mc-missing-backend-null",
+      "category": "chain",
+      "operation": "chain_source_to_mc",
+      "outcome": "ok",
+      "position": { "file": "p.bf", "line": 1, "column": 1, "length": 1 },
+      "source_to_ast": [
+        { "pos": { "file": "p.bf", "line": 1, "column": 1, "length": 1 }, "ast_node_id": 1 }
+      ],
+      "ast_to_ir": [
+        { "ast_node_id": 1, "ir_ids": [10] }
+      ],
+      "ir_to_ir": [],
+      "has_ir_to_mc": false,
+      "expected": null
+    },
+    {
+      "id": "chain-source-to-mc-step4-empty-returns-null",
+      "category": "chain",
+      "operation": "chain_source_to_mc",
+      "outcome": "ok",
+      "position": { "file": "p.bf", "line": 1, "column": 1, "length": 1 },
+      "source_to_ast": [
+        { "pos": { "file": "p.bf", "line": 1, "column": 1, "length": 1 }, "ast_node_id": 1 }
+      ],
+      "ast_to_ir": [
+        { "ast_node_id": 1, "ir_ids": [10] }
+      ],
+      "ir_to_ir": [],
+      "ir_to_mc": [
+        { "ir_id": 99, "mc_offset": 0, "mc_length": 4 }
+      ],
+      "has_ir_to_mc": true,
+      "expected": null
+    },
+    {
+      "id": "chain-mc-to-source-reverse-passes",
+      "category": "chain",
+      "operation": "chain_mc_to_source",
+      "outcome": "ok",
+      "source_to_ast": [
+        { "pos": { "file": "p.bf", "line": 2, "column": 3, "length": 1 }, "ast_node_id": 1 }
+      ],
+      "ast_to_ir": [
+        { "ast_node_id": 1, "ir_ids": [10] }
+      ],
+      "ir_to_ir": [
+        { "pass_name": "p1", "mappings": [{ "original_id": 10, "new_ids": [20] }], "deletions": [] },
+        { "pass_name": "p2", "mappings": [{ "original_id": 20, "new_ids": [30] }], "deletions": [] }
+      ],
+      "ir_to_mc": [
+        { "ir_id": 30, "mc_offset": 12, "mc_length": 4 }
+      ],
+      "has_ir_to_mc": true,
+      "query_offset": 15,
+      "expected": { "file": "p.bf", "line": 2, "column": 3, "length": 1 }
+    },
+    {
+      "id": "chain-mc-to-source-miss",
+      "category": "chain",
+      "operation": "chain_mc_to_source",
+      "outcome": "ok",
+      "source_to_ast": [],
+      "ast_to_ir": [],
+      "ir_to_ir": [],
+      "ir_to_mc": [
+        { "ir_id": 30, "mc_offset": 12, "mc_length": 4 }
+      ],
+      "has_ir_to_mc": true,
+      "query_offset": 16,
+      "expected": null
+    },
+    {
+      "id": "error-pos-empty-file",
+      "category": "error",
+      "operation": "validate_position",
+      "outcome": "error",
+      "error_kind": "invalidPosition",
+      "position": { "file": "", "line": 1, "column": 1, "length": 0 }
+    },
+    {
+      "id": "error-pos-zero-line",
+      "category": "error",
+      "operation": "validate_position",
+      "outcome": "error",
+      "error_kind": "invalidPosition",
+      "position": { "file": "a.bf", "line": 0, "column": 1, "length": 1 }
+    },
+    {
+      "id": "error-pos-zero-column",
+      "category": "error",
+      "operation": "validate_position",
+      "outcome": "error",
+      "error_kind": "invalidPosition",
+      "position": { "file": "a.bf", "line": 1, "column": 0, "length": 1 }
+    },
+    {
+      "id": "error-pos-negative-length",
+      "category": "error",
+      "operation": "validate_position",
+      "outcome": "error",
+      "error_kind": "invalidPosition",
+      "position": { "file": "a.bf", "line": 1, "column": 1, "length": -1 }
+    },
+    {
+      "id": "error-pass-name-empty",
+      "category": "error",
+      "operation": "validate_pass_name",
+      "outcome": "error",
+      "error_kind": "invalidPassName",
+      "pass_name": ""
+    },
+    {
+      "id": "error-ir-span-overflow",
+      "category": "error",
+      "operation": "validate_ir_span",
+      "outcome": "error",
+      "error_kind": "invalidSpan",
+      "query_id": 1,
+      "mc_offset": 2147483640,
+      "mc_length": 16
+    },
+    {
+      "id": "error-i2i-map-then-delete-conflict",
+      "category": "error",
+      "operation": "ir_to_ir_conflict",
+      "outcome": "error",
+      "error_kind": "conflictingMapping",
+      "pass_name": "bad",
+      "query_id": 42,
+      "conflict_order": "map_then_delete"
+    },
+    {
+      "id": "error-i2i-delete-then-map-conflict",
+      "category": "error",
+      "operation": "ir_to_ir_conflict",
+      "outcome": "error",
+      "error_kind": "conflictingMapping",
+      "pass_name": "bad",
+      "query_id": 42,
+      "conflict_order": "delete_then_map"
+    }
+  ]
+}

@@ -64,7 +64,7 @@ use adj_lang::{compile_with_imports, ImportLimits};
 use adj_lang_cli::trace_json::{derivation_tree_json, exact_operand_json, jnum};
 use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, sensitive_input, FsProvider};
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, Parser};
+use cli_builder::{load_spec_from_str, write_output, Parser, utf8_args};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
     compute::Derived, differential, enumerate_all, enumerate_governing_within, recheck_narrowings,
@@ -804,15 +804,21 @@ impl Totals {
 fn main() -> ExitCode {
     let spec = load_spec_from_str(SPEC).expect("internal: invalid CLI spec");
     let parser = Parser::new(spec);
-    let argv: Vec<String> = std::env::args().collect();
-    let result = match parser.parse(&argv) {
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(
+        std::env::args_os().enumerate().map(|(position, arg)| {
+            arg.into_string()
+                .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+        }),
+    ).and_then(|argv| parser.parse(&argv));
+    let result = match parsed {
+        // `print!` would panic if the reader has closed the pipe (`--help | head`).
         Ok(ParserOutput::Help(h)) => {
-            print!("{}", h.text);
-            return ExitCode::SUCCESS;
+            return ExitCode::from(write_output(&mut std::io::stdout(), &h.text));
         }
         Ok(ParserOutput::Version(v)) => {
-            println!("{}", v.version);
-            return ExitCode::SUCCESS;
+            let line = format!("{}\n", v.version);
+            return ExitCode::from(write_output(&mut std::io::stdout(), &line));
         }
         Ok(ParserOutput::Parse(r)) => r,
         Err(e) => {

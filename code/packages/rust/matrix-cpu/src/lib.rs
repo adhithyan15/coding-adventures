@@ -85,6 +85,23 @@ pub fn profile() -> BackendProfile {
     }
 }
 
+/// Phase of a CPU Compute operation observed during graph dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComputePhase {
+    Start,
+    Finish { succeeded: bool },
+}
+
+/// An observation at an ordinary CPU graph dispatch's Compute boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComputeEvent {
+    pub job_id: u64,
+    pub op_index: u32,
+    pub phase: ComputePhase,
+}
+
+type ComputeObserver = dyn Fn(ComputeEvent) + Send + Sync;
+
 /// CPU executor.  Owns a buffer store and a small kernel cache (which
 /// for CPU is essentially a no-op since we evaluate straight-line Rust
 /// rather than compiling shaders).
@@ -111,6 +128,7 @@ struct State {
     specialised: SpecialisedTable,
     /// Next buffer id to assign.  Monotonic.
     next_buffer: u64,
+    compute_observer: Option<Box<ComputeObserver>>,
 }
 
 impl CpuExecutor {
@@ -122,8 +140,24 @@ impl CpuExecutor {
                 kernels: std::collections::HashMap::new(),
                 specialised: SpecialisedTable::new(),
                 next_buffer: 1,
+                compute_observer: None,
             }),
         }
+    }
+
+    /// Observe Compute operation boundaries during ordinary graph dispatch.
+    ///
+    /// The observer runs under the dispatch lock and must return promptly
+    /// without panicking or calling this executor.
+    pub fn with_compute_observer(
+        mut self,
+        observe: impl Fn(ComputeEvent) + Send + Sync + 'static,
+    ) -> Self {
+        self.state
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .compute_observer = Some(Box::new(observe));
+        self
     }
 
     /// **MX05 Phase 4.1.**  Install a specialised kernel closure under
@@ -241,7 +275,13 @@ impl CpuExecutor {
             },
 
             ExecutorRequest::Dispatch { job_id, graph } => {
-                match dispatch::run(&mut s.buffers, &graph) {
+                let State {
+                    buffers,
+                    compute_observer,
+                    ..
+                } = &mut *s;
+                let observation = compute_observer.as_deref().map(|observe| (job_id, observe));
+                match dispatch::run(buffers, &graph, observation) {
                     Ok(timings) => ExecutorResponse::DispatchDone { job_id, timings },
                     Err(e) => ExecutorResponse::Error {
                         code: ErrorCode::RUNTIME_ERROR,

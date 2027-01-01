@@ -90,6 +90,7 @@ version = "0.37.0"
 dependencies = [
  "adj-constraint-solver",
  "adj-lang",
+ "bounded-source-file",
  "cli-builder",
  "coding_adventures_sha256",
  "logic-core",
@@ -733,6 +734,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-time-pitch"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "dsp-fft",
+ "dsp-stft",
+ "pcm-audio",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -846,6 +857,21 @@ dependencies = [
  "paint-vm-direct2d",
  "paint-vm-runtime",
  "paint-vm-skia",
+]
+
+[[package]]
+name = "barcode-decode-1d"
+version = "0.1.0"
+dependencies = [
+ "barcode-layout-1d",
+ "codabar",
+ "code128",
+ "code39",
+ "coding_adventures_test_bootstrap",
+ "ean-13",
+ "itf",
+ "png",
+ "upc-a",
 ]
 
 [[package]]
@@ -5770,6 +5796,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "command-stream"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+]
+
+[[package]]
 name = "commonmark"
 version = "0.1.0"
 dependencies = [
@@ -7014,6 +7048,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fault-plan"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "rng",
+]
+
+[[package]]
 name = "feature-normalization"
 version = "0.1.0"
 
@@ -8059,7 +8101,7 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
@@ -9059,6 +9101,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4m-sim"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "ingot4-isa",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "ingot8-isa"
 version = "0.1.0"
 dependencies = [
@@ -9096,6 +9147,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-lockstep"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+]
+
+[[package]]
 name = "ingotg1-netlist"
 version = "0.1.0"
 dependencies = [
@@ -9107,6 +9169,17 @@ dependencies = [
  "hnl-builder",
  "hw-proof",
  "ingotg1-isa",
+]
+
+[[package]]
+name = "ingotg1-render"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+ "vcd-writer",
 ]
 
 [[package]]
@@ -10801,6 +10874,14 @@ name = "modbus-protocol"
 version = "0.1.0"
 
 [[package]]
+name = "mono-clock"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mono-clock",
+]
+
+[[package]]
 name = "mos6502-backend"
 version = "0.1.1"
 dependencies = [
@@ -11343,6 +11424,7 @@ name = "neural-framework"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
  "matrix",
 ]
 
@@ -11350,6 +11432,8 @@ dependencies = [
 name = "neural-graph-vm"
 version = "0.1.0"
 dependencies = [
+ "matrix-cpu",
+ "matrix-ir",
  "neural-network",
 ]
 
@@ -12414,6 +12498,13 @@ checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
 dependencies = [
  "proc-macro2",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "print-media"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -15357,6 +15448,7 @@ dependencies = [
 name = "stream-reactor"
 version = "0.1.0"
 dependencies = [
+ "socket2 0.5.10",
  "transport-platform",
 ]
 

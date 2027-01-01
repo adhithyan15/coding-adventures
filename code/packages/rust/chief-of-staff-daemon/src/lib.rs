@@ -11,6 +11,8 @@ pub use reconcile_log::LineReconcileObserver;
 
 use crate::tool_execution::{deadline_at, run_until_deadline, BoundedToolWorkers, ToolWorkers};
 use actor::{ActorError, ActorSystem};
+#[cfg(windows)]
+use chief_of_staff_broker_launcher::StorageGrantLedger;
 use chief_of_staff_broker_launcher::{
     BrokerKeyFiles, BrokerProgram, KeyFileDeclaration, RelayConfig,
 };
@@ -1255,7 +1257,7 @@ pub fn compose_channel_brokers(
     // refuse every broker stops the daemon here, with one clear error.
     keys.check_secret_directories()
         .map_err(|_| ChiefDaemonError::BrokerSecretDirectory)?;
-    let program = verify_broker_program(broker, &executable, home)?;
+    let program = verify_broker_program(broker, &executable, home, &backend)?;
     let metadata: Arc<dyn MessageMetadataSource> =
         Arc::new(SystemMessageMetadataSource::new(clock));
     Ok(Some(ChannelBrokers::new(
@@ -1278,14 +1280,33 @@ pub fn compose_channel_brokers(
 ///                                           (P2.8b-2)
 ///   other     refused (BrokerUnsupported)
 /// ```
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 fn verify_broker_program(
     broker: &HostBrokerConfig,
     executable: &Path,
     _home: &Path,
+    _storage: &Arc<dyn StorageBackend>,
 ) -> Result<Arc<BrokerProgram>, ChiefDaemonError> {
     VerifiedExecutable::open(executable, broker.sha256())
         .map(|broker| Arc::new(BrokerProgram::new(broker)))
+        .map_err(ChiefDaemonError::BrokerExecutable)
+}
+
+/// The daemon's state storage also records the broker's access grants, so
+/// what a crash leaves behind is removed by the next run (issue 22162). The
+/// launcher is given a ledger over one namespace of it, not the storage.
+#[cfg(windows)]
+fn verify_broker_program(
+    broker: &HostBrokerConfig,
+    executable: &Path,
+    _home: &Path,
+    storage: &Arc<dyn StorageBackend>,
+) -> Result<Arc<BrokerProgram>, ChiefDaemonError> {
+    VerifiedExecutable::open(executable, broker.sha256())
+        .map(|broker| {
+            let grants = Arc::new(StorageGrantLedger::new(Arc::clone(storage)));
+            Arc::new(BrokerProgram::new(broker, grants))
+        })
         .map_err(ChiefDaemonError::BrokerExecutable)
 }
 
@@ -1294,6 +1315,7 @@ fn verify_broker_program(
     broker: &HostBrokerConfig,
     executable: &Path,
     home: &Path,
+    _storage: &Arc<dyn StorageBackend>,
 ) -> Result<Arc<BrokerProgram>, ChiefDaemonError> {
     let shim = broker
         .seatbelt_shim()
@@ -1316,6 +1338,7 @@ fn verify_broker_program(
     _broker: &HostBrokerConfig,
     _executable: &Path,
     _home: &Path,
+    _storage: &Arc<dyn StorageBackend>,
 ) -> Result<Arc<BrokerProgram>, ChiefDaemonError> {
     Err(ChiefDaemonError::BrokerUnsupported)
 }

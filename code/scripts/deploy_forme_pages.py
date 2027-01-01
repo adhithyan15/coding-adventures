@@ -107,6 +107,7 @@ from pathlib import Path
 # that directory, which holds reviewed code, to share the git and token handling.
 sys.path.append(str(Path(__file__).resolve().parent))
 
+from ci_log import log_value
 from deploy_gh_pages import (
     ATTEMPTS,
     BRANCH,
@@ -150,24 +151,6 @@ class Run:
 
     workflow: str  # "owner/repo/.github/workflows/name.yml"
     number: int
-
-
-def log_value(value: object) -> str:
-    """``value`` as it may safely appear in a log line or an error message.
-
-    GitHub Actions reads commands out of the log: ``::name::`` at the start of a
-    line, and the older ``##[name]``, which may be honoured in the middle of
-    one. Text from the branch, the build or another program could hold either.
-
-    ``repr`` puts the value on one line, because it escapes every character that
-    ends one (``\\n``, ``\\r``, ``\\x85``, ``\\u2028`` and the rest). It leaves
-    ``##[`` alone, so one character of that, and of ``::``, is written as an
-    escape too::
-
-        ##[add-mask]  ->  '##\\x5badd-mask]'
-        ::error::     ->  ':\\x3aerror:\\x3a'
-    """
-    return repr(value).replace("##[", "##\\x5b").replace("::", ":\\x3a")
 
 
 def output_path(text: object) -> str:

@@ -765,9 +765,8 @@ func TestIsTestBootstrapInput(t *testing.T) {
 		{"code/specs/fixtures/test-bootstrap-v1/cases.tfv", true},
 		{"code/scripts/tfv.py", true},
 		{"code/scripts/bootstrap_harness_conformance.py", true},
-		// Lookalikes: another corpus version, another fixture, the
-		// validator's own tests (CI runs those on the contract path), and
-		// paths that merely contain the right words.
+		// Lookalikes: another version, another fixture, the Python-only
+		// oracle suite, and paths that merely contain the right words.
 		{"code/specs/fixtures/test-bootstrap-v10/cases.json", false},
 		{"code/specs/fixtures/test-bootstrap-v1", false},
 		{"code/specs/fixtures/ct-compare-v1/cases.json", false},
@@ -780,6 +779,29 @@ func TestIsTestBootstrapInput(t *testing.T) {
 		if got := isTestBootstrapInput(tc.path); got != tc.want {
 			t.Errorf("isTestBootstrapInput(%q) = %v, want %v", tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestPythonBootstrapOracleInputsSelectTheirBuild(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "go/test-bootstrap", Language: "go"},
+	}
+	cases := map[string]map[string]bool{
+		"code/scripts/tests/test_bootstrap_harness_conformance.py": {"python/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py":              {"python/test-bootstrap": true},
+		"code/scripts/fuzz_conformance.py":                         {"python/test-bootstrap": true, "swift/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py.bak":          {},
+		"code/specs/VER04za-warrant-generated-parsers.md":          {},
+	}
+	for path, want := range cases {
+		t.Run(path, func(t *testing.T) {
+			got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("selected %v, want %v, error %v", got, want, err)
+			}
+		})
 	}
 }
 
@@ -4883,29 +4905,35 @@ func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
 	}
 }
 
-// TestWarrantLayoutFixtureSelectsBothFrontEnds checks that VER04z's shared
-// source/layout fixtures re-run both readers: Rust, which regenerates
-// expected.json and checks it, and Go, which compares its own answers. The
-// Rust check lives in its own program so that warrant-grammar's many
-// dependents are not re-tested for a fixture change.
-func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
+// The shared fixtures re-run the Rust and Go layout readers and the TypeScript
+// source admission tests. The Rust check lives in its own program so that
+// warrant-grammar's many dependents are not re-tested for a fixture change.
+func TestWarrantLayoutFixtureSelectsFrontEnds(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/programs/warrant-layout-dump", Language: "rust"},
 		{Name: "go/warrant-syntax", Language: "go"},
 		{Name: "go/warrant-corpus", Language: "go"},
+		{Name: "typescript/warrant-syntax", Language: "typescript"},
 	}
 	for _, changed := range []string{
 		"code/specs/fixtures/warrant-layout-v1/expected.json",
 		"code/specs/fixtures/warrant-layout-v1/inputs/edge-bom.wsrc",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
-		want := map[string]bool{"rust/programs/warrant-layout-dump": true, "go/warrant-syntax": true}
+		want := map[string]bool{
+			"rust/programs/warrant-layout-dump": true,
+			"go/warrant-syntax":                 true,
+			"typescript/warrant-syntax":         true,
+		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s selected %v, err %v; want %v", changed, got, err, want)
 		}
 		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "go"); err != nil || !reflect.DeepEqual(got, map[string]bool{"go/warrant-syntax": true}) {
 			t.Fatalf("go-only selection got %v, err %v", got, err)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "typescript"); err != nil || !reflect.DeepEqual(got, map[string]bool{"typescript/warrant-syntax": true}) {
+			t.Fatalf("typescript-only selection got %v, err %v", got, err)
 		}
 	}
 	for changed, shouldMatch := range map[string]bool{

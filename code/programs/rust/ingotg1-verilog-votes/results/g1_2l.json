@@ -1,0 +1,22 @@
+{
+  "schema": "ingotg1-verilog-votes 1",
+  "name": "g1_2l",
+  "role": "Ingot-G1-2L, build_top(2, 8): the two-lane fallback",
+  "hnlf_sha256": "c78f6483d71e75eb5ce0e7dead499d7e0d9350c25178d23eb80114417f74efd1",
+  "verilog_header_hnlf_sha256": "c78f6483d71e75eb5ce0e7dead499d7e0d9350c25178d23eb80114417f74efd1",
+  "verilog_sha256": "019e1455997eb97cfb7f1a2bcbf1dee53b278dbc67ec5386cd451212c4dcca2a",
+  "allowed_sha256": "2f21f5aca6ea6761af668d3647fea6d58fa0b7ac86800c719d78006321835ac5",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)"
+  },
+  "votes": {
+    "verilator_lint": {"outcome": "pass", "detail": "warnings=16 allowed_sha256=2f21f5aca6ea6761af668d3647fea6d58fa0b7ac86800c719d78006321835ac5"},
+    "yosys_stat_generic": {"outcome": "pass", "detail": "cells=945 flops=139 comb=806 kinds=AND:219,DFFE_PN0N:2,DFFE_PN0P:76,DFF_PN0:61,MUX:355,NOT:57,OR:71,XOR:104"},
+    "yosys_stat_cmos": {"outcome": "pass", "detail": "cells=1096 flops=139 comb=957 transistors=5588 ge_cmos=2324 um2_cmos=8714 ge_spec6=2377 kinds=AOI3:95,AOI4:16,DFF_PN0:139,MUX:48,NAND:176,NMUX:67,NOR:201,NOT:125,OAI3:97,OAI4:70,XNOR:44,XOR:18"},
+    "yosys_equiv_generic": {"outcome": "pass", "detail": "matched=1018 unproven=0"},
+    "yosys_equiv_cmos": {"outcome": "pass", "detail": "matched=261 unproven=0"},
+    "yosys_equiv_controls": {"outcome": "pass", "detail": "rejected=2 of=2 controls=xor_to_xnor,reset_value"},
+    "buf_survival": {"outcome": "pass", "detail": "hnl_buf=30 lane_id=8 x=8 port=12 lane=2 dead_cells=8 buf_cells_proc=0 buf_cells_synth=0 const_pins_synth=0 alias_assigns_synth=48"}
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@coding-adventures/warrant-syntax",
+  "version": "0.1.0",
+  "description": "Bounded source admission for the TypeScript Warrant front end",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test-coverage-lines=95 tests/*.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

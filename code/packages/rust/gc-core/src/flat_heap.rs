@@ -513,6 +513,13 @@ impl Drop for Arena {
 // wrapper store it in a `static`.
 unsafe impl Send for FlatHeap {}
 
+/// Null header sentinel without `ptr::null_mut()` provenance, for the intrusive
+/// allocation list.
+#[inline]
+const fn null_header() -> *mut FlatHeader {
+    ptr::without_provenance_mut(0)
+}
+
 impl Default for FlatHeap {
     fn default() -> Self {
         Self::new()
@@ -523,7 +530,7 @@ impl FlatHeap {
     /// An empty heap.
     pub fn new() -> Self {
         FlatHeap {
-            all: ptr::null_mut(),
+            all: null_header(),
             live_bytes: 0,
             collection_count: 0,
             collect_threshold: INITIAL_THRESHOLD,
@@ -1863,7 +1870,7 @@ impl FlatHeap {
             let before = self.object_count();
             let prev_live = self.live_bytes;
             self.sweep_state = Some(SweepState {
-                resume_after: ptr::null_mut(),
+                resume_after: null_header(),
                 freed: 0,
                 survived: 0,
                 live: 0,
@@ -2274,7 +2281,7 @@ impl FlatHeap {
             return;
         }
 
-        let h_tagged = if tag != 0 { self.find_header(stripped) } else { ptr::null_mut() };
+        let h_tagged = if tag != 0 { self.find_header(stripped) } else { null_header() };
         if !h_tagged.is_null() && h_tagged as usize + HEADER_SIZE == stripped {
             out.push(h_tagged);
             return;
@@ -3515,7 +3522,7 @@ impl FlatHeap {
     /// lower bound.
     fn find_header(&self, addr: usize) -> *mut FlatHeader {
         if addr == 0 {
-            return ptr::null_mut();
+            return null_header();
         }
         let mut h = self.all;
         // SAFETY: list walk over blocks we own / null.
@@ -3532,7 +3539,7 @@ impl FlatHeap {
                 h = (*h).next;
             }
         }
-        ptr::null_mut()
+        null_header()
     }
 
     /// Free unmarked blocks and age/tenure survivors; returns
@@ -3754,7 +3761,7 @@ impl Drop for FlatHeap {
                 h = next;
             }
         }
-        self.all = ptr::null_mut();
+        self.all = null_header();
         // `self.arenas` drops next (after this method), freeing the arena-backed blocks.
     }
 }

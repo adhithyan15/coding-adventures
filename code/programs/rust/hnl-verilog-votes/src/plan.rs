@@ -179,7 +179,10 @@ pub fn plan(e: &Entry) -> Result<Plan, String> {
             "strict_async refuses an R/S cone: hazard-prone, so an event simulation could differ from the zero-delay reference (spec 2.2)".to_string(),
         )
     };
-    let mutants = if MUTANT_DESIGNS.contains(&e.name.as_str()) || e.name.starts_with("rom_image_") {
+    let mutants = if MUTANT_DESIGNS.contains(&e.name.as_str())
+        || e.name.starts_with("rom_image_")
+        || e.name == "reset_sync_s3"
+    {
         mutate(&verilog)
     } else {
         Vec::new()

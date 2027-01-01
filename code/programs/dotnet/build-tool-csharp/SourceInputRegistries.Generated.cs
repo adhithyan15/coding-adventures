@@ -1848,6 +1848,7 @@ internal static class SourceInputRegistryProjection
           "code/programs/rust/ingot4-golden",
           "code/programs/rust/ingot4-proofs",
           "code/programs/rust/ingot4-tt-package",
+          "code/programs/rust/ingotg1-verilog-votes",
           "code/programs/rust/ircd",
           "code/programs/rust/toy-gallery",
           "code/programs/rust/vos-capacity-probe",
@@ -2508,6 +2509,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/virtual-memory",
           "code/packages/typescript/vm-core",
           "code/packages/typescript/warrant-compiler",
+          "code/packages/typescript/warrant-syntax",
           "code/packages/typescript/wasm-module-encoder",
           "code/packages/typescript/wasm-simulator",
           "code/packages/typescript/xml-lexer"

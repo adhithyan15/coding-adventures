@@ -67,3 +67,5 @@ export { crossValidate } from "./cross-validator.js";
 
 // Compiler
 export { compileTokenGrammar, compileParserGrammar } from "./compiler.js";
+export { ByteTokenPatternError, compileByteTokenPattern } from "./byte-token-pattern.js";
+export type { ByteTokenOperation, ByteTokenProgram } from "./byte-token-pattern.js";

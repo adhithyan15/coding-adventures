@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/journal-coverage-gate",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Tests compile and inspect the 40 direct-child fixture modules and the current package source using the pinned Go toolchain."},
+    {"category":"fs","action":"create","target":"*","justification":"Tests create isolated scratch modules, compiler overlays, binaries, and fault-injection artifact runs beneath the launcher-owned scratch root."},
+    {"category":"fs","action":"write","target":"*","justification":"Tests write temporary fixture variants, overlays, and snapshots only beneath unique scratch children."},
+    {"category":"fs","action":"delete","target":"*","justification":"Tests remove only their own unique scratch children through testing cleanup."},
+    {"category":"proc","action":"exec","target":"*","justification":"Tests execute the launcher's pinned Go and Git binaries and, on Linux, native fixture binaries to verify the bounded protocol."}
+  ],
+  "justification": "This separate test manifest describes real fixture and fault-test effects; it does not grant test effects to the production binary. The launcher clears inherited environment and supplies a fixed allowlist."
+}

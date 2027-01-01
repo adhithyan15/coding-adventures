@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hnl-bricks-io",
-  "source_digest": "76c32f0c105f205985ee3fb8ab72fd3b2fdff1fbea518d7c6bdda8f33313f2cd",
+  "source_digest": "821c60546472734c6751ee72c0f6adf96f7759b40a6242f48297b10a2cd03659",
   "manifest_digest": "8a42d8005fc678d386e3b4f81092fce72c110e7b1dabb3376e4c1035de1e2990",
   "declared_effects": [],
   "entry_points": [],

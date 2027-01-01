@@ -177,6 +177,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
+  "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md": 0,
   // The gate-level package has three preserved historical sections.
   "code/packages/rust/x86-64-gatelevel/CHANGELOG.md": 2,
   // Chief of Staff / Vault package changelogs below the usual floor: each must
@@ -1661,6 +1662,45 @@ describe("the append-only deletion guard covers every plan", () => {
     ).filter((glob) => !hasWholeEntry(text, glob));
 
     expect(missing).toEqual([]);
+  });
+
+  it("registers exactly one intent-journal plan with its explicit zero floor", () => {
+    const path = "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md";
+    const plans = DOC_SHARD_PLANS.filter((plan) => plan.path === path);
+
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toEqual({
+      path,
+      headingLevel: 2,
+      newestFirst: true,
+      entryShape: "bullet",
+    });
+    const floor = SMALL_DOCUMENT_FLOORS[path];
+    expect(floor).toBe(0);
+
+    const emptyEntries = splitDocument(
+      "## Unreleased\n\n",
+      plans[0]!.entryShape,
+    ).sections.length;
+    expect(emptyEntries).toBe(0);
+    expect(emptyEntries).not.toBeGreaterThan(floor);
+
+    const oneEntry = splitDocument(
+      "## Unreleased\n\n- entry\n",
+      plans[0]!.entryShape,
+    ).sections.length;
+    expect(oneEntry).toBe(1);
+    expect(oneEntry).toBeGreaterThan(floor);
+  });
+
+  it("registers both intent-journal paths in Books guards exactly once", () => {
+    const text = workflow();
+    const shardGlob = "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.d/*.md";
+    const aggregate = "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md";
+    const activeLines = text.split("\n");
+
+    expect(activeLines.filter((line) => line.includes(shardGlob))).toHaveLength(1);
+    expect(activeLines.filter((line) => line.includes(aggregate))).toHaveLength(1);
   });
 
   it("registers each Store path in both Books guards exactly once", () => {

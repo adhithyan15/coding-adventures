@@ -89,7 +89,7 @@ These came from the repository owner and are not open:
 | Item | Why |
 |---|---|
 | `doc-shard-cli` and its library | Repository-wide infrastructure: 34 of the 42 documents in `DOC_SHARD_PLANS` are outside the curriculum, and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
-| `cli-builder`, `directed-graph`, `state-machine` | Shared source packages used by `doc-shard-cli`. Phase 1b qualifies and inlines their runtime closure into the `doc-shard` npm artifact. |
+| `cli-builder`, `directed-graph`, `state-machine` | Shared source packages used by `doc-shard-cli`. Phase 1b qualifies and inlines their runtime closure into the `doc-shard-composition` npm artifact. |
 | `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. `paint-vm-svg` (with the other three inlined) and `test-bootstrap` are published from here, only after the Phase 1b validation campaign and the release gate. |
 | `_fonts/NotoSansTamil-Static.ttf`, `_fonts/NotoSansJP-Subset.ttf` and their OFL licence | Test inputs for `rust/font-subset`, `rust/pdf` and `rust/glyph-parser`. Move to a neutral fixtures path (Phase 1c). |
 | Releases of the books already published here (92) | Releases are immutable history. The new repository links to them. |
@@ -166,6 +166,13 @@ work continues in `coding-adventures`.
   repository root, document plans and scoped file access in the `doc-shard`
   CLI composition. The source builds install their declared dependencies in
   leaf-to-root order on every supported platform.
+- Before the Phase 1b release, create the VER37 contract, implementation and
+  composer boundaries for the tool. Publish the `doc-shard-cli` command as
+  `@coding-adventures/doc-shard-composition`, whose justified source edges
+  reach the CLI Builder implementation. The source library and other library
+  consumers use contracts and injected ports. Verify the composed binary from
+  the installed npm launcher with a destination-owned checkout root and plan
+  set and an empty runtime dependency map.
 - `DOC_SHARD_PLANS` moves with it, including the eight curriculum plans for
   now. They are removed in Phase 4.
 - `human-language-data` and `script-ductus` depend on `doc-shard` through a
@@ -428,7 +435,7 @@ the implementing PRs.
 | Enforce the dependency boundaries in Kiln | A pilot implementation, a consumer, and a composer | The language pack reports declared edges and imported packages. The policy rejects a consumer importing an implementation. A contract change reaches its consumers, while an implementation-only change reaches its implementation, tests and composers. Exercise package-level selection first and the per-action behavior through Kiln as the corresponding VER37 slices land. |
 | Wire independent TypeScript qualification | A real pilot candidate and the VER35d handoff | The trusted judge independently binds the declaration, source and exports, generated interfaces, shipped closure, static and runtime observations, Warrant evidence, and policy and artifact identities. The reference candidate qualifies, and missing, stale or mismatched evidence is refused. This work is tracked by [#21161](https://github.com/adhithyan15/coding-adventures/issues/21161). |
 | Complete the npm artifact and publisher path | The adopted TypeScript gate, inlining rules, and qualified pilot | The judge checks reproducible evidence against the exact artifact, including the inlined closure when present. A malformed closure, an escaping import, or an artifact mismatch refuses release. The supported publishing route verifies the signed tag and attestation, exercises owner approval and isolated publisher authority, and installs the judged bytes in a clean consumer. The owner controls the first registry upload and trusted-publisher registration. |
-| Repeat on the CLI chain | The pilot path and consumer dependency checks | Migrate `state-machine` to the graph contracts, then `cli-builder` to the graph and state-machine contracts and a composer. Run the release and clean-install checks on that composition. Then run the Phase 1b checklist on `doc-shard`, including packed CLI invocation, checkout and plan selection, platform coverage, and the CI use-before-release period. Qualify `paint-vm-svg` and its closure and `test-bootstrap` for REPO01 cutover through the same gate. |
+| Repeat on the CLI chain | The pilot path and consumer dependency checks | Migrate `state-machine` to the graph contracts, then `cli-builder` to the graph and state-machine contracts and a composer. Run the release and clean-install checks on that composition. Then run the Phase 1b checklist on the doc-shard package roles and the `doc-shard-composition` artifact, including packed CLI invocation, checkout and plan selection, platform coverage, and the CI use-before-release period. Qualify `paint-vm-svg` and its closure and `test-bootstrap` for REPO01 cutover through the same gate. |
 
 Use [VER37 §11](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#11-small-slices-in-order)
 and [VER31d §6](https://github.com/adhithyan15/coding-adventures/blob/90ab854aad1aceb5d50e53f10d3086fc1eaab09a/code/specs/VER31d-typescript-contract-package-releases.md#6-order-of-work)

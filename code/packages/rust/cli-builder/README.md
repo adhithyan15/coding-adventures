@@ -202,3 +202,45 @@ Unknown flags include fuzzy suggestions (Levenshtein distance ≤ 2):
 3. **Composable** — built directly on `directed-graph` and `state-machine` packages.
 4. **Fail loudly at load time** — spec errors (cycles, duplicate IDs) are caught before any argv is parsed.
 5. **Collect all errors** — users see everything wrong in a single invocation.
+
+## Strict argument handling
+
+| Command line | Result |
+|---|---|
+| `tool --graph` (value missing at the end) | `missing_value`: `--graph needs a value` |
+| `tool --help=false`, `--version=1`, `--verbose=true` | `unexpected_value`: the flag takes no value |
+| `tool -fh` | help, as for `-f -h`; the command does not run |
+| `tool --out rm` | `rm` is the value of `--out`, never the `rm` command |
+| control or bidi characters in a rejected argument | shown escaped (`\u{1b}`) in the error |
+
+A boolean flag can opt back into `--name=true` / `--name=false` with
+`"accepts_boolean_value": true` in the spec. Use it when a flag is on by
+default, or when the program must accept another tool's command line.
+
+## Arguments that are not UTF-8
+
+`std::env::args()` panics on an argument that is not Unicode. Map the raw
+arguments from `std::env::args_os()` and pass them through `utf8_args`, which
+reports a non-Unicode one as an ordinary `invalid_utf8` parse error:
+
+```rust
+use cli_builder::utf8_args;
+let converted = std::env::args_os().enumerate().map(|(position, arg)| {
+    arg.into_string()
+        .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+});
+let parsed = utf8_args(converted).and_then(|argv| parser.parse(&argv));
+```
+
+## Printing help and version
+
+`print!` panics when the reader has closed the pipe. Use `write_output`, which
+takes the writer from you and returns the exit status (0 when written or the
+reader is gone, 1 for any other write failure):
+
+```rust
+use cli_builder::write_output;
+
+let status = write_output(&mut std::io::stdout(), &help.text);
+std::process::exit(status.into());
+```

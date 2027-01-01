@@ -12,13 +12,16 @@
 use capability_os_sandbox::{plan_from_json, OsFamily, SandboxPlan};
 use chief_of_staff_spawn_isolation::VerifiedExecutable;
 use chief_of_staff_windows_sandbox::{
-    broker_container_name, container_name, ConfinementError, SpawnRequest, WindowsConfinement,
+    broker_container_name, container_name, explicit_entries, ConfinementError, GrantLedgerStore,
+    SaveError, SpawnRequest, StoredRecord, WindowsConfinement,
 };
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 const PROBE: &str = env!("CARGO_BIN_EXE_windows-sandbox-probe");
 
@@ -50,6 +53,78 @@ fn plan() -> SandboxPlan {
     .unwrap()
 }
 
+/// The grant ledger, in memory: for tests whose agent lives in one process.
+#[derive(Default)]
+struct Ledger(Mutex<BTreeMap<String, Vec<u8>>>);
+
+impl GrantLedgerStore for Ledger {
+    fn load(&self, container: &str) -> Result<Option<StoredRecord>, String> {
+        let records = self.0.lock().unwrap();
+        Ok(records.get(container).map(|record| stored(record.clone())))
+    }
+
+    fn save(
+        &self,
+        container: &str,
+        record: &[u8],
+        replacing: Option<&str>,
+    ) -> Result<String, SaveError> {
+        let mut records = self.0.lock().unwrap();
+        let current = records.get(container).map(|record| revision(record));
+        if current.as_deref() != replacing {
+            return Err(SaveError::Conflict);
+        }
+        records.insert(container.to_string(), record.to_vec());
+        Ok(revision(record))
+    }
+}
+
+/// A record's revision here: its whole text, which changes when it does.
+fn revision(record: &[u8]) -> String {
+    String::from_utf8_lossy(record).into_owned()
+}
+
+fn stored(bytes: Vec<u8>) -> StoredRecord {
+    StoredRecord {
+        revision: revision(&bytes),
+        bytes,
+    }
+}
+
+fn ledger() -> Arc<dyn GrantLedgerStore> {
+    Arc::new(Ledger::default())
+}
+
+/// The grant ledger in a directory, so that it outlives a process.
+struct DirectoryLedger(PathBuf);
+
+impl GrantLedgerStore for DirectoryLedger {
+    fn load(&self, container: &str) -> Result<Option<StoredRecord>, String> {
+        match fs::read(self.0.join(container)) {
+            Ok(record) => Ok(Some(stored(record))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn save(
+        &self,
+        container: &str,
+        record: &[u8],
+        replacing: Option<&str>,
+    ) -> Result<String, SaveError> {
+        // One test process writes at a time, so the check need not be
+        // atomic with the write.
+        let current = self.load(container).map_err(SaveError::Failed)?;
+        if current.map(|record| record.revision).as_deref() != replacing {
+            return Err(SaveError::Conflict);
+        }
+        fs::write(self.0.join(container), record)
+            .map_err(|error| SaveError::Failed(error.to_string()))?;
+        Ok(revision(record))
+    }
+}
+
 /// A distinct agent per test.
 struct Agent(String);
 
@@ -73,7 +148,7 @@ impl Agent {
     }
 
     fn prepare(&self, plan: &SandboxPlan) -> Result<WindowsConfinement, ConfinementError> {
-        WindowsConfinement::prepare_verified(plan, &verified_probe(), &self.0)
+        WindowsConfinement::prepare_verified(plan, &verified_probe(), &self.0, ledger())
     }
 
     /// Run the probe confined; its stdout, trimmed, and exit code.
@@ -428,7 +503,7 @@ fn a_killed_or_dropped_agent_ends() {
     let mut child = sleeper();
     assert_eq!(child.try_wait().unwrap(), None, "it is running");
     assert!(matches!(
-        agent.confinement().spawn(SpawnRequest::default()),
+        agent.prepare(&plan()),
         Err(ConfinementError::Container(_))
     ));
     let id = child.id();
@@ -455,7 +530,7 @@ fn a_plan_this_applier_cannot_enforce_is_refused() {
     )
     .unwrap();
     assert_eq!(
-        WindowsConfinement::prepare_verified(&linux, &probe, "refused").err(),
+        WindowsConfinement::prepare_verified(&linux, &probe, "refused", ledger()).err(),
         Some(ConfinementError::NotWindowsPlan)
     );
     // A Direct write cannot be expressed (no-write-up, P2.8c).
@@ -463,7 +538,8 @@ fn a_plan_this_applier_cannot_enforce_is_refused() {
         WindowsConfinement::prepare_verified(
             &plan_granting("write", &[r"C:\data\in.txt"]),
             &probe,
-            "refused"
+            "refused",
+            ledger()
         ),
         Err(ConfinementError::Unsupported(_))
     ));
@@ -638,7 +714,7 @@ fn a_path_that_is_not_canonical_is_refused() {
     let dotted = parent.join(".").join(path.file_name().unwrap());
     let probe = VerifiedExecutable::open(&dotted, digest).unwrap();
     assert!(matches!(
-        WindowsConfinement::prepare_verified(&plan(), &probe, "dotted"),
+        WindowsConfinement::prepare_verified(&plan(), &probe, "dotted", ledger()),
         Err(ConfinementError::Executable(_))
     ));
 }
@@ -660,8 +736,9 @@ fn a_broker_and_its_agent_are_different_principals() {
     assert_eq!(sleeping.try_wait().unwrap(), None, "the agent is running");
     // ... and its broker starts beside it: another container, so the
     // one-instance rule does not see the agent, and so another SID.
-    let broker = WindowsConfinement::prepare_verified_broker(&plan(), &probe, agent.0.as_bytes())
-        .unwrap_or_else(|error| panic!("prepare the broker: {error}"));
+    let broker =
+        WindowsConfinement::prepare_verified_broker(&plan(), &probe, agent.0.as_bytes(), ledger())
+            .unwrap_or_else(|error| panic!("prepare the broker: {error}"));
     let mut child = broker
         .spawn(SpawnRequest {
             arguments: vec!["env".to_string()],
@@ -687,4 +764,99 @@ fn a_broker_and_its_agent_are_different_principals() {
         "{local}"
     );
     sleeping.kill().unwrap();
+}
+
+/// The directory [`a_grant_left_by_a_killed_supervisor_is_swept`] shares
+/// with the process it kills; unset in a normal run.
+const KILLED_IN: &str = "CHIEF_OF_STAFF_TEST_KILLED_IN";
+
+/// Not a test of its own: the supervisor that dies. Run by the test below in
+/// a process of its own, it launches an agent with a grant and leaves without
+/// releasing anything. Its job's last handle closes with it, so the agent is
+/// killed; its access entries stay.
+#[test]
+fn the_supervisor_that_is_killed() {
+    let Some(shared) = std::env::var_os(KILLED_IN).map(PathBuf::from) else {
+        return;
+    };
+    let agent = fs::read_to_string(shared.join("agent")).unwrap();
+    let granted = fs::read_to_string(shared.join("granted")).unwrap();
+    let child = WindowsConfinement::prepare_verified(
+        &plan_granting("read", &[&granted]),
+        &verified_probe(),
+        &agent,
+        Arc::new(DirectoryLedger(shared)),
+    )
+    .unwrap()
+    .spawn(SpawnRequest {
+        arguments: vec!["sleep".to_string()],
+        ..SpawnRequest::default()
+    })
+    .unwrap();
+    std::mem::forget(child);
+}
+
+#[test]
+fn a_grant_left_by_a_killed_supervisor_is_swept() {
+    let agent = Agent::new();
+    let container = container_name(&agent.0);
+    let shared = Scratch::new();
+    let file = shared.0.join("granted.txt");
+    fs::write(&file, b"for the agent").unwrap();
+    let granted = canonical(&file);
+    fs::write(shared.0.join("agent"), &agent.0).unwrap();
+    fs::write(shared.0.join("granted"), &granted).unwrap();
+
+    let status = chief_of_staff_spawn_isolation::spawn(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "the_supervisor_that_is_killed"])
+            .env(KILLED_IN, &shared.0)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()),
+    )
+    .unwrap()
+    .wait()
+    .unwrap();
+    assert!(status.success(), "the supervisor to be killed");
+    // Both survived it: the Direct grant and the image entry.
+    let image = probe_path_of_the_dead(&shared);
+    assert!(!explicit_entries(&container, &granted).unwrap().is_empty());
+    assert!(!explicit_entries(&container, &image).unwrap().is_empty());
+
+    // The next preparation, under a plan that grants nothing.
+    let confinement = WindowsConfinement::prepare_verified(
+        &plan(),
+        &verified_probe(),
+        &agent.0,
+        Arc::new(DirectoryLedger(shared.0.clone())),
+    )
+    .unwrap();
+    assert_eq!(explicit_entries(&container, &granted).unwrap(), Vec::new());
+    assert_eq!(explicit_entries(&container, &image).unwrap(), Vec::new());
+    // And its own image entry goes when it is released, unspawned.
+    let own = probe_path().to_str().unwrap().to_string();
+    assert!(!explicit_entries(&container, &own).unwrap().is_empty());
+    drop(confinement);
+    assert_eq!(explicit_entries(&container, &own).unwrap(), Vec::new());
+}
+
+/// The image the dead supervisor granted: the path its ledger recorded that
+/// is a program. It made its own copy of the probe.
+fn probe_path_of_the_dead(shared: &Scratch) -> String {
+    let record = fs::read_dir(&shared.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("chief-of-staff.")
+        })
+        .expect("a ledger record");
+    fs::read_to_string(record)
+        .unwrap()
+        .lines()
+        .find(|line| line.ends_with(".exe"))
+        .expect("the image is recorded")
+        .to_string()
 }

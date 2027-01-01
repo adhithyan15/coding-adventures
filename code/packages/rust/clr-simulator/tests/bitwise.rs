@@ -1,4 +1,4 @@
-use clr_simulator::{CLRSimulator, Value};
+use clr_simulator::{CLRSimulator, ClrError, Value};
 fn literal(v: Value) -> Vec<u8> {
     match v {
         Value::Int(n) => [vec![0x20], n.to_le_bytes().to_vec()].concat(),
@@ -73,17 +73,51 @@ fn literal_bit_patterns_keep_their_width() {
 }
 #[test]
 fn malformed_operands_refuse_without_mutation() {
-    let mut cases = vec![vec![], vec![Some(Value::Int(1))]];
-    for bad in [
-        None,
-        Some(Value::Ref(None)),
-        Some(Value::Ref(Some(0))),
-        Some(Value::Int64(1)),
-    ] {
-        cases.push(vec![bad, Some(Value::Int(1))]);
-        cases.push(vec![Some(Value::Int(1)), bad]);
-    }
     for op in [0x5f, 0x60] {
+        let name = if op == 0x5f { "and" } else { "or" };
+        // Short stacks refuse as typed errors (slice 1), without mutation.
+        for stack in [vec![], vec![Some(Value::Int(1))]] {
+            let mut s = CLRSimulator::new();
+            s.load(&[op], 0);
+            s.stack = stack.clone();
+            let error = s.try_run(1).expect_err("short stack must refuse");
+            let message = error.to_string();
+            assert!(message.contains(name), "{message}");
+            assert!(message.contains("PC=0"), "{message}");
+            assert!(
+                matches!(error, ClrError::StackUnderflow { .. }),
+                "{message}"
+            );
+            assert_eq!(&s.stack, &stack);
+            assert_eq!(s.pc, 0);
+        }
+        // Uninitialised slots refuse as typed errors (slice 1), without
+        // mutation — more precise than the old conflated type panic.
+        for stack in [
+            vec![None, Some(Value::Int(1))],
+            vec![Some(Value::Int(1)), None],
+        ] {
+            let mut s = CLRSimulator::new();
+            s.load(&[op], 0);
+            s.stack = stack.clone();
+            let error = s.try_run(1).expect_err("uninitialised slot must refuse");
+            let message = error.to_string();
+            assert!(message.contains(name), "{message}");
+            assert!(message.contains("PC=0"), "{message}");
+            assert!(matches!(error, ClrError::UninitializedValue { .. }));
+            assert_eq!(&s.stack, &stack);
+            assert_eq!(s.pc, 0);
+        }
+        // Wrong-typed pairs still panic (type-width family, later slice).
+        let mut cases = Vec::new();
+        for bad in [
+            Some(Value::Ref(None)),
+            Some(Value::Ref(Some(0))),
+            Some(Value::Int64(1)),
+        ] {
+            cases.push(vec![bad, Some(Value::Int(1))]);
+            cases.push(vec![Some(Value::Int(1)), bad]);
+        }
         for stack in &cases {
             let mut s = CLRSimulator::new();
             s.load(&[op], 0);
@@ -95,14 +129,7 @@ fn malformed_operands_refuse_without_mutation() {
                 .map(String::as_str)
                 .or_else(|| e.downcast_ref::<&str>().copied())
                 .unwrap();
-            assert!(
-                msg.contains(if op == 0x5f {
-                    "and requires"
-                } else {
-                    "or requires"
-                }),
-                "{msg}"
-            );
+            assert!(msg.contains(name) && msg.contains("requires"), "{msg}");
             assert_eq!(&s.stack, stack);
             assert_eq!(s.pc, 0);
         }

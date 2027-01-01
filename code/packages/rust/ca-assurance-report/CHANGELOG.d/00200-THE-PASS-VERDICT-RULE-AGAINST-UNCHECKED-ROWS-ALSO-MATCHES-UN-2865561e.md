@@ -1,0 +1,1 @@
+- The `pass`-verdict rule against unchecked rows also matches `*-unchecked` ids.

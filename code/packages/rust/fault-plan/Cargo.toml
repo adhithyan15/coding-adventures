@@ -1,0 +1,12 @@
+[package]
+name = "fault-plan"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic fault scripts: say which call fails, how and when, so tests can reproduce failures"
+license = "MIT"
+
+[dependencies]
+rng = { path = "../rng" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

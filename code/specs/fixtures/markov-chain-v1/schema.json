@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DT28 Markov Chain v1 Conformance Cases",
+  "type": "object",
+  "required": ["version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "cases": {
+      "type": "array",
+      "minItems": 26,
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "operation", "outcome"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": [
+              "training_and_probabilities",
+              "sampling_and_generation",
+              "stationary_distribution",
+              "errors"
+            ]
+          },
+          "operation": {
+            "enum": [
+              "construct",
+              "states",
+              "probability",
+              "next_state",
+              "generate",
+              "generate_string",
+              "stationary_distribution",
+              "stationary_context_distribution"
+            ]
+          },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "invalidOrder",
+              "invalidSmoothing",
+              "invalidLength",
+              "invalidDraw",
+              "seedTooShort",
+              "unknownState",
+              "notErgodic",
+              "resourceLimitExceeded"
+            ]
+          },
+          "order": { "type": "integer" },
+          "smoothing": { "type": "number" },
+          "initial_states": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "train_sequences": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "train_strings": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "context": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "seed_string": { "type": "string" },
+          "target": { "type": "string" },
+          "draw": { "type": "number" },
+          "draws": {
+            "type": "array",
+            "items": { "type": "number" }
+          },
+          "length": { "type": "integer" },
+          "expected": {},
+          "tolerance": { "type": "number" }
+        }
+      }
+    }
+  }
+}

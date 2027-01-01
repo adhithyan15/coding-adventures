@@ -88,6 +88,28 @@ interval. Error Display/Debug must contain no source bytes. Document Debug must
 also omit both buffers; callers explicitly request source through accessors.
 Failure is source-admission rejection, never a successful parse/checked status.
 
+## TypeScript source admission
+
+The TypeScript `warrant-syntax` entry accepts a `Uint8Array` view backed by an
+ordinary `ArrayBuffer`. It rejects shared backing storage at the API boundary
+so admission can inspect a stable view. The caller may change its input after
+admission. The document owns a snapshot of the view's exact bytes, including
+when the view starts inside a larger buffer.
+
+The same work reservation and refusal order apply. TypeScript charges the
+original snapshot, the normalized buffer when CRLF occurs, and two 64-bit
+offsets per line start. With LF input the normalized and original views share
+the owned snapshot. Admission builds the snapshot, normalization, and line
+index together in its final scan. Reserve the full buffer charge first and
+report an allocation refusal if a bounded allocation fails.
+
+The document exposes byte lengths, indexed byte reads, and normalized-to-raw
+span queries. Its byte buffers and line index stay private. Verify that the
+TypeScript admission result and raw ranges agree with the source stage of the
+shared [`warrant-layout-v1`](fixtures/warrant-layout-v1/README.md) corpus. On
+admitted sources, verify the normalized byte boundaries recorded by that
+corpus, including synthetic zero-width boundaries and the final empty line.
+
 ## Acceptance and boundaries
 
 Authored cases must cover empty/LF/CRLF/mixed endings, trailing and blank lines,

@@ -81,7 +81,7 @@ pub struct SolveOut {
 /// counts the budget down per call.
 pub fn solve_cnf(cnf: &Cnf, max_conflicts: u64, proof: bool) -> SolveOut {
     let mut s = if proof {
-        Solver::from_cnf_with_certificates(cnf)
+        Solver::from_cnf_with_proofs(cnf)
     } else {
         Solver::from_cnf(cnf)
     };

@@ -64,7 +64,7 @@ impl Var {
     /// Panics if `index` does not fit the literal encoding (`index` must be
     /// below `2^31`, because a literal stores `2·index + 1` in a `u32`).
     pub fn from_index(index: usize) -> Var {
-        assert!(index < (1 << 31), "variable index {index} exceeds 2^31 - 1");
+        assert!(index < (1 << 31), "variable index exceeds 2^31 - 1");
         Var(index as u32)
     }
 
