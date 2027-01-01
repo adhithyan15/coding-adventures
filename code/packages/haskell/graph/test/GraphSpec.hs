@@ -12,6 +12,70 @@ import qualified Data.Map.Strict as Map
 spec :: Spec
 spec = do
     describe "Graph" $ do
+        it "reports an empty graph as acyclic" $ do
+            hasCycle empty `shouldBe` False
+
+        it "skips only the undirected parent edge across exact labels" $ do
+            let path = addEdge "" "λ" 0 (addEdge "λ" "A" (-3) (addNode "a" empty))
+            hasCycle path `shouldBe` False
+            let triangle = addEdge "" "A" 0 path
+            hasCycle triangle `shouldBe` True
+            hasCycle path `shouldBe` False
+            let Right removed = removeEdge "" "A" triangle
+            hasCycle removed `shouldBe` False
+            hasCycle (addEdge "A" "" 2 removed) `shouldBe` True
+
+        it "finds an even cycle or a loop in any component" $ do
+            let square = foldl' (\g (left, right) -> addEdge left right 0 g)
+                    empty [("A", "B"), ("B", "C"), ("C", "D"), ("D", "A")]
+            hasCycle square `shouldBe` True
+            let isolated = addNode "isolated" empty
+            hasCycle isolated `shouldBe` False
+            let lateCycle = foldl' (\g (left, right) -> addEdge left right 0 g)
+                    (addEdge "A" "B" 1 empty)
+                    [("W", "X"), ("X", "Y"), ("Y", "Z"), ("Z", "W")]
+            hasCycle lateCycle `shouldBe` True
+            let decorated = setGraphProperty "name" (GraphString "loop") $
+                    addEdgeWithProperties "" "" 0 (Map.singleton "tag" (GraphBool True)) isolated
+            hasCycle decorated `shouldBe` True
+            graphProperties decorated `shouldBe` Map.singleton "name" (GraphString "loop")
+            edgeProperties "" "" decorated `shouldBe` Right
+                (Map.fromList [("tag", GraphBool True), ("weight", GraphNumber 0)])
+            let Right noLoop = removeEdge "" "" decorated
+            hasCycle noLoop `shouldBe` False
+
+        it "matches a separate union-find oracle for all looped four-node masks" $ do
+            forM_ [0 .. 4] $ \count -> do
+                let labels = take count ["", "λ", "A", "a"]
+                let candidates = edgePairs labels
+                forM_ ([0 .. (2 ^ length candidates) - 1] :: [Int]) $ \mask -> do
+                    let selected = [pair | (index, pair) <- zip [0 ..] candidates,
+                                            testBit mask index]
+                    let graph = foldl' (\acc (left, right) -> addEdge left right
+                            (if left == right then 0 else -2) acc)
+                            (foldl' (flip addNode) empty labels) selected
+                    when (not (cycleMatches labels selected graph)) $
+                        expectationFailure ("cycle mask mismatch at n=" ++ show count ++
+                            " mask=" ++ show mask)
+
+        it "replays fixed seeded cycle mutations against the independent oracle" $ do
+            forM_ [1 .. 32] replayCycleHistory
+
+        it "rejects fabricated wrong cycle answers through the oracle comparator" $ do
+            let labels = ["A", "B", "C"]
+            let selected = [("A", "B"), ("B", "C"), ("A", "C")]
+            cycleAnswerMatches labels selected False `shouldBe` False
+            cycleAnswerMatches labels [] True `shouldBe` False
+            let triangle = foldl' (\g (left, right) -> addEdge left right 0 g)
+                    empty selected
+            cycleMatches labels selected triangle `shouldBe` True
+
+        it "traverses a deep acyclic path without stack growth" $ do
+            let labels = map show ([0 .. 12000] :: [Int])
+            let path = foldl' (\acc (left, right) -> addEdge left right 0 acc)
+                    empty (zip labels (drop 1 labels))
+            hasCycle path `shouldBe` False
+
         it "adds nodes and edges symmetrically" $ do
             let graph = addEdge "A" "B" 2.5 empty
             hasNode "A" graph `shouldBe` True
@@ -222,5 +286,55 @@ replayHistory initial = go 0 initial starting Map.empty
                 else pure (addEdge left right weight graph, Map.insert key weight model)
             when (not (modelMatches labels nextModel nextGraph)) $
                 expectationFailure ("mutation model mismatch at seed=" ++
+                    show initial ++ " step=" ++ show step)
+            go (step + 1) state nextGraph nextModel
+
+-- A separate canonical edge-set model. It never asks Graph for adjacency.
+cycleOracle :: [String] -> [(String, String)] -> Bool
+cycleOracle labels selected = search (Map.fromList [(label, label) | label <- labels]) selected
+  where
+    root parents label =
+        let parent = parents Map.! label
+         in if parent == label then label else root parents parent
+    search _ [] = False
+    search parents ((left, right) : remaining) =
+        let leftRoot = root parents left
+            rightRoot = root parents right
+         in leftRoot == rightRoot ||
+                search (Map.insert leftRoot rightRoot parents) remaining
+
+cycleAnswerMatches :: [String] -> [(String, String)] -> Bool -> Bool
+cycleAnswerMatches labels selected actual = actual == cycleOracle labels selected
+
+cycleMatches :: [String] -> [(String, String)] -> Graph -> Bool
+cycleMatches labels selected graph =
+    cycleAnswerMatches labels selected (hasCycle graph)
+
+replayCycleHistory :: Integer -> IO ()
+replayCycleHistory initial = go 0 initial starting Map.empty
+  where
+    labels = ["", "λ", "A", "a"]
+    starting = foldl' (flip addNode) empty labels
+    go step seed graph model
+        | step == 128 = pure ()
+        | otherwise = do
+            let state = nextSeed seed
+            let left = labels !! fromInteger (state `mod` 4)
+            let right = labels !! fromInteger ((state `div` 7) `mod` 4)
+            let key = canonical left right
+            let weight = [0, -2.5, 3] !! fromInteger ((state `div` 17) `mod` 3)
+            let remove = (state `div` 31) `mod` 4 == 0
+            (nextGraph, nextModel) <-
+                if remove then
+                    case removeEdge left right graph of
+                        Left _ -> do
+                            Map.member key model `shouldBe` False
+                            pure (graph, model)
+                        Right updated -> do
+                            Map.member key model `shouldBe` True
+                            pure (updated, Map.delete key model)
+                else pure (addEdge left right weight graph, Map.insert key () model)
+            when (not (cycleMatches labels (Map.keys nextModel) nextGraph)) $
+                expectationFailure ("cycle replay mismatch at seed=" ++
                     show initial ++ " step=" ++ show step)
             go (step + 1) state nextGraph nextModel

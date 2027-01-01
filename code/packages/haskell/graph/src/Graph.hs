@@ -1,3 +1,5 @@
+{-# LANGUAGE BangPatterns #-}
+
 module Graph
     ( Graph
     , GraphPropertyBag
@@ -13,6 +15,7 @@ module Graph
     , empty
     , graphProperties
     , hasEdge
+    , hasCycle
     , hasNode
     , neighbors
     , nodeProperties
@@ -31,6 +34,10 @@ module Graph
 import Data.List (nub)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
+import qualified Data.Sequence as Seq
+import Data.Sequence (Seq, ViewL(..), (|>))
+import qualified Data.Set as Set
+import Data.Set (Set)
 
 data WeightedEdge = WeightedEdge
     { edgeLeft :: String
@@ -104,6 +111,44 @@ nodes graph = Map.keys (adjacency graph)
 
 size :: Graph -> Int
 size graph = Map.size (adjacency graph)
+
+-- | Detect a cycle in any component of this undirected graph.
+-- Edge weights and property bags do not affect adjacency.
+hasCycle :: Graph -> Bool
+hasCycle graph = visitComponents (Map.keys adjacencyMap) Set.empty
+  where
+    adjacencyMap = adjacency graph
+
+    visitComponents [] !_ = False
+    visitComponents (node : remaining) !visited
+        | Set.member node visited = visitComponents remaining visited
+        | otherwise =
+            case visitQueue (Seq.singleton (node, Nothing)) (Set.insert node visited) of
+                Nothing -> True
+                Just nextVisited -> visitComponents remaining nextVisited
+
+    visitQueue :: Seq (String, Maybe String) -> Set String -> Maybe (Set String)
+    visitQueue !queue !visited =
+        case Seq.viewl queue of
+            EmptyL -> Just visited
+            (node, parent) :< rest ->
+                let adjacent = Map.keys (Map.findWithDefault Map.empty node adjacencyMap)
+                 in case visitNeighbors node parent adjacent rest visited of
+                        Nothing -> Nothing
+                        Just (nextQueue, nextVisited) ->
+                            visitQueue nextQueue nextVisited
+
+    visitNeighbors :: String -> Maybe String -> [String]
+        -> Seq (String, Maybe String) -> Set String
+        -> Maybe (Seq (String, Maybe String), Set String)
+    visitNeighbors _ _ [] !queue !visited = Just (queue, visited)
+    visitNeighbors node parent (neighbor : remaining) !queue !visited
+        | parent == Just neighbor =
+            visitNeighbors node parent remaining queue visited
+        | Set.member neighbor visited = Nothing
+        | otherwise =
+            visitNeighbors node parent remaining
+                (queue |> (neighbor, Just node)) (Set.insert neighbor visited)
 
 addEdge :: String -> String -> Double -> Graph -> Graph
 addEdge left right weight = addEdgeWithProperties left right weight Map.empty

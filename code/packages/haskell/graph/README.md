@@ -17,6 +17,19 @@ hasEdge "A" "B" graph                 -- True
 behavior. This package currently uses one undirected adjacency-map
 representation.
 
+`hasCycle` checks every connected component without changing the graph:
+
+```haskell
+path = addEdge "A" "B" 0 (addEdge "B" "C" 2 empty)
+hasCycle path  -- False
+hasCycle (addEdge "A" "C" 1 path)  -- True: triangle
+```
+
+A self-loop is a cycle; an empty graph or isolated vertex has none. Weights
+and property bags do not affect the result. The query uses a queue, explicit
+parents and a visited set; each vertex and adjacency entry is visited once,
+with O(log V) map/set operations and O(V) auxiliary queue/visited entries.
+
 ## Development
 
 ```bash
