@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "java/compiler-source-map",
+  "capabilities": [],
+  "justification": "Pure in-memory compiler source-map chain with zero runtime dependencies; tests read the checked-in compiler-source-map-v1 fixture via test-bootstrap StrictJson."
+}

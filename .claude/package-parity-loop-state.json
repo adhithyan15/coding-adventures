@@ -15429,12 +15429,13 @@
     {
       "id": "compiler-source-map-java-kotlin-lane-parity",
       "title": "Complete compiler-source-map parity in Java and Kotlin",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "compiler-source-map-language-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-compiler-source-map-lane-parity",
+      "pr_number": 24544,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24544",
       "notes": "Consume the full neutral corpus with package-native APIs and tests, checked integer ranges, copied immutable results, empty capabilities, and no filesystem or compiler-process authority.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-source-map-java-kotlin-lane-parity"
