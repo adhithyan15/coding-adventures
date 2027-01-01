@@ -180,15 +180,48 @@ work continues in `coding-adventures`.
   re-exporting what its own code imports, so its public API does not change.
 - `ci.yml` "Verify sharded documents rebuild" builds and runs the new
   package.
-- Move the `doc_shard_globs` and `tracked_doc_monoliths` guards out of the
-  books workflow into an ungated job in `ci.yml`. `doc-shard.test.ts` keeps
-  pinning both lists against `DOC_SHARD_PLANS`, now at their new location.
-- Update CLAUDE.md rule 12, the `.gitignore` comment, and add one lesson
-  recording the move.
+- Keep the Books guards active while the standalone package is qualified.
+  Move the guards into required general CI once an owner-controlled check can
+  enforce the shard registry on every pull request.
+- Update CLAUDE.md rule 12 and the `.gitignore` comment after the pilot evidence
+  and owner review. Add one lesson recording the move.
 
-Evidence: the shard check passes from the new package; deleting one shard of a
-non-curriculum document fails the moved guard (negative control); a PR that
-touches no curriculum path still runs the guard.
+#### Shard guard cutover
+
+The guard protects append-only history and keeps rendered aggregates out of
+Git. Its authoritative input is a canonical data-only inventory of registered
+paths and their deletion policy. Land the inventory while the Books guard is
+still active. The standalone CLI and its tests must agree with the inventory.
+
+The owner-controlled required-check configuration binds the verdict to a
+workflow, verifier, and migration policy from a protected immutable revision.
+The check loads its executable code from that revision and reads candidate
+contents as Git data.
+
+On a pull request, the required CI gate reads the inventory from the immutable
+base commit and the exact proposed merge tree. It validates both inventories
+in the trusted verifier. Both inventories must have unique repository-relative
+Markdown paths with literal path components. Unknown or
+malformed policy values, invalid revisions, and failed inventory reads fail the
+gate. On a push to `main`, the gate checks tracked aggregates against the
+inventory at the checked commit.
+
+Every existing protected path remains covered even when the candidate changes
+the registry. Reject deletion of append-only shards, including renames, and
+check the exact Git tree for rendered aggregates of both existing and newly
+registered documents. Mutable documents keep the aggregate check. Removing a protected path
+or making its deletion policy mutable requires an explicit owner-reviewed
+migration policy entry in the protected revision. Preserve pre-registration
+guards until the corresponding document migrations land.
+
+Before removing the Books lists, compare their active coverage to the new gate
+on the same tree. Run the guard for a PR that changes only a non-curriculum
+package. Reproduce refusal of a deleted or renamed history shard, a re-tracked
+aggregate, an unauthorized policy change, and a missing or invalid inventory.
+Verify that changing the candidate workflow or verifier cannot change the
+required verdict. Check that a normal addition and an allowed mutable-owner
+deletion pass. Record the trusted workflow revision, exact base, merge tree,
+and required gate result in the PR evidence.
 
 #### TypeScript package boundaries
 
