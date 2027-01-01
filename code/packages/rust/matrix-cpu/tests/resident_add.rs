@@ -318,3 +318,31 @@ fn resident_add_leaves_the_entire_undersized_destination_unchanged() {
     read(&cpu, left, bytes(LEFT));
     read(&cpu, right, bytes(RIGHT));
 }
+
+#[test]
+fn resident_add_preserves_refusal_for_misindexed_tensor_descriptors() {
+    let cpu = CpuExecutor::new().with_compute_observer(observe);
+    let left = reserve(&cpu, bytes(LEFT));
+    let right = reserve(&cpu, bytes(RIGHT));
+    // An unvalidated local request must preserve the ordinary evaluator's
+    // missing-tensor error when a descriptor declares an unknown ID.
+    let prior = with_canary(vec![0xa5; RESULT_BYTES]);
+    let output = reserve(&cpu, prior.clone());
+    for slot in 0..3 {
+        let mut graph = add_graph([2, 3], left, right, output);
+        graph.tensors[slot].id = TensorId(99);
+        let (response, _) = dispatch(&cpu, graph, false);
+        let ExecutorResponse::Error {
+            code: ErrorCode::RUNTIME_ERROR,
+            job_id: Some(JOB),
+            message,
+        } = response
+        else {
+            panic!("expected the missing-tensor dispatch error, got {response:?}");
+        };
+        assert!(message.contains("tensor 99 not in graph"), "{message}");
+        read(&cpu, output, prior.clone());
+    }
+    read(&cpu, left, bytes(LEFT));
+    read(&cpu, right, bytes(RIGHT));
+}

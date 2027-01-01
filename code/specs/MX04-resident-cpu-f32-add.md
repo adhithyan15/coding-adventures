@@ -15,13 +15,15 @@ allocation, host upload or download, or replacement destination.
 The graph's allocator and observer still own their existing work.
 
 The normal evaluator continues to handle other dtypes, nonmatching
-descriptors and buffer aliases. In particular, an output that aliases
+descriptors and buffer aliases. A direct dispatch also requires each
+descriptor's tensor ID to match its slot. In particular, an output that aliases
 an input must still see original operand values. Failed direct extent
 validation leaves all resident bytes intact.
 
 Verify ordinary graph dispatch with independent dyadic reference
 words, an allocation observer scoped to one Compute event, aliases,
-and a too-short destination that preserves its sentinel bytes. Replay
+misindexed tensor descriptors, and a too-short destination that
+preserves its sentinel bytes. Replay
 the resident MatMul and Add plan to keep whole-stage numerical and
 fault boundaries visible. The optimization concerns Add's operand and
 result staging. Other CPU kernels may use their own temporary storage.

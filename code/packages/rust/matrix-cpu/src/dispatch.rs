@@ -615,9 +615,9 @@ fn unary_op(
 fn resident_f32_add(
     buffers: &mut BufferStore,
     graph: &ComputeGraph,
-    left: TensorId,
-    right: TensorId,
-    output: TensorId,
+    left_id: TensorId,
+    right_id: TensorId,
+    output_id: TensorId,
 ) -> Result<bool, String> {
     // Keep the descriptors borrowed. Cloning Shape would allocate its axes.
     let tensor = |id| {
@@ -625,13 +625,18 @@ fn resident_f32_add(
             .tensor(id)
             .ok_or_else(|| format!("tensor {} not in graph", id.0))
     };
-    let left = tensor(left)?;
+    let left = tensor(left_id)?;
     if left.dtype != DType::F32 {
         return Ok(false);
     }
-    let right = tensor(right)?;
-    let output = tensor(output)?;
-    if right.dtype != DType::F32
+    let right = tensor(right_id)?;
+    let output = tensor(output_id)?;
+    // The ordinary evaluator re-resolves residency through the declared IDs.
+    // Preserve that behavior for unvalidated local requests with misindexed descriptors.
+    if left.id != left_id
+        || right.id != right_id
+        || output.id != output_id
+        || right.dtype != DType::F32
         || output.dtype != DType::F32
         || left.shape != right.shape
         || left.shape != output.shape
@@ -664,7 +669,8 @@ fn resident_f32_add(
     let (left_words, _) = left_bytes.as_chunks::<4>();
     let (right_words, _) = right_bytes.as_chunks::<4>();
     let (output_words, _) = output_bytes.as_chunks_mut::<4>();
-    for ((left_word, right_word), output_word) in left_words.iter().zip(right_words).zip(output_words)
+    for ((left_word, right_word), output_word) in
+        left_words.iter().zip(right_words).zip(output_words)
     {
         *output_word =
             (f32::from_le_bytes(*left_word) + f32::from_le_bytes(*right_word)).to_le_bytes();
