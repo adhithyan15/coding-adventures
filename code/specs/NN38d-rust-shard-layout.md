@@ -1,4 +1,4 @@
-# NN38 — Balanced shard layout
+# NN38d — Balanced shard layout
 
 A repartition plan describes how two shard layouts cover the same
 one-dimensional logical tensor or checkpoint extent. Its units are logical

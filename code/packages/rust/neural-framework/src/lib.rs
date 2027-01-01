@@ -7,6 +7,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod paged_state;
+pub mod shard_layout;
 
 use coding_adventures_bounded_json::{self as json, JsonNumber, JsonValue};
 use matrix::Matrix;
@@ -565,5 +566,3 @@ fn json_vector_value(value: &[f64]) -> JsonValue {
 fn json_grid_value(value: &Grid) -> JsonValue {
     JsonValue::Array(value.iter().map(|row| json_vector_value(row)).collect())
 }
-
-pub mod shard_layout;

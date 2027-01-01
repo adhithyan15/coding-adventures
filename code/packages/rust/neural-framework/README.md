@@ -24,6 +24,30 @@ resumed.train_step(&inputs, &targets, 0.1)?;
 # Ok::<(), neural_framework::Error>(())
 ```
 
+### Checkpoint shard coordinates
+
+Use `shard_layout::BalancedShards` to look up a rank's interval or stream the
+nonempty intersections between layouts of the same length. Each span carries
+the two ranks, its global range, and its local offsets. Planning uses fixed
+metadata even when the extent exceeds host memory.
+
+```rust
+use core::num::NonZeroU32;
+use neural_framework::shard_layout::BalancedShards;
+
+let source = BalancedShards::new(9, NonZeroU32::new(2).unwrap());
+let destination = BalancedShards::new(9, NonZeroU32::new(3).unwrap());
+let mut spans = source.intersections(destination).unwrap();
+assert_eq!(spans.next().unwrap().global, 0..3);
+let next = spans.next().unwrap();
+assert_eq!(next.global, 3..4);
+assert_eq!((next.source_offset, next.destination_offset), (3, 0));
+```
+
+The [shard layout spec](../../../specs/NN38d-rust-shard-layout.md) defines the
+coordinate and visitation rules. The calling application performs any data
+movement.
+
 Layers/checkpoints/traces own their arrays. Private model fields prevent a
 caller from bypassing shape and finite-number checks. Updates are transactional:
 even post-update prediction or loss overflow leaves all parameters and the
@@ -68,30 +92,6 @@ one more update. The validator actually executes both processes and checks step
 3001. Numerical tests read the shared paper/XOR fixture, differentiate every
 parameter in deep multiple-output networks, and verify boundary and atomicity
 contracts. Linux BUILD enforces 95% library line coverage with LLVM tarpaulin.
-
-### Checkpoint shard coordinates
-
-Use `shard_layout::BalancedShards` to look up a rank's interval or stream the
-nonempty intersections between layouts of the same length. Each span carries
-the two ranks, its global range, and its local offsets. Planning uses fixed
-metadata even when the extent exceeds host memory.
-
-```rust
-use core::num::NonZeroU32;
-use neural_framework::shard_layout::BalancedShards;
-
-let source = BalancedShards::new(9, NonZeroU32::new(2).unwrap());
-let destination = BalancedShards::new(9, NonZeroU32::new(3).unwrap());
-let mut spans = source.intersections(destination).unwrap();
-assert_eq!(spans.next().unwrap().global, 0..3);
-let next = spans.next().unwrap();
-assert_eq!(next.global, 3..4);
-assert_eq!((next.source_offset, next.destination_offset), (3, 0));
-```
-
-The [shard layout spec](../../../specs/NN38-shard-layout.md) defines the
-coordinate and visitation rules. The calling application performs any data
-movement.
 
 Sparse local validation may copy the exact package, matrix, bounded-JSON, and
 fixture sources into a disposable minimal workspace. This does not replace the
