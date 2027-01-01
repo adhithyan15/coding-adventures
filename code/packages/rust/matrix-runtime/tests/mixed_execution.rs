@@ -52,7 +52,7 @@ fn input() -> Vec<u8> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    Alloc,
+    Alloc(u64),
     Upload,
     Dispatch,
     Download,
@@ -64,12 +64,14 @@ struct Exchange {
     calls: Vec<(ExecutorId, Call)>,
     buffers: HashMap<Residency, Vec<u8>>,
     fail_at: HashSet<usize>,
+    replacements: Vec<(ExecutorId, u64, u64)>,
+    refuse_replacement: Option<usize>,
 }
 
 impl Exchange {
     fn reply(&mut self, executor: ExecutorId, request: Request) -> Reply {
         let call = match &request {
-            Request::AllocBuffer { .. } => Call::Alloc,
+            Request::AllocBuffer { bytes } => Call::Alloc(*bytes),
             Request::UploadBuffer { .. } => Call::Upload,
             Request::Dispatch { .. } => Call::Dispatch,
             Request::DownloadBuffer { .. } => Call::Download,
@@ -136,10 +138,18 @@ impl Exchange {
                     match step {
                         PlacedOp::Alloc { residency, bytes } => {
                             assert_eq!(residency.executor, executor);
-                            self.buffers
-                                .get_mut(residency)
-                                .unwrap()
-                                .resize(*bytes as usize, 0);
+                            let buffer = self.buffers.get_mut(residency).unwrap();
+                            self.replacements
+                                .push((executor, buffer.len() as u64, *bytes));
+                            if self.refuse_replacement == Some(self.replacements.len()) {
+                                return Reply::Error {
+                                    code: ErrorCode::OUT_OF_MEMORY,
+                                    message: "injected refusal before replacing the reservation"
+                                        .into(),
+                                    job_id: Some(job_id),
+                                };
+                            }
+                            *buffer = vec![0; *bytes as usize];
                         }
                         PlacedOp::Compute {
                             executor: target,
@@ -178,6 +188,17 @@ impl Exchange {
             _ => unreachable!(),
         }
     }
+}
+
+fn reservations(exchange: &Exchange) -> Vec<(ExecutorId, u64)> {
+    exchange
+        .calls
+        .iter()
+        .filter_map(|(executor, call)| match call {
+            Call::Alloc(bytes) => Some((*executor, *bytes)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -223,6 +244,102 @@ fn mixed_dispatch_moves_values_using_the_current_endpoint_buffer() {
         .filter_map(|(id, call)| (*call == Call::Dispatch).then_some(*id))
         .collect();
     assert_eq!(devices, [CPU_EXECUTOR, device, CPU_EXECUTOR]);
+    assert!(exchange.buffers.is_empty());
+    assert_eq!(
+        reservations(&exchange),
+        [
+            (CPU_EXECUTOR, 8),
+            (CPU_EXECUTOR, 1),
+            (device, 8),
+            (device, 1),
+            (CPU_EXECUTOR, 8),
+            (CPU_EXECUTOR, 1)
+        ]
+    );
+    assert_eq!(
+        exchange.replacements,
+        [(CPU_EXECUTOR, 1, 8), (device, 1, 8), (CPU_EXECUTOR, 1, 8)]
+    );
+    let expected_timings = plan.ops.iter().enumerate().filter_map(|(i, op)| {
+        matches!(op, PlacedOp::Compute { .. }).then_some(OpTiming {
+            op_index: i as u32,
+            ns: 7,
+        })
+    });
+    assert!(output.timings.into_iter().eq(expected_timings));
+}
+
+#[test]
+fn mixed_constant_uploads_keep_their_full_extent() {
+    let mut builder = GraphBuilder::new();
+    let literal = input();
+    let constant = builder.constant(DType::F32, Shape::from(&[2]), literal.clone());
+    let output = builder.abs(&constant);
+    builder.output(&constant);
+    builder.output(&output);
+    let graph = builder.build().unwrap();
+    let runtime = Runtime::new(profile(u32::MAX));
+    let mut exchange = Exchange::default();
+    let result = runtime
+        .run_local_mixed_graph(&graph, &[], 17, |id, req| exchange.reply(id, req))
+        .unwrap();
+    let absolute = [2.0_f32, 3.0]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(result.outputs, [literal, absolute]);
+    // One declared literal, its separately uploaded Const result, then a
+    // compute destination. Only the last reservation is a placeholder.
+    assert_eq!(
+        reservations(&exchange),
+        [(CPU_EXECUTOR, 8), (CPU_EXECUTOR, 8), (CPU_EXECUTOR, 1)]
+    );
+    assert_eq!(exchange.replacements, [(CPU_EXECUTOR, 1, 8)]);
+    assert!(exchange.buffers.is_empty());
+}
+
+#[test]
+fn refused_replacement_releases_its_placeholder_and_allows_exact_retry() {
+    use matrix_runtime::{MixedIoStage, MixedRunFailure};
+    let (graph, runtime, device) = fixture();
+    let run = |exchange: &mut Exchange| {
+        runtime.run_local_mixed_graph(&graph, &[&input()], 17, |id, req| exchange.reply(id, req))
+    };
+    let expected = run(&mut Exchange::default()).unwrap();
+    let mut exchange = Exchange {
+        refuse_replacement: Some(2),
+        ..Exchange::default()
+    };
+    let error = run(&mut exchange).unwrap_err();
+    assert!(matches!(error.failure, Some(MixedRunFailure::Exchange {
+        executor, stage: MixedIoStage::Dispatch,
+    }) if executor == device));
+    assert!(error.unreleased.is_empty());
+    assert!(exchange.buffers.is_empty());
+    assert_eq!(
+        exchange.replacements,
+        [(CPU_EXECUTOR, 1, 8), (device, 1, 8)]
+    );
+    // Only the first transfer read happened before the refusal. No graph
+    // output was read, and every reservation has a corresponding release.
+    assert_eq!(
+        exchange
+            .calls
+            .iter()
+            .filter(|(_, call)| *call == Call::Download)
+            .count(),
+        1
+    );
+    assert_eq!(
+        exchange
+            .calls
+            .iter()
+            .filter(|(_, call)| matches!(call, Call::Free(_)))
+            .count(),
+        reservations(&exchange).len()
+    );
+    exchange.refuse_replacement = None;
+    assert_eq!(run(&mut exchange).unwrap(), expected);
     assert!(exchange.buffers.is_empty());
 }
 
