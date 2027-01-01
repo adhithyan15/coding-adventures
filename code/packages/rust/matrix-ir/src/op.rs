@@ -317,6 +317,85 @@ impl Op {
         }
     }
 
+    /// Relabel this operation's tensor references using a dense old-ID table.
+    ///
+    /// Each input is visited in [`Op::inputs`] order, then the output. The
+    /// first old ID whose slot is absent or `None` is returned as the error.
+    /// An error consumes the operation without returning a partial result.
+    ///
+    /// Repeated IDs always map to the same replacement. This transform does
+    /// not check destination declarations or change operation attributes,
+    /// including the literal-table index of [`Op::Const`].
+    pub fn try_remap_tensor_ids(mut self, ids: &[Option<TensorId>]) -> Result<Self, TensorId> {
+        let remap = |slot: &mut TensorId| -> Result<(), TensorId> {
+            let old = *slot;
+            *slot = ids.get(old.0 as usize).copied().flatten().ok_or(old)?;
+            Ok(())
+        };
+
+        // Visit the input fields in place. Sharing the output step keeps the
+        // failure order consistent and reuses Concat's existing input vector.
+        let output = match &mut self {
+            Op::Neg { input, output }
+            | Op::Abs { input, output }
+            | Op::Sqrt { input, output }
+            | Op::Exp { input, output }
+            | Op::Log { input, output }
+            | Op::Tanh { input, output }
+            | Op::Recip { input, output }
+            | Op::ReduceSum { input, output, .. }
+            | Op::ReduceMax { input, output, .. }
+            | Op::ReduceMean { input, output, .. }
+            | Op::Reshape { input, output, .. }
+            | Op::Transpose { input, output, .. }
+            | Op::Broadcast { input, output, .. }
+            | Op::Slice { input, output, .. }
+            | Op::Cast { input, output, .. } => {
+                remap(input)?;
+                output
+            }
+            Op::Add { lhs, rhs, output }
+            | Op::Sub { lhs, rhs, output }
+            | Op::Mul { lhs, rhs, output }
+            | Op::Div { lhs, rhs, output }
+            | Op::Max { lhs, rhs, output }
+            | Op::Min { lhs, rhs, output }
+            | Op::Pow { lhs, rhs, output }
+            | Op::Equal { lhs, rhs, output }
+            | Op::Less { lhs, rhs, output }
+            | Op::Greater { lhs, rhs, output }
+            | Op::MatMul {
+                a: lhs,
+                b: rhs,
+                output,
+            } => {
+                remap(lhs)?;
+                remap(rhs)?;
+                output
+            }
+            Op::Where {
+                predicate,
+                true_value,
+                false_value,
+                output,
+            } => {
+                remap(predicate)?;
+                remap(true_value)?;
+                remap(false_value)?;
+                output
+            }
+            Op::Concat { inputs, output, .. } => {
+                for input in inputs {
+                    remap(input)?;
+                }
+                output
+            }
+            Op::Const { output, .. } => output,
+        };
+        remap(output)?;
+        Ok(self)
+    }
+
     /// True iff this op is one of the seven elementwise-unary variants.
     /// Useful for downstream optimisers (fusion, etc.).
     pub const fn is_elementwise_unary(&self) -> bool {

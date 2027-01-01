@@ -75,6 +75,23 @@ let same  = matrix_ir::Graph::from_bytes(&bytes).unwrap();
 assert_eq!(graph, same);
 ```
 
+## Remapping operation references
+
+When a caller builds a new tensor table, it can rename an operation's inputs
+and output with a dense table indexed by old tensor ID.
+
+```rust
+use matrix_ir::{Op, TensorId};
+
+let op = Op::Sub { lhs: TensorId(3), rhs: TensorId(1), output: TensorId(5) };
+let ids = [None, Some(TensorId(0)), None, Some(TensorId(1)), None, Some(TensorId(2))];
+let remapped = op.try_remap_tensor_ids(&ids).unwrap();
+assert_eq!(remapped, Op::Sub { lhs: TensorId(1), rhs: TensorId(0), output: TensorId(2) });
+```
+
+Missing entries return the first unresolved old ID. The caller supplies the
+new tensor table and handles any separate changes to the literal table.
+
 ## V1 op set (27 ops)
 
 | Group | Ops |
