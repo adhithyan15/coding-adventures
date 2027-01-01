@@ -1,0 +1,1 @@
+- Make the portable decoder fuzz fixture host-native and require its canonical valid seed to pass.

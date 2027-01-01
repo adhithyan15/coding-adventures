@@ -3368,6 +3368,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    warrantLayoutFixturePaths,
 	},
 	{
+		name:     "typescript/warrant-syntax",
+		language: "typescript",
+		inputs:   "the shared warrant-layout-v1 source admission and original byte ranges its tests verify",
+		matches:  isWarrantLayoutFixture,
+		paths:    warrantLayoutFixturePaths,
+	},
+	{
 		name:     "go/warrant-corpus",
 		language: "go",
 		inputs:   "the Warrant spec, corpus and consumer registry its tests run",

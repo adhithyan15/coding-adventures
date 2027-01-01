@@ -2204,6 +2204,23 @@ mod tests {
     }
 
     #[test]
+    fn program_without_main_is_refused() {
+        // P0 #21480: a missing `main` is a clean frontend refusal,
+        // never a backend death or a silent first-function entry.
+        assert_refused("fn answer() -> u8 { return 42; }", "nib.E20-no-main");
+        assert_refused("", "nib.E20-no-main");
+    }
+
+    #[test]
+    fn void_main_checks() {
+        // P0 #21480: a void `main` is legal Nib (NIB00 N10) — only a
+        // *missing* `main` is refused. Pins the acceptance half the
+        // exit-value ruling does not cover.
+        let result = check_source("fn main() { }");
+        assert!(result.ok, "void main must check, got {:?}", result.errors);
+    }
+
+    #[test]
     fn a_void_call_has_no_value() {
         assert_refused(
             "fn v() { } fn main() -> u8 { return v() + 1; }",

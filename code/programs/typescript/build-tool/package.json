@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 tests/*.test.ts",
-    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-exclude=src/index.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts",
+    "test:coverage": "node --test --test-concurrency=1 --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-exclude=src/index.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "keywords": [
