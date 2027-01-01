@@ -1,0 +1,362 @@
+{
+  "version": 1,
+  "grammar_sha256": {
+    "tokens": "a6a22f56ab55330cb39febf2559142a40e4e3bb0d697c67a2ab419c5bf633779",
+    "grammar": "3aad87ff0db83b348f0d5f85176ea2478aef06e81327d72d66ce44fc4303f1b4"
+  },
+  "cases": [
+    {
+      "id": "empty-program",
+      "category": "program",
+      "source": "",
+      "outcome": "ok",
+      "expected_tokens": [
+        { "type": "EOF", "value": "" }
+      ],
+      "expected_root": "program",
+      "expected_line_count": 0
+    },
+    {
+      "id": "empty-numbered-line",
+      "category": "program",
+      "source": "10\n",
+      "outcome": "ok",
+      "expected_tokens": [
+        { "type": "LINE_NUM", "value": "10" },
+        { "type": "NEWLINE", "value": "\\n" },
+        { "type": "EOF", "value": "" }
+      ],
+      "expected_root": "program",
+      "expected_line_count": 1
+    },
+    {
+      "id": "multi-line-program",
+      "category": "program",
+      "source": "10 LET X = 1\n20 END\n",
+      "outcome": "ok",
+      "expected_tokens": [
+        { "type": "LINE_NUM", "value": "10" },
+        { "type": "KEYWORD", "value": "LET" },
+        { "type": "NAME", "value": "X" },
+        { "type": "EQ", "value": "=" },
+        { "type": "NUMBER", "value": "1" },
+        { "type": "NEWLINE", "value": "\\n" },
+        { "type": "LINE_NUM", "value": "20" },
+        { "type": "KEYWORD", "value": "END" },
+        { "type": "NEWLINE", "value": "\\n" },
+        { "type": "EOF", "value": "" }
+      ],
+      "expected_root": "program",
+      "expected_line_count": 2
+    },
+    {
+      "id": "line-num-vs-number-relop-le",
+      "category": "lexer",
+      "source": "10 IF X <= 10 THEN 20\n",
+      "outcome": "ok",
+      "expected_tokens": [
+        { "type": "LINE_NUM", "value": "10" },
+        { "type": "KEYWORD", "value": "IF" },
+        { "type": "NAME", "value": "X" },
+        { "type": "LE", "value": "<=" },
+        { "type": "NUMBER", "value": "10" },
+        { "type": "KEYWORD", "value": "THEN" },
+        { "type": "NUMBER", "value": "20" },
+        { "type": "NEWLINE", "value": "\\n" },
+        { "type": "EOF", "value": "" }
+      ],
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "if_stmt"
+    },
+    {
+      "id": "rem-suppression",
+      "category": "lexer",
+      "source": "10 REM THIS IS A COMMENT\n",
+      "outcome": "ok",
+      "expected_tokens": [
+        { "type": "LINE_NUM", "value": "10" },
+        { "type": "KEYWORD", "value": "REM" },
+        { "type": "NEWLINE", "value": "\\n" },
+        { "type": "EOF", "value": "" }
+      ],
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "rem_stmt"
+    },
+    {
+      "id": "stmt-let-scalar",
+      "category": "statement",
+      "source": "10 LET X = 5\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt"
+    },
+    {
+      "id": "stmt-let-array-expr",
+      "category": "statement",
+      "source": "10 LET A(3) = X + 1\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt"
+    },
+    {
+      "id": "stmt-let-string",
+      "category": "statement",
+      "source": "10 LET A$ = \"HELLO\"\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt"
+    },
+    {
+      "id": "stmt-print-empty",
+      "category": "statement",
+      "source": "10 PRINT\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "print_stmt"
+    },
+    {
+      "id": "stmt-print-mixed-trailing-sep",
+      "category": "statement",
+      "source": "10 PRINT \"HI\", X; Y,\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "print_stmt"
+    },
+    {
+      "id": "stmt-input-multi",
+      "category": "statement",
+      "source": "10 INPUT A, B, C\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "input_stmt"
+    },
+    {
+      "id": "stmt-if-eq",
+      "category": "statement",
+      "source": "10 IF X = 5 THEN 100\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "if_stmt"
+    },
+    {
+      "id": "stmt-if-lt",
+      "category": "statement",
+      "source": "10 IF X < 5 THEN 100\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "if_stmt"
+    },
+    {
+      "id": "stmt-if-gt",
+      "category": "statement",
+      "source": "10 IF X > 5 THEN 100\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "if_stmt"
+    },
+    {
+      "id": "stmt-if-ge",
+      "category": "statement",
+      "source": "10 IF X >= 5 THEN 100\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "if_stmt"
+    },
+    {
+      "id": "stmt-if-ne",
+      "category": "statement",
+      "source": "10 IF X <> 5 THEN 100\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "if_stmt"
+    },
+    {
+      "id": "stmt-goto",
+      "category": "statement",
+      "source": "10 GOTO 50\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "goto_stmt"
+    },
+    {
+      "id": "stmt-gosub-return",
+      "category": "statement",
+      "source": "10 GOSUB 200\n200 RETURN\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 2,
+      "expected_stmt_rule": "gosub_stmt"
+    },
+    {
+      "id": "stmt-for-step-next",
+      "category": "statement",
+      "source": "10 FOR I = 10 TO 1 STEP -1\n20 NEXT I\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 2,
+      "expected_stmt_rule": "for_stmt"
+    },
+    {
+      "id": "stmt-end",
+      "category": "statement",
+      "source": "999 END\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "end_stmt"
+    },
+    {
+      "id": "stmt-stop",
+      "category": "statement",
+      "source": "500 STOP\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "stop_stmt"
+    },
+    {
+      "id": "stmt-read",
+      "category": "statement",
+      "source": "10 READ A, B\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "read_stmt"
+    },
+    {
+      "id": "stmt-data-mixed",
+      "category": "statement",
+      "source": "10 DATA 1, \"HELLO\", 3.14\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "data_stmt"
+    },
+    {
+      "id": "stmt-restore",
+      "category": "statement",
+      "source": "10 RESTORE\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "restore_stmt"
+    },
+    {
+      "id": "stmt-dim-1d-2d",
+      "category": "statement",
+      "source": "10 DIM A(10), M(3, 4)\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "dim_stmt"
+    },
+    {
+      "id": "stmt-def-fn",
+      "category": "statement",
+      "source": "10 DEF FNA(X) = X * X\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "def_stmt"
+    },
+    {
+      "id": "expr-precedence-mul-add",
+      "category": "expression",
+      "source": "10 LET X = 1 + 2 * 3\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt"
+    },
+    {
+      "id": "expr-power-right-assoc",
+      "category": "expression",
+      "source": "10 LET X = 2 ^ 3 ^ 4\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt",
+      "check_right_assoc_power": true
+    },
+    {
+      "id": "expr-unary-minus",
+      "category": "expression",
+      "source": "10 LET X = -A\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt"
+    },
+    {
+      "id": "expr-builtin-and-user-fn",
+      "category": "expression",
+      "source": "10 LET X = SIN(A) + FNA(B)\n",
+      "outcome": "ok",
+      "expected_root": "program",
+      "expected_line_count": 1,
+      "expected_stmt_rule": "let_stmt"
+    },
+    {
+      "id": "error-bare-newline",
+      "category": "error",
+      "source": "\n",
+      "outcome": "error",
+      "error_kind": "syntaxError",
+      "skip_lexer_check": true
+    },
+    {
+      "id": "error-unnumbered-statement",
+      "category": "error",
+      "source": "LET X = 1\n",
+      "outcome": "error",
+      "error_kind": "syntaxError",
+      "skip_lexer_check": true
+    },
+    {
+      "id": "error-missing-newline-end",
+      "category": "error",
+      "source": "10 END",
+      "outcome": "error",
+      "error_kind": "syntaxError",
+      "skip_lexer_check": true
+    },
+    {
+      "id": "error-missing-newline-rem",
+      "category": "error",
+      "source": "10 REM COMMENT",
+      "outcome": "error",
+      "error_kind": "syntaxError",
+      "skip_lexer_check": true
+    },
+    {
+      "id": "error-trailing-garbage",
+      "category": "error",
+      "source": "10 END 20\n",
+      "outcome": "error",
+      "error_kind": "syntaxError",
+      "skip_lexer_check": true
+    },
+    {
+      "id": "error-unrecognized-char",
+      "category": "error",
+      "source": "10 LET X = @\n",
+      "outcome": "error",
+      "error_kind": "lexicalError",
+      "skip_lexer_check": true
+    }
+  ]
+}

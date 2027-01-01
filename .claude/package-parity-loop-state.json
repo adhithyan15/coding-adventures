@@ -18614,15 +18614,28 @@
     {
       "id": "dartmouth-basic-neutral-lexer-parser-conformance",
       "title": "Freeze Dartmouth BASIC lexer and parser conformance",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
+      "pr_number": 24534,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
       "notes": "Lexer and parser each lack Dart/Java/Kotlin (six slots). Pin token/AST fixtures and complete-consumption rules; JVM generic lexer keyword promotion and parser token-consumption bugs must be fixed before language wrappers.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/dartmouth-basic-neutral-lexer-parser-conformance"
       ],
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
+    },
+    {
+      "id": "dartmouth-basic-dart-parser-lane-parity",
+      "title": "Port Dartmouth BASIC parser to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "dartmouth-basic-neutral-lexer-parser-conformance"
+      ],
+      "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
+      "pr_number": 24534,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
+      "notes": "Dart lane implementation of grammar-driven dartmouth-basic-parser backed by dartmouth-basic-lexer and coding_adventures_parser, advancing dartmouth-basic-parser from 12/15 to 13/15 and closing 1 Dart High-Consensus gap."
     },
     {
       "id": "dartmouth-basic-dart-java-kotlin-parity",
