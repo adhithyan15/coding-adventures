@@ -9,7 +9,7 @@
  * - Uses atomic writes (write to temp, rename)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";

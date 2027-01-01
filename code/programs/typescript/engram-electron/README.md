@@ -36,7 +36,7 @@ npm audit
 ```
 
 - Uses Node's native test runner (`node --test`) with coverage (`--experimental-test-coverage` at >=80% line threshold); no `vitest` dependency.
-- `package.json` pins `"overrides": { "minimatch@>=7.0.0 <11.0.1": "^11.0.9" }` to patch `GHSA-g3hv-75wg-m249` in `electron-builder` transitive dependencies, and `tests/dependency-security.test.mjs` asserts both the `minimatch` override/lockfile and `electron >= 43.8.1` (`GHSA-jr5w-w6x2-84p9`).
+- `package.json` pins `"overrides": { "minimatch@>=7.0.0 <11.0.10": "^11.0.10" }` (repeated under `@electron/universal`) to patch `GHSA-g3hv-75wg-m249` and `GHSA-3924-r96c-gp9w` in `electron-builder` transitive dependencies, and `tests/dependency-security.test.mjs` asserts both the `minimatch` override/lockfile and `electron >= 43.8.1` (`GHSA-jr5w-w6x2-84p9`).
 
 ## Development workflow
 

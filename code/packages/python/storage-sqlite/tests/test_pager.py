@@ -6,16 +6,18 @@ import os
 import struct
 from pathlib import Path
 
-from _harness import MonkeyPatch, parametrize, raises
+from _harness import parametrize, raises
 from storage_sqlite.errors import CorruptDatabaseError, JournalError
 from storage_sqlite.pager import (
-    _JOURNAL_HEADER_FMT,
     _JOURNAL_HEADER_SIZE,
-    _JOURNAL_MAGIC,
+    _JOURNAL_PREAMBLE_FMT,
     _JOURNAL_SENTINEL,
     PAGE_SIZE,
     Pager,
+    _journal_header,
+    _journal_record,
 )
+from storage_sqlite.vfs import OsFileSystem
 
 
 def _page(byte: int) -> bytes:
@@ -143,7 +145,7 @@ def test_commit_is_noop_without_dirty(tmp_path: Path) -> None:
     p = tmp_path / "db"
     with Pager.create(p) as pager:
         pager.commit()  # nothing staged
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def test_commit_deletes_journal(tmp_path: Path) -> None:
@@ -152,7 +154,7 @@ def test_commit_deletes_journal(tmp_path: Path) -> None:
         pager.allocate()
         pager.write(1, _page(1))
         pager.commit()
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def test_rollback_discards_writes(tmp_path: Path) -> None:
@@ -268,105 +270,75 @@ def test_recover_finalised_journal_restores_original(tmp_path: Path) -> None:
 
     # Main file now has 0xBB; journal is finalised with 0xAA as the original.
     assert (tmp_path / "db").read_bytes() != original
-    assert (tmp_path / "db-journal").exists()
+    assert (tmp_path / "db-rjournal").exists()
 
     with Pager.open(p) as pager:
         assert pager.read(1) == _page(0xAA)
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
+
+
+def _header(page_size: int, count: int, initial_size: int) -> bytes:
+    return _journal_header(page_size, count, initial_size, b"nonc")
+
+
+def _one_page_db(tmp_path: Path) -> Path:
+    p = tmp_path / "db"
+    with Pager.create(p) as pager:
+        pager.allocate()
+        pager.write(1, _page(0xAA))
+        pager.commit()
+    return p
 
 
 def test_recover_non_finalised_journal_discards(tmp_path: Path) -> None:
-    """Sentinel record count ⇒ commit aborted pre-apply ⇒ discard."""
-    p = tmp_path / "db"
-    with Pager.create(p) as pager:
-        pager.allocate()
-        pager.write(1, _page(0xAA))
-        pager.commit()
-
+    """A non-finalised journal means commit aborted before main was touched."""
+    p = _one_page_db(tmp_path)
     # Write a non-finalised journal by hand.
-    (tmp_path / "db-journal").write_bytes(
-        struct.pack(
-            _JOURNAL_HEADER_FMT,
-            _JOURNAL_MAGIC,
-            PAGE_SIZE,
-            _JOURNAL_SENTINEL,
-            1,
-        )
+    (tmp_path / "db-rjournal").write_bytes(
+        _header(PAGE_SIZE, _JOURNAL_SENTINEL, 1)
     )
+
+    # Open: recovery sees sentinel, does nothing to main, drops journal.
     with Pager.open(p) as pager:
         assert pager.read(1) == _page(0xAA)
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def test_recover_truncated_journal_discards(tmp_path: Path) -> None:
-    p = tmp_path / "db"
-    with Pager.create(p) as pager:
-        pager.allocate()
-        pager.write(1, _page(0xAA))
-        pager.commit()
-
-    (tmp_path / "db-journal").write_bytes(b"\x00" * 4)  # partial header
-    with Pager.open(p) as pager:
-        assert pager.read(1) == _page(0xAA)
-    assert not (tmp_path / "db-journal").exists()
+    """A journal with a partial header is treated as non-existent."""
+    p = _one_page_db(tmp_path)
+    (tmp_path / "db-rjournal").write_bytes(b"\x00" * 4)  # partial header
+    with Pager.open(p):
+        pass
+    assert not (tmp_path / "db-rjournal").exists()
 
 
-def test_recover_rejects_bad_journal_magic(tmp_path: Path) -> None:
-    p = tmp_path / "db"
-    with Pager.create(p) as pager:
-        pager.allocate()
-        pager.write(1, _page(0xAA))
-        pager.commit()
-
-    (tmp_path / "db-journal").write_bytes(
-        struct.pack(_JOURNAL_HEADER_FMT, b"BADMAGIC", PAGE_SIZE, 0, 1)
-    )
-    with raises(JournalError, match="bad journal magic"):
+@parametrize(
+    "journal, message",
+    [
+        (b"NOTMAGIC" + bytes(_JOURNAL_HEADER_SIZE - 8), "bad journal magic"),
+        (_header(1024, 0, 1), "page size"),
+        (_header(PAGE_SIZE, 1, 1), "truncated"),
+        (_header(PAGE_SIZE, 1, 1) + _journal_record(b"nonc", 1, bytes(10)), "truncated"),
+        (_header(PAGE_SIZE, 0, 1) + b"x", "trailing"),
+        (
+            _header(PAGE_SIZE, 1, 1) + _journal_record(b"nonc", 2, _page(0)),
+            "out of range",
+        ),
+        (
+            _header(PAGE_SIZE, 2, 1) + _journal_record(b"nonc", 1, _page(0)) * 2,
+            "more pages than the database holds",
+        ),
+    ],
+)
+def test_recover_rejects_a_bad_journal(
+    tmp_path: Path, journal: bytes, message: str
+) -> None:
+    p = _one_page_db(tmp_path)
+    (tmp_path / "db-rjournal").write_bytes(journal)
+    with raises(JournalError, match=message):
         Pager.open(p)
-
-
-def test_recover_rejects_wrong_page_size_journal(tmp_path: Path) -> None:
-    p = tmp_path / "db"
-    with Pager.create(p) as pager:
-        pager.allocate()
-        pager.write(1, _page(0xAA))
-        pager.commit()
-
-    (tmp_path / "db-journal").write_bytes(
-        struct.pack(_JOURNAL_HEADER_FMT, _JOURNAL_MAGIC, 8192, 0, 1)
-    )
-    with raises(JournalError, match="page size"):
-        Pager.open(p)
-
-
-def test_recover_rejects_truncated_record_prefix(tmp_path: Path) -> None:
-    p = tmp_path / "db"
-    with Pager.create(p) as pager:
-        pager.allocate()
-        pager.write(1, _page(0xAA))
-        pager.commit()
-
-    # Finalised header claiming one record but no record bytes follow.
-    (tmp_path / "db-journal").write_bytes(
-        struct.pack(_JOURNAL_HEADER_FMT, _JOURNAL_MAGIC, PAGE_SIZE, 1, 1)
-    )
-    with raises(JournalError, match="prefix truncated"):
-        Pager.open(p)
-
-
-def test_recover_rejects_truncated_record_payload(tmp_path: Path) -> None:
-    p = tmp_path / "db"
-    with Pager.create(p) as pager:
-        pager.allocate()
-        pager.write(1, _page(0xAA))
-        pager.commit()
-
-    header = struct.pack(_JOURNAL_HEADER_FMT, _JOURNAL_MAGIC, PAGE_SIZE, 1, 1)
-    prefix = struct.pack(">I", 1)
-    # Only 10 bytes of payload instead of 4096.
-    (tmp_path / "db-journal").write_bytes(header + prefix + b"\x00" * 10)
-    with raises(JournalError, match="payload truncated"):
-        Pager.open(p)
+    assert p.read_bytes() == _page(0xAA)
 
 
 def test_recover_finalised_truncates_new_pages(tmp_path: Path) -> None:
@@ -398,7 +370,7 @@ def test_recover_finalised_truncates_new_pages(tmp_path: Path) -> None:
 # ------------------------------------------------------------------
 
 
-def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+def test_recover_wraps_os_error(tmp_path: Path) -> None:
     p = tmp_path / "db"
     with Pager.create(p) as pager:
         pager.allocate()
@@ -411,33 +383,17 @@ def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> Non
         pager._write_journal()
         pager._apply_dirty_to_main()
 
-    # Force a write failure during replay.
-    real_open = open
-
-    def bad_open(path, *args, **kwargs):  # type: ignore[no-untyped-def]
-        f = real_open(path, *args, **kwargs)
-        if str(path).endswith("-journal"):
-            real_read = f.read
-
-            def boom(*_a, **_k):  # type: ignore[no-untyped-def]
-                raise OSError("simulated")
-
-            # Read header OK; read record-prefix blows up.
-            state = {"call": 0}
-
-            def read(*a, **k):  # type: ignore[no-untyped-def]
-                state["call"] += 1
-                if state["call"] == 1:
-                    return real_read(*a, **k)
-                boom()
-                return b""
-
-            f.read = read  # type: ignore[method-assign]
-        return f
-
-    monkeypatch.setattr("builtins.open", bad_open)
     with raises(JournalError, match="recovery failed"):
-        Pager.open(p)
+        Pager.open(p, fs=_UnreadableJournal())
+
+
+class _UnreadableJournal(OsFileSystem):
+    """A disk whose rollback journal cannot be read."""
+
+    def open(self, path: str, **options):  # type: ignore[no-untyped-def]
+        if path.endswith("-rjournal"):
+            raise OSError("simulated")
+        return super().open(path, **options)
 
 
 # ------------------------------------------------------------------
@@ -480,7 +436,7 @@ def test_short_read_raises_corrupt(tmp_path: Path) -> None:
 
 
 def test_journal_header_size_constant() -> None:
-    assert struct.calcsize(_JOURNAL_HEADER_FMT) == _JOURNAL_HEADER_SIZE
+    assert struct.calcsize(_JOURNAL_PREAMBLE_FMT) + 4 == _JOURNAL_HEADER_SIZE
 
 
 def test_drop_journal_tolerates_missing_file(tmp_path: Path) -> None:

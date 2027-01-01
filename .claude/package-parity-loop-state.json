@@ -7107,13 +7107,16 @@
     {
       "id": "event-loop-haskell-lane-parity",
       "title": "Implement the portable event-loop contract in Haskell",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "haskell-scaffold-capability-schema",
         "event-loop-language-neutral-mockable-core-fixture"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/haskell-event-loop-lane-parity",
+      "pr_number": 24539,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24539",
+      "merged_at": "2027-01-01T16:18:37Z",
+      "merge_commit": "d2b86be1d6f7c794432e1127b1db8ba5babc3f1d",
       "notes": "Split from the stale Haskell tail umbrella after the post-#14615 audit. Implement the existing generic authority-free event-loop contract as its own Haskell package tranche, preserving injected host readiness and clock boundaries rather than absorbing unrelated Brotli, ct-compare, PNG, or native reactor work.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/event-loop-haskell-lane-parity"
@@ -7123,10 +7126,13 @@
     {
       "id": "brotli-language-neutral-conformance",
       "title": "Repair and fixture the bounded portable Brotli contract",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/haskell-brotli-cmp06-lane-parity",
+      "pr_number": 24543,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24543",
+      "merged_at": "2027-01-01T17:20:06Z",
+      "merge_commit": "9e5b114998898a92d78320576c068914a2873ca3",
       "notes": "Discovered by the post-#14615 Haskell tail audit. CMP06 currently lacks malformed-input behavior and explicit output/resource ceilings. Define a closed byte-exact neutral corpus, stable errors, malformed-stream rejection, and bounded decompression before any new lane claims conformance.",
       "validation_plan": "brotli-neutral-wire-fixture-preparation.md: four source witnesses Rust/Python/C#/F#, independent hand-assembled candidate bytes only, with conflicting CMP06 encoder/decoder grammar, ICC extras/literals/distance/terminal-tail/padding/strict consumption to adjudicate before oracle acceptance. uint8 literal-table count versus context alphabet256 requires explicit restriction/error or deliberate versioned encoding;512-byte concat(0,b) witness has509 unique4-byte windows. These are unadjudicated proposals within this owner, not native execution or standard RFC7932 interoperability. Actual .NET roots reviewed are custom codecs, not BrotliStream wrappers. Known Rust distance32 dialect stays in its existing child; eventual neutral closure readies Rust repair and Haskell port, not an unsplit three-lane implementation.",
       "postmerge_preparation_evidence": [
@@ -7152,13 +7158,16 @@
     {
       "id": "brotli-haskell-lane-parity",
       "title": "Implement bounded Brotli conformance in Haskell",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "brotli-language-neutral-conformance",
         "haskell-scaffold-capability-schema"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/haskell-brotli-cmp06-lane-parity",
+      "pr_number": 24543,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24543",
+      "merged_at": "2027-01-01T17:20:06Z",
+      "merge_commit": "9e5b114998898a92d78320576c068914a2873ca3",
       "notes": "Consume the repaired CMP06 neutral corpus through a pure Haskell implementation with explicit resource ceilings, stable malformed-input failures, empty capabilities, and package-native coverage. Keep it separate from event-loop and the remaining Haskell tail children.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/brotli-haskell-lane-parity"
@@ -15407,10 +15416,13 @@
     {
       "id": "compiler-source-map-language-neutral-conformance",
       "title": "Define language-neutral compiler source-map conformance",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-compiler-source-map-lane-parity",
+      "pr_number": 24538,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24538",
+      "merged_at": "2027-01-01T16:13:28Z",
+      "merge_commit": "b1e05dc7292104ea0cc2fe258da519ffdb93d9c3",
       "notes": "Freeze the four-stage SourceToAst, AstToIr, IrToIr, and IrToMachineCode model; forward and reverse lookup; interval boundaries and precedence; optimizer-pass composition; deterministic ordering; immutable ownership; stable errors; and resource ceilings in a versioned corpus. Reconcile the 11 canonical existing established lanes with an empty capability profile.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-source-map-fixture-refinement.json",
@@ -15421,12 +15433,15 @@
     {
       "id": "compiler-source-map-java-kotlin-lane-parity",
       "title": "Complete compiler-source-map parity in Java and Kotlin",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "compiler-source-map-language-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-compiler-source-map-lane-parity",
+      "pr_number": 24544,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24544",
+      "merged_at": "2027-01-01T17:36:12Z",
+      "merge_commit": "20dcaaeacc5fc98359794c25e40ce5e48a37dd40",
       "notes": "Consume the full neutral corpus with package-native APIs and tests, checked integer ranges, copied immutable results, empty capabilities, and no filesystem or compiler-process authority.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-source-map-java-kotlin-lane-parity"
@@ -15436,12 +15451,15 @@
     {
       "id": "compiler-source-map-dart-lane-parity",
       "title": "Complete compiler-source-map parity in Dart",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "compiler-source-map-language-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-compiler-source-map-lane-parity",
+      "pr_number": 24538,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24538",
+      "merged_at": "2027-01-01T16:13:28Z",
+      "merge_commit": "b1e05dc7292104ea0cc2fe258da519ffdb93d9c3",
       "notes": "Consume the full neutral corpus with VM- and web-safe checked offsets, immutable copied outputs, empty capabilities, and no host authority.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-source-map-dart-lane-parity"
@@ -15977,12 +15995,13 @@
     {
       "id": "event-loop-java-kotlin-dart-lane-parity",
       "title": "Implement the portable event-loop contract in Java, Kotlin, and Dart",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "event-loop-language-neutral-mockable-core-fixture"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-event-loop-lane-parity",
+      "pr_number": 24547,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24547",
       "notes": "Post-#16717 high-consensus audit found the generic mockable event-loop contract in code/specs/event-loop.md has no Java, Kotlin, or Dart package root and no exact lane owner. Port injected readiness and handler behavior without native reactor/process authority; coordinate fixtures with the separate Swift and Haskell children.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/event-loop-java-kotlin-dart-lane-parity"
@@ -16170,14 +16189,31 @@
     {
       "id": "barcode-1d-facade-language-neutral-conformance",
       "title": "Define the language-neutral barcode-1d facade contract",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "barcode-symbologies-language-neutral-conformance",
         "barcode-layout-1d-language-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-barcode-1d-facade-lane-parity",
+      "pr_number": 24542,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24542",
+      "merged_at": "2027-01-01T17:02:47Z",
+      "merge_commit": "fd64340d4a8588f1d8dc3c03b940ca7826ef344b",
       "notes": "Freeze six-symbology routing aliases, defaults, typed errors, options, Codabar guards, exact scene metadata, and pure ASCII rendering. Exclude native raster, fonts, shaping, device, filesystem, and process backends."
+    },
+    {
+      "id": "barcode-1d-dart-lane-parity",
+      "title": "Complete the barcode-1d facade in Dart",
+      "status": "merged",
+      "depends_on": [
+        "barcode-1d-facade-language-neutral-conformance"
+      ],
+      "branch": "feat/dart-barcode-1d-facade-lane-parity",
+      "pr_number": 24542,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24542",
+      "merged_at": "2027-01-01T17:02:47Z",
+      "merge_commit": "fd64340d4a8588f1d8dc3c03b940ca7826ef344b",
+      "notes": "Dart lane implementation of the pure barcode-1d facade unifying all six encoders, barcode-layout-1d, and paint-vm-ascii, advancing barcode-1d from 12/15 to 13/15 and closing 1 Dart High-Consensus gap."
     },
     {
       "id": "barcode-1d-java-kotlin-dart-lane-parity",
@@ -16192,6 +16228,7 @@
         "upc-a-java-kotlin-dart-lane-parity",
         "ean-13-java-kotlin-dart-lane-parity",
         "barcode-1d-facade-language-neutral-conformance",
+        "barcode-1d-dart-lane-parity",
         "barcode-symbologies-existing-lanes-v1-conformance"
       ],
       "branch": null,
@@ -18217,10 +18254,13 @@
     {
       "id": "event-loop-language-neutral-mockable-core-fixture",
       "title": "Freeze the mockable event-loop core behavior in a neutral fixture",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/haskell-event-loop-lane-parity",
+      "pr_number": 24539,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24539",
+      "merged_at": "2027-01-01T16:18:37Z",
+      "merge_commit": "d2b86be1d6f7c794432e1127b1db8ba5babc3f1d",
       "notes": "Cover source/handler registration ordering, collecting readiness before dispatch, Exit suppressing later handlers, empty-poll progression, and stop taking effect on the next iteration. Keep clocks, threads, processes, and native reactor authority outside the portable fixture.",
       "validation_plan": "event-loop-neutral-trace-fixture-preparation.md: proposed24 exact ordered finite mock-source/handler traces, registration/collect barrier/Exit/stop/current-queue/empty-gap/exhaustion/zero-handler coverage, independent declarative oracle/corruption/error/resource checks. Reset-entry remains unspecified until spec-first adjudication; reject zero-source/nonterminating fixture schedules before native execution. Four source witnesses only, no native test run or OS sleep/yield/reactor/thread/UI backend claim. Two bounded single-lane children and one unsplit JVM/Dart record need separate readiness treatment.",
       "postmerge_preparation_evidence": [
@@ -18448,10 +18488,13 @@
     {
       "id": "json-value-d20-neutral-conformance",
       "title": "Freeze D20 JSON value and serializer semantics",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-json-value-serializer-d20-parity",
+      "pr_number": 24529,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24529",
+      "merged_at": "2027-01-01T11:30:51Z",
+      "merge_commit": "37bfb4aeb4fdcac937cc58cd4f91b320cc2a3d4f",
       "notes": "Post-#16798 re-audit: json-serializer is 12/15 and lacks Dart, Java, Kotlin; this existing D20 umbrella explicitly owns both json-value and json-serializer, so no duplicate serializer owner is added. Freeze value ownership, compact/pretty output, escaping, nonfinite errors, ordering, and independent neutral cases. Java/Kotlin JSON lexer/parser ping stubs are prerequisites, not parser readiness.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/json-value-d20-neutral-conformance"
@@ -18459,11 +18502,26 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
+      "id": "json-value-dart-lane-parity",
+      "title": "Port D20 JSON value and serializer to Dart",
+      "status": "merged",
+      "depends_on": [
+        "json-value-d20-neutral-conformance"
+      ],
+      "branch": "feat/dart-json-value-serializer-d20-parity",
+      "pr_number": 24529,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24529",
+      "merged_at": "2027-01-01T11:30:51Z",
+      "merge_commit": "37bfb4aeb4fdcac937cc58cd4f91b320cc2a3d4f",
+      "notes": "Dart lane implementation of D20 json-value and json-serializer backed by coding_adventures_json_parser, advancing both identities from 13/15 to 14/15 and closing 2 Dart High-Consensus gaps."
+    },
+    {
       "id": "json-value-dart-java-kotlin-parity",
       "title": "Port D20 JSON value and serializer to Dart, Java, and Kotlin",
       "status": "pending",
       "depends_on": [
-        "json-value-d20-neutral-conformance"
+        "json-value-d20-neutral-conformance",
+        "json-value-dart-lane-parity"
       ],
       "branch": null,
       "pr_number": null,
@@ -18600,10 +18658,13 @@
     {
       "id": "dartmouth-basic-neutral-lexer-parser-conformance",
       "title": "Freeze Dartmouth BASIC lexer and parser conformance",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
+      "pr_number": 24534,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
+      "merged_at": "2027-01-01T12:12:58Z",
+      "merge_commit": "e0a6262e541ed0824d9ffd4f5b5a446f6152b613",
       "notes": "Lexer and parser each lack Dart/Java/Kotlin (six slots). Pin token/AST fixtures and complete-consumption rules; JVM generic lexer keyword promotion and parser token-consumption bugs must be fixed before language wrappers.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/dartmouth-basic-neutral-lexer-parser-conformance"
@@ -18611,14 +18672,29 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
-      "id": "dartmouth-basic-dart-java-kotlin-parity",
-      "title": "Port Dartmouth BASIC lexer and parser to Dart, Java, and Kotlin",
-      "status": "pending",
+      "id": "dartmouth-basic-dart-parser-lane-parity",
+      "title": "Port Dartmouth BASIC parser to Dart",
+      "status": "merged",
       "depends_on": [
         "dartmouth-basic-neutral-lexer-parser-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
+      "pr_number": 24534,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
+      "merged_at": "2027-01-01T12:12:58Z",
+      "merge_commit": "e0a6262e541ed0824d9ffd4f5b5a446f6152b613",
+      "notes": "Dart lane implementation of grammar-driven dartmouth-basic-parser backed by dartmouth-basic-lexer and coding_adventures_parser, advancing dartmouth-basic-parser from 12/15 to 13/15 and closing 1 Dart High-Consensus gap."
+    },
+    {
+      "id": "dartmouth-basic-dart-java-kotlin-parity",
+      "title": "Port Dartmouth BASIC lexer and parser to Dart, Java, and Kotlin",
+      "status": "pr-open",
+      "depends_on": [
+        "dartmouth-basic-neutral-lexer-parser-conformance"
+      ],
+      "branch": "feat/jvm-dartmouth-basic-frontend-parity",
+      "pr_number": 24549,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24549",
       "notes": "Implement same-lane lexer before parser, bounded by lane; normalize Dart wrapper output against the neutral contract."
     },
     {
@@ -19287,6 +19363,32 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
+      "id": "sql-csv-source-neutral-conformance",
+      "title": "Freeze sql-csv-source-v1 neutral conformance corpus",
+      "status": "merged",
+      "depends_on": [],
+      "branch": "feat/dart-sql-csv-source-lane-parity",
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "merged_at": "2027-01-01T11:55:45Z",
+      "merge_commit": "a944d95305a1979d53c03a8ea631ac0685420b28",
+      "notes": "47 literal conformance vectors covering pure CsvTableReader boundary, RFC 4180 quoted/multiline/escaped headers, empty/duplicate header and unclosed-quote rejections, ragged-row pad/truncate semantics, deterministic coercion, live snapshots, and SQL query integration."
+    },
+    {
+      "id": "sql-csv-source-dart-lane-parity",
+      "title": "Port sql-csv-source adapter to Dart",
+      "status": "merged",
+      "depends_on": [
+        "sql-csv-source-neutral-conformance"
+      ],
+      "branch": "feat/dart-sql-csv-source-lane-parity",
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "merged_at": "2027-01-01T11:55:45Z",
+      "merge_commit": "a944d95305a1979d53c03a8ea631ac0685420b28",
+      "notes": "Dart lane implementation of pure CsvTableReader-injected sql-csv-source backed by coding_adventures_csv_parser and implementing coding_adventures_sql_execution_engine DataSource, advancing sql-csv-source from 13/15 to 14/15 and closing 1 Dart High-Consensus gap (leaving only Swift)."
+    },
+    {
       "id": "nib-wasm-compiler-dart-swift-dependency-plan",
       "title": "Plan Dart and Swift Nib Wasm compiler substrate chain",
       "status": "pending",
@@ -19329,10 +19431,13 @@
     {
       "id": "brainfuck-language-neutral-interpreter-conformance",
       "title": "Freeze portable Brainfuck interpreter behavior and reconcile existing lanes",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-brainfuck-interpreter-lane-parity",
+      "pr_number": 24541,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24541",
+      "merged_at": "2027-01-01T16:49:38Z",
+      "merge_commit": "9070072735b63ad5288c57a59e37c155221953ca",
       "notes": "The brainfuck core identity exists in 11/15 lanes; Dart, Java, Kotlin, and Swift are missing. Reconcile bounded versus wrapping tape pointers, 30,000 wrapping byte cells, EOF, bracket prevalidation, explicit step and output ceilings, and in-memory input/output API into neutral fixtures before ports. This is distinct from the Brainfuck-to-Wasm compiler identity."
     },
     {
@@ -19349,42 +19454,66 @@
     {
       "id": "brainfuck-dart-lane-parity",
       "title": "Port the Brainfuck interpreter to Dart",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-brainfuck-interpreter-lane-parity",
+      "pr_number": 24541,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24541",
+      "merged_at": "2027-01-01T16:49:38Z",
+      "merge_commit": "9070072735b63ad5288c57a59e37c155221953ca",
       "notes": "One missing high-consensus core interpreter slot. Implement a bounded pure interpreter using the neutral fixtures, native tests, dart analyze, coverage, and BUILD. Keep Wasm compilation separate."
     },
     {
       "id": "brainfuck-java-lane-parity",
       "title": "Port the Brainfuck interpreter to Java",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
+      "pr_number": 24545,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
+      "merged_at": "2027-01-01T17:43:42Z",
+      "merge_commit": "48f4429e82a1da729bbba9f3d3950e31b96c7c2b",
       "notes": "One missing high-consensus core interpreter slot. Implement pure byte input/output and neutral tape/bounds behavior with Gradle tests, coverage, and BUILD."
     },
     {
       "id": "brainfuck-kotlin-lane-parity",
       "title": "Port the Brainfuck interpreter to Kotlin",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "brainfuck-language-neutral-interpreter-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
+      "pr_number": 24545,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
+      "merged_at": "2027-01-01T17:43:42Z",
+      "merge_commit": "48f4429e82a1da729bbba9f3d3950e31b96c7c2b",
       "notes": "One missing high-consensus core interpreter slot. Use the same neutral fixtures, pure byte input/output, Gradle tests, coverage, and BUILD; coordinate JVM API shape with the Java port."
+    },
+    {
+      "id": "dart-javascript-frontend-vertical-parity",
+      "title": "Port JavaScript lexer and parser vertical to Dart",
+      "status": "merged",
+      "depends_on": [
+        "dart-swift-language-frontends-neutral-fixtures"
+      ],
+      "branch": "feat/dart-javascript-frontend-vertical-parity",
+      "pr_number": 24526,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24526",
+      "merged_at": "2027-01-01T11:12:21Z",
+      "merge_commit": "bb2b8e3cc51fa1fe7106bc0ea6f359055c81ac6d",
+      "notes": "Dart subtranche of JavaScript frontend vertical parity. Delivers coding_adventures_javascript_lexer and coding_adventures_javascript_parser with 15 embedded editions (javascript, es1, es3, es5, es2015..es2025, plus es6 alias), F10 bare-RBRACE template-to-div transitions (#21923), combined nesting-depth defense (64) covering delimiters and prefix-operator chains (including yield), GrammarDepthExceededError mapping (#22378), token ceiling (65536), CI-S20 sharded CHANGELOG.d/, and shared neutral fixture conformance."
     },
     {
       "id": "dart-swift-javascript-frontend-vertical-parity",
       "title": "Port JavaScript lexer and parser verticals to Dart and Swift",
       "status": "pending",
       "depends_on": [
-        "dart-swift-language-frontends-neutral-fixtures"
+        "dart-swift-language-frontends-neutral-fixtures",
+        "dart-javascript-frontend-vertical-parity"
       ],
       "branch": null,
       "pr_number": null,
@@ -20567,10 +20696,13 @@
     {
       "id": "markov-chain-dt28-neutral-conformance",
       "title": "Reconcile deterministic DT28 Markov-chain math and injected sampling",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/haskell-markov-chain-dt28-parity",
+      "pr_number": 24540,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24540",
+      "merged_at": "2027-01-01T16:22:27Z",
+      "merge_commit": "b243e30351a44b4e78a6a110f9f790d9da875120",
       "notes": "Markov-chain is 9/15 and lacks any behavioral parity owner. Define bounded training/count/probability/smoothing/stationary fixtures and canonical target order; inject a caller-owned draw for sampling rather than treating host RNG as deterministic. Reconcile order-k contexts, Unicode state units, error precedence, convergence, and resource ceilings before ports.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/markov-chain-dt28-neutral-conformance"
@@ -20606,12 +20738,14 @@
     {
       "id": "markov-chain-dt28-dart-lane-parity",
       "title": "Port portable DT28 Markov-chain to Dart",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "muse/factory-dart-markov",
+      "pr_number": 19947,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/19947",
+      "merge_commit": "dfbb74e2dfb",
       "notes": "Missing established Dart slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
@@ -20628,34 +20762,43 @@
     {
       "id": "markov-chain-dt28-haskell-lane-parity",
       "title": "Port portable DT28 Markov-chain to Haskell",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/haskell-markov-chain-dt28-parity",
+      "pr_number": 24540,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24540",
+      "merged_at": "2027-01-01T16:22:27Z",
+      "merge_commit": "b243e30351a44b4e78a6a110f9f790d9da875120",
       "notes": "Missing established Haskell slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
       "id": "markov-chain-dt28-java-lane-parity",
       "title": "Port portable DT28 Markov-chain to Java",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-markov-chain-dt28-lane-parity",
+      "pr_number": 24546,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24546",
+      "merged_at": "2027-01-01T17:58:01Z",
+      "merge_commit": "dd8a08702d542f819d5b2618d49515d442ee0b20",
       "notes": "Missing established Java slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
       "id": "markov-chain-dt28-kotlin-lane-parity",
       "title": "Port portable DT28 Markov-chain to Kotlin",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-markov-chain-dt28-lane-parity",
+      "pr_number": 24546,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24546",
+      "merged_at": "2027-01-01T17:58:01Z",
+      "merge_commit": "dd8a08702d542f819d5b2618d49515d442ee0b20",
       "notes": "Missing established Kotlin slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
@@ -21438,7 +21581,8 @@
       ],
       "branch": null,
       "pr_number": null,
-      "notes": "Missing BF03 slot; consume neutral typed IR and text round-trip fixtures.",
+      "selection_blocked": true,
+      "notes": "Selection blocked under LANG106 (compiler_ir_freeze.py): Route A compiler-ir is frozen in favor of Route B IIR; PR #24527 closed without merge.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-swift-dart-bf03-validation-plan.json",
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-ir-bf03-dart-lane-parity"
@@ -24450,12 +24594,13 @@
     {
       "id": "starlark-compiler-java-opcode-provider-parity",
       "title": "Implement the pure Starlark opcode provider in java",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "starlark-compiler-opcode-provider-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-starlark-opcode-provider-lane-parity",
+      "pr_number": 24548,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24548",
       "delivery_class": "portable",
       "discovered_at": "2026-10-12T17:07:01.729291-07:00",
       "discovered_revision": "2a02fb26abbb61e6aa0601ee19a450d94d8be9b8",
@@ -24470,12 +24615,13 @@
     {
       "id": "starlark-compiler-kotlin-opcode-provider-parity",
       "title": "Implement the pure Starlark opcode provider in kotlin",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "starlark-compiler-opcode-provider-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/jvm-starlark-opcode-provider-lane-parity",
+      "pr_number": 24548,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24548",
       "delivery_class": "portable",
       "discovered_at": "2026-10-12T17:07:01.729291-07:00",
       "discovered_revision": "2a02fb26abbb61e6aa0601ee19a450d94d8be9b8",

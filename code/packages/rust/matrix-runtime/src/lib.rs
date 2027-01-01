@@ -39,6 +39,8 @@
 
 #![warn(rust_2018_idioms)]
 
+mod memory_budget;
+
 mod cost;
 mod planner;
 mod registry;
@@ -67,3 +69,5 @@ pub use executor_protocol::BackendProfile;
 /// [`compute_ir::CPU_EXECUTOR`] but re-exported here for callers
 /// that only depend on `matrix-runtime`.
 pub use compute_ir::CPU_EXECUTOR;
+
+pub use memory_budget::{plan_with_memory_budget, MemoryPlanError};

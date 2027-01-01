@@ -1,0 +1,1 @@
+- Plan complete original and target coverage before balanced rehearsal.

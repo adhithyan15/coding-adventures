@@ -1,0 +1,33 @@
+cabal-version: 3.0
+name:          brotli
+version:       0.1.0
+synopsis:      Pure, bounded CMP06 Brotli codec for Haskell
+license:       MIT
+author:        Adhithya Rajasekaran
+maintainer:    Adhithya Rajasekaran
+build-type:    Simple
+
+library
+    exposed-modules:  Brotli
+                    , Brotli.Constants
+                    , Brotli.Messages
+                    , Brotli.Errors
+    build-depends:    base >=4.14 && <5
+                    , array >=0.5 && <0.6
+                    , bytestring >=0.11 && <0.13
+                    , containers >=0.6 && <0.9
+    hs-source-dirs:   src
+    default-language: Haskell2010
+    ghc-options:      -Wall -Wcompat
+
+test-suite spec
+    type:             exitcode-stdio-1.0
+    main-is:          Spec.hs
+    other-modules:    Corpus
+                    , BrotliSpec
+    hs-source-dirs:   test
+    build-depends:    brotli
+                    , base >=4.14 && <5
+                    , bytestring >=0.11 && <0.13
+    default-language: Haskell2010
+    ghc-options:      -Wall -Wcompat

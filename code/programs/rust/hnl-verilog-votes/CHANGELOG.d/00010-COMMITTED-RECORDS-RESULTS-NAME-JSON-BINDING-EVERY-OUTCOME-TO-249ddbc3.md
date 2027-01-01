@@ -1,0 +1,1 @@
+- Committed records `results/<name>.json` binding every outcome to the SHA-256 of the Verilog, the gold model and the testbenches; `check` verifies them without any external tool.

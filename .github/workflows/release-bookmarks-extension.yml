@@ -8,12 +8,21 @@
 #   git push origin bookmarks-extension-v0.1.0
 #
 # The workflow:
-#   1. Installs dependencies (toolkit + extension)
+#   1. Installs dependencies (toolkit + extension) with `npm ci`
 #   2. Builds with Vite and runs the multi-browser build script
 #   3. Zips each browser directory (chrome, firefox, safari)
 #   4. Creates a GitHub Release with all three zips attached
 #
-# Why a single build job?
+# Why two jobs?
+# `npm ci` runs other people's lifecycle scripts and the build runs their
+# code, so both happen in a job that can only read the repository. The job
+# that holds `contents: write` installs and builds nothing: it takes the zips
+# as an artifact and runs our release script from a sparse checkout of
+# code/scripts. A compromised dependency can still affect what goes into the
+# zips it helps build, but it cannot reach the release token or rewrite the
+# publish script.
+#
+# Why one build job?
 # Browser extensions are just HTML, CSS, and JavaScript — they're
 # platform-independent. Unlike Electron apps that need per-OS builds,
 # we only need one build on Ubuntu to produce output that works everywhere.
@@ -26,15 +35,19 @@ on:
       - "bookmarks-extension-v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
+    name: Build zips
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Dependency code runs in this job; leave no token in .git/config.
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -43,11 +56,11 @@ jobs:
 
       - name: Install toolkit dependencies
         working-directory: code/packages/typescript/browser-extension-toolkit
-        run: npm install --silent
+        run: npm ci --silent
 
       - name: Install extension dependencies
         working-directory: code/programs/typescript/bookmarks-extension
-        run: npm install --silent
+        run: npm ci --silent
 
       - name: Build for all browsers
         working-directory: code/programs/typescript/bookmarks-extension
@@ -60,14 +73,42 @@ jobs:
           zip -r ../bookmarks-extension-firefox.zip firefox/
           zip -r ../bookmarks-extension-safari.zip safari/
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - name: Upload zips as workflow artifact
+        uses: actions/upload-artifact@v7
         with:
-          files: |
+          name: bookmarks-extension-zips
+          path: |
             code/programs/typescript/bookmarks-extension/bookmarks-extension-chrome.zip
             code/programs/typescript/bookmarks-extension/bookmarks-extension-firefox.zip
             code/programs/typescript/bookmarks-extension/bookmarks-extension-safari.zip
-          body: |
+          if-no-files-found: error
+
+  # No dependency install and no build here: this job holds the write token.
+  release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Before the download: checkout empties the workspace.
+      - name: Checkout the release script
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
+
+      - name: Download the zips
+        uses: actions/download-artifact@v8
+        with:
+          name: bookmarks-extension-zips
+          path: artifacts
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_BODY: |
             ## Bookmarks Extension ${{ github.ref_name }}
 
             Save annotated bookmarks with notes. Click the extension icon to open a side panel where you can add notes to the current page and save it.
@@ -79,5 +120,9 @@ jobs:
             | Chrome | `bookmarks-extension-chrome.zip` | `chrome://extensions` → Developer mode → Load unpacked |
             | Firefox | `bookmarks-extension-firefox.zip` | `about:debugging` → Load Temporary Add-on |
             | Safari | `bookmarks-extension-safari.zip` | Unzip, then run `xcrun safari-web-extension-converter <dir>` |
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 -I code/scripts/publish_github_release.py
+          --verify-tag
+          artifacts/bookmarks-extension-chrome.zip
+          artifacts/bookmarks-extension-firefox.zip
+          artifacts/bookmarks-extension-safari.zip

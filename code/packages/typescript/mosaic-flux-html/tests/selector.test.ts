@@ -1,6 +1,6 @@
 // selector.test.ts
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import { createSelector } from "../src/selector.js";
 
 interface S {

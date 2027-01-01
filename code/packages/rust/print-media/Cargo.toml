@@ -1,0 +1,14 @@
+[package]
+name = "print-media"
+version = "0.1.0"
+edition = "2021"
+description = "What is printed on: sizes, rolls and die-cut shapes, margins and colorants, in integer units"
+license = "MIT"
+
+[features]
+default = []
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

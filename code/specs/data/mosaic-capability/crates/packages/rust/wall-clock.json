@@ -1,0 +1,7 @@
+{
+  "findings": {},
+  "capabilities": [
+    "time:read:*"
+  ],
+  "exceptions": []
+}

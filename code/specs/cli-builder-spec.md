@@ -174,6 +174,7 @@ form). At least one of `short`, `long`, or `single_dash_long` must be specified.
 | `long` | string | no | Word or hyphenated word without the `--` prefix (e.g., `"long-listing"`). |
 | `long_aliases` | array | no | Alternate double-dash spellings without the `--` prefix. Requires `long`; defaults to `[]`. All spellings resolve to the same canonical `id`. |
 | `single_dash_long` | string | no | Multi-character name used with a single leading `-` (e.g., `"classpath"` → `-classpath`). Used by Java, X11, and some Unix utilities. Matched with longest-match-first (see §5.2). |
+| `accepts_boolean_value` | boolean | no | Only for `boolean` flags. Also accept `--name=true` / `--name=false`. Default: `false`. |
 | `description` | string | yes | Human-readable description. Shown in help output. |
 | `type` | string | yes | Value type (see §3). |
 | `required` | boolean | no | Whether this flag must be present. Default: `false`. |
@@ -568,7 +569,10 @@ re-walk argv (skip tokens that are in command_path):
                             else: pending_flag = flag; switch_mode(FLAG_VALUE)
         LONG_FLAG_WITH_VALUE(n, v)
                           → flag = lookup_flag_by_long(n)
-                            parsed_flags[flag.id] = coerce(v, flag.type)
+                            if flag is count, a boolean without
+                               accepts_boolean_value, or n is a builtin:
+                              record unexpected_value
+                            else: parsed_flags[flag.id] = coerce(v, flag.type)
         SINGLE_DASH_LONG(n)
                           → flag = lookup_flag_by_sdl(n)
                             if boolean: parsed_flags[flag.id] = true
@@ -594,7 +598,18 @@ re-walk argv (skip tokens that are in command_path):
 
     END_OF_FLAGS:
       positional_tokens.append(token)  # no classification needed
+
+after the last token:
+  if pending_flag != nil:            # argv ended while waiting for a value
+    record missing_value(pending_flag)
+    # do not also report that flag as missing_required_flag
 ```
+
+A command name ends the wait in the same way: if Phase 1 consumed the next token
+as a command, the pending flag records `missing_value`. Phase 1 in turn steps
+over the value of any value-taking flag known at the node reached so far, so
+`tool --out rm` does not run `rm`. A `-h` anywhere in a stack of short flags is
+a request for help.
 
 **Repeatable flags**: If `flag.repeatable` is `true`, `parsed_flags[flag.id]` is
 an array. Each occurrence appends to it. If a non-repeatable flag appears more than
@@ -602,7 +617,14 @@ once, record a `duplicate_flag` error.
 
 **Help and version**: If `--help` or `-h` is encountered at any point, return a
 `HelpResult` immediately (do not continue scanning). If `--version` is encountered,
-return a `VersionResult`.
+return a `VersionResult`. A builtin with an attached value (`--help=false`,
+`--version=1`) is not a request for help or version: it is an `unexpected_value`
+error.
+
+**Writing help and version text**: a reader that closes the pipe early
+(`tool --help | head -n 1`) must not crash the program. The program exits
+quietly with status 0; any other write failure exits with status 1. The library
+takes the writer from its caller.
 
 ### 6.4 Phase 3 — Validation
 
@@ -789,14 +811,20 @@ Each `ParseError` contains:
 | `missing_dependency_flag` | A flag is present but a flag it `requires` (directly or transitively) is absent | `-h/--human-readable requires -l/--long-listing` |
 | `too_few_arguments` | A variadic argument receives fewer values than `variadic_min` | `Expected at least 1 <SOURCE>, got 0` |
 | `too_many_arguments` | A variadic argument receives more values than `variadic_max`, or more positional tokens exist than argument slots | `Expected at most 1 <FILE>, got 3` |
+| `missing_value` | A value-taking flag is the last token, so it has no value | `--graph needs a value` |
 | `invalid_value` | A value fails type coercion | `Invalid integer for --count: 'abc'` |
 | `invalid_enum_value` | A value is not in `enum_values` | `Invalid value 'bork' for --format. Must be one of: json, csv, table` |
 | `exclusive_group_violation` | Multiple flags in a mutually exclusive group are present | `Only one of -E/--extended-regexp, -F/--fixed-strings, -P/--perl-regexp may be used` |
 | `missing_exclusive_group` | A `required: true` group has no flags present | `One of -E/--extended-regexp, -F/--fixed-strings, -P/--perl-regexp is required` |
 | `duplicate_flag` | A non-repeatable flag appears more than once | `--verbose specified more than once` |
-| `unexpected_value` | A `boolean` or `count` flag (or `--version`) has an attached value | `--verbose does not take a value` |
+| `unexpected_value` | A `count` flag, a `boolean` flag without `accepts_boolean_value: true`, or `--help`/`--version` has an attached value | `--verbose does not take a value` |
 | `invalid_stack` | A stacked flag sequence contains an unknown character or a non-boolean flag in the wrong position | `Unknown flag '-X' in stack '-lXh'` |
+| `invalid_utf8` | A raw argument is not valid Unicode. Reported before parsing; the program must not panic or convert lossily | `Argument 1 is not valid UTF-8: '�'` |
 | `spec_error` | The JSON spec itself is invalid (cycle in requires, duplicate IDs, etc.) | `Circular requires dependency: verbose → quiet → verbose` |
+
+Error messages and suggestions quote user input, so every control character
+(C0, DEL, C1), line or paragraph separator, and bidirectional control in them is
+shown as an escape such as `\u{1b}`, never written raw.
 
 ### 8.3 Fuzzy Matching
 

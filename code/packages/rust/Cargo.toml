@@ -8,7 +8,10 @@ resolver = "2"
 # (independent of this `members` list) and applies the documented SKIP.
 exclude = ["os-kernel"]
 members = [
+    "print-media",
+    "command-stream",
     "fault-plan",
+    "mono-clock",
     "print-raster",
     "ca-capability-analyzer",
     "ca-assurance-report",
@@ -18,6 +21,7 @@ members = [
     "v8-test262",
     "browser-bookmarks",
     "bounded-json",
+    "isolated-run",
     "bounded-source-file",
     "neural-framework",
     "browser-bookmarks-file",
@@ -127,6 +131,7 @@ members = [
     "board-vm-fixed-stream",
     "board-vm-device",
     "board-vm-loopback",
+    "board-vm-qualification-lab",
     "board-vm-ir",
     "board-vm-runtime",
     "board-vm-esp32",
@@ -162,6 +167,7 @@ members = [
     "constraint-engine",
     "cdcl-sat",
     "drat-check",
+    "lrat-check",
     "bit-blaster",
     "constraint-instructions",
     "constraint-vm",
@@ -221,6 +227,14 @@ members = [
     "garbage-collector",
     "gc-core",
     "gc-core-capi",
+    "gc-core-capi-testkit",
+    "gc-native-abi-aarch64",
+    "gc-native-abi-x86-64-sysv",
+    "gc-native-abi-x86-64-win64",
+    "gc-native-contracts",
+    "gc-native-os-linux",
+    "gc-native-os-macos",
+    "gc-native-os-windows",
     "ge225-simulator",
     "argon2d",
     "argon2i",
@@ -248,6 +262,7 @@ members = [
     "engram-wasm",
     "photo-picker-mosaic-app",
     "mosaic-ios-project",
+    "mosaic-semantics",
     "html-lexer",
     "html-parser",
     "html-tree-builder",
@@ -626,6 +641,7 @@ members = [
     "sql-codegen",
     "sql-vm",
     "ean-13",
+    "barcode-decode-1d",
     "epoll",
     "macos-job-backend-launchd-files",
     "linux-job-backend-systemd-files",
@@ -695,6 +711,9 @@ members = [
     "image-codec-bmp",
     "image-codec-ico",
     "image-codec-jpeg",
+    "gallery-corpus",
+    "image-oracle",
+    "image-oracle-process",
     "image-codec-jxl",
     "image-codec-ppm",
     "image-codec-qoi",
@@ -724,9 +743,11 @@ members = [
     "mosaic-emit-swiftui",
     "mosaic-emit-webcomponent",
     "mosaic-emit-xaml",
+    "mosaic-host-vectors",
     "mosaic-lexer",
     "mosaic-package-artifact-builder",
     "mosaic-package-manifest",
+    "mosaic-warrant-gate",
     "mosaic-package-resolver",
     "mosaic-parser",
     "mosaic-vm",
@@ -800,6 +821,12 @@ members = [
     "fsrs",
     "unicode-normalize",
     "regex-engine",
+    "safex-lang",
+    "safex-pomsky",
+    "safex-regex",
+    "safex-std",
+    "safex-vm",
+    "safex-rosie",
     "python-bridge",
     "python-lexer",
     "python-parser",
@@ -1372,9 +1399,14 @@ members = [
     "ingot4-netlist",
     "ingot4-oracles",
     "ingot4-isa",
+    "ingot4m-sim",
+    "ingot4-isa-conformance",
     "ingotg1-isa",
+    "ingotg1-lockstep",
     "ingotg1-netlist",
+    "ingotg1-render",
     "ingot8-isa-table-check",
+    "ingot8-isa",
     "ingot8-oracle-ledger",
     "hnl-flat",
     "hnl-flat-check",
@@ -1641,6 +1673,7 @@ members = [
   "physics2d-kinematic",
   "game-anim-tick",
   "audio-edit-core",
+  "audio-time-pitch",
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",
@@ -1648,3 +1681,18 @@ members = [
   "ui2d-hud-layout",
   "dialogue-quest-vm",
 ]
+
+# Hashing is optimized in dev and test builds too.
+#
+# Before every broker launch the daemon re-hashes the broker binary (D18S), and
+# that hash counts against the host's bootstrap timeout. Unoptimized, this
+# workspace's SHA-256 manages only a few tens of MB a second, so a debug broker
+# of a few tens of MB spends seconds being hashed and the launch fails with
+# `BrokerLaunch`. Release builds are unaffected. The compression function
+# scrubs its scratch words through `zeroize`, so that crate is on the same hot
+# path and needs the same level.
+[profile.dev.package.coding_adventures_sha256]
+opt-level = 3
+
+[profile.dev.package.coding_adventures_zeroize]
+opt-level = 3

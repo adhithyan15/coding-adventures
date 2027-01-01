@@ -353,3 +353,60 @@ fn the_waveform_check_reads_each_length_from_the_waveform() {
     };
     assert!(trace(1, 0, 1, 0).check("v", &b).is_ok());
 }
+
+#[test]
+fn parameters_out_of_range_are_refused_in_release_builds_too() {
+    // Run under `--release` as well: these are `assert!`s, not `debug_assert!`s.
+    use brick_models::models::vga_timing::*;
+    use hw_proof::{BvDomain, Concrete, Pred, Spec, SpecIo};
+    // `black_box` uses the value, so that the call is not optimised away.
+    fn refused<T>(f: impl FnOnce() -> T) -> bool {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            std::hint::black_box(f());
+        }))
+        .is_err()
+    }
+    let good = Params::vga_640x480();
+    // a zero sync length, a zero visible length, and a total past the limit
+    let mut no_sync = good;
+    no_sync.h.sync = 0;
+    let mut no_picture = good;
+    no_picture.v.visible = 0;
+    let mut too_long = good;
+    too_long.h.back = u64::MAX;
+    for p in [no_sync, no_picture, too_long] {
+        assert!(p.check().is_err());
+        assert!(refused(|| machine_pins(&p, 0, 0)), "pins {p:?}");
+        assert!(refused(|| machine_next(&p, 0, 0)), "next {p:?}");
+        assert!(refused(|| native(p)), "native {p:?}");
+        assert!(refused(|| frame_pins(&p, 0)), "frame {p:?}");
+        assert!(refused(|| shape(&p)), "shape {p:?}");
+        assert!(refused(|| VgaModel::new(p)), "new {p:?}");
+        assert!(refused(|| VgaModel::wrong(p, Fault::None)), "wrong {p:?}");
+        // the fields are public, so a model can be written down without `new`
+        let model = VgaModel {
+            p,
+            fault: Fault::None,
+        };
+        let range = VgaInRange { p };
+        let io = SpecIo {
+            inputs: vec![vec![0u64], vec![0u64]],
+            state: vec![0u64; 2],
+        };
+        assert!(
+            refused(|| {
+                let mut d = Concrete::new();
+                let _ = model.eval(&mut d, &io);
+            }),
+            "eval {p:?}"
+        );
+        assert!(
+            refused(|| {
+                let mut d = Concrete::new();
+                let _ = range.eval(&mut d, &io);
+                let _ = d.fault();
+            }),
+            "in-range {p:?}"
+        );
+    }
+}

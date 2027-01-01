@@ -1,0 +1,13 @@
+% Generated only from synthetic report bytes sha256:15f8272e72ac95c1d307f4b50f489d7a894806a2dd11e636681ea604a7366a07.
+dictionary sun_nfsv2_range_vocab {
+    define adjacent_exact_bytes : finding
+    define adjacent_span_bytes : finding
+    define adjacent_saving_bytes : finding
+    define adjacent_gap1_exact_bytes : finding
+    define adjacent_gap1_span_bytes : finding
+    define adjacent_gap1_saving_bytes : finding
+    define gap_186_exact_bytes : finding
+    define gap_186_span_candidate_bytes : finding
+    define gap_186_selected_bytes : finding
+    define coalescing_always_saves_bytes : hypothesis
+}

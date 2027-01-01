@@ -23,18 +23,24 @@ const registrySource = path.join(
 
 /**
  * Build the production CLI once outside each fixture's process-tree budget.
- * Each Vitest run owns a fresh ignored output directory; placing it beneath
+ * Each call owns a fresh ignored output directory; placing it beneath
  * node_modules lets emitted createRequire(import.meta.url) calls find the
  * package's normal dependencies without a custom resolver.
+ *
+ * A test file that runs the compiled CLI calls this from a `beforeAll` hook
+ * and `dispose` from `afterAll`. The directory is returned to the caller
+ * rather than published through the process environment.
+ *
+ * @returns {{ dir: string, dispose: () => void }}
  */
-export default function setupCli() {
+export function buildCli() {
   mkdirSync(cacheDir, { recursive: true });
   const outputDir = mkdtempSync(path.join(cacheDir, "build-tool-cli-test-"));
   const registryOutput = path.join(
     outputDir,
     "language-source-input-registry.json",
   );
-  process.env.BUILD_TOOL_TEST_CLI_DIR = outputDir;
+  const dispose = () => rmSync(outputDir, { recursive: true, force: true });
 
   try {
     execFileSync(
@@ -64,13 +70,9 @@ export default function setupCli() {
     createRequire(pathToFileURL(path.join(outputDir, "starlark-evaluator.js")))
       .resolve("typescript");
   } catch (error) {
-    rmSync(outputDir, { recursive: true, force: true });
-    delete process.env.BUILD_TOOL_TEST_CLI_DIR;
+    dispose();
     throw error;
   }
 
-  return () => {
-    rmSync(outputDir, { recursive: true, force: true });
-    delete process.env.BUILD_TOOL_TEST_CLI_DIR;
-  };
+  return { dir: outputDir, dispose };
 }

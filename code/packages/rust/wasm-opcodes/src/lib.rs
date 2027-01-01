@@ -250,12 +250,12 @@ pub static OPCODES: &[OpcodeInfo] = &[
     // and re-throws the SAME underlying exception. No immediate — the
     // exception's tag/identity/values travel with the popped `exnref`
     // value itself (a handle into `wasm-execution`'s own exception heap),
-    // not as bytecode operands. Like `throw`, `stack_pop`/`stack_push` here
-    // are placeholders never read generically (real popping is `wasm-
-    // validator`'s own dedicated `0x0A` type-check rule: pop one `Exnref`,
-    // then mark the rest of the block unreachable, same shape `throw`
-    // already uses).
-    OpcodeInfo { name: "throw_ref",     opcode: 0x0A, category: "control",     immediates: &[],                            stack_pop: 0, stack_push: 0 },
+    // not as bytecode operands. That handle is one fixed operand, so
+    // `stack_pop` is 1. Nothing reads it generically: real popping is
+    // `wasm-validator`'s own dedicated `0x0A` type-check rule (pop one
+    // `Exnref`, then mark the rest of the block unreachable, same shape
+    // `throw` already uses).
+    OpcodeInfo { name: "throw_ref",     opcode: 0x0A, category: "control",     immediates: &[],                            stack_pop: 1, stack_push: 0 },
     OpcodeInfo { name: "end",           opcode: 0x0B, category: "control",     immediates: &[],                            stack_pop: 0, stack_push: 0 },
     OpcodeInfo { name: "br",            opcode: 0x0C, category: "control",     immediates: &["labelidx"],                  stack_pop: 0, stack_push: 0 },
     OpcodeInfo { name: "br_if",         opcode: 0x0D, category: "control",     immediates: &["labelidx"],                  stack_pop: 1, stack_push: 0 },
@@ -3743,6 +3743,14 @@ mod tests {
             "Expected >= 177 opcodes (172 MVP + 5 sign-extension), got {}",
             OPCODES.len()
         );
+    }
+
+    // `throw_ref : [t1* exnref] -> [t2*]` (exception-handling proposal). The
+    // `exnref` is a fixed operand, so it is counted, like `br_table`'s index.
+    #[test]
+    fn test_throw_ref_pops_its_exnref() {
+        let info = get_opcode_by_name("throw_ref").unwrap();
+        assert_eq!((info.stack_pop, info.stack_push), (1, 0));
     }
 
     // 2. get_opcode(0x6A) returns i32.add

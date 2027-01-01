@@ -10,9 +10,10 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use coding_adventures_test_bootstrap::pbt::{
-    check_property, gen_bounded_int, gen_u64, shrink_int, PbtOptions,
+    check_property_with, gen_bounded_int, gen_u64, shrink_int, PbtOptions,
 };
 use coding_adventures_test_bootstrap::prng::SplitMix64;
+use coding_adventures_test_bootstrap::Limits;
 use coding_adventures_test_bootstrap::Verdict;
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{CodegenLimits, EvalValue, Evaluator};
@@ -565,9 +566,10 @@ fn constructor_model_matches_seeded_stratified_full_width_properties() {
         let property = |case: &PropertyCase| {
             compare_case(file, binder, model, case.config, SubjectAdapter::Native).is_ok()
         };
-        let verdict = check_property(
+        let verdict = check_property_with(
             PROPERTY_SEED,
             &options,
+            Limits::default(),
             |rng| {
                 let case = gen_property_case(rng);
                 stratum_counts.update(|mut counts| {
@@ -576,7 +578,7 @@ fn constructor_model_matches_seeded_stratified_full_width_properties() {
                 });
                 Ok(case)
             },
-            property,
+            |case, _| property(case),
             |case, property| shrink_property_case(case, property),
         );
         assert_eq!(

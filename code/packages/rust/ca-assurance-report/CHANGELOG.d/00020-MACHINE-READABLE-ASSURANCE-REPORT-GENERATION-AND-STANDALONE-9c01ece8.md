@@ -1,0 +1,1 @@
+- Machine-readable assurance report generation and standalone verification (`--check`).

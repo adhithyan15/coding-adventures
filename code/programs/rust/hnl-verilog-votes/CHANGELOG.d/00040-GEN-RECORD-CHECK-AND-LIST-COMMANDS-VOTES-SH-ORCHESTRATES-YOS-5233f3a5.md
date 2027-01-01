@@ -1,0 +1,1 @@
+- `gen`, `record`, `check` and `list` commands; `votes.sh` orchestrates Yosys, Icarus Verilog and Verilator.

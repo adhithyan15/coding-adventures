@@ -379,7 +379,10 @@ To complete a reservation:
 
 1. Require the supplied header's channel ID to equal the store's channel ID.
 2. Load `D18S` and require its pending header to equal every supplied header
-   byte and logical field.
+   byte and logical field. One exception: when the message key already holds
+   exactly the bytes being committed, a different pending header is success
+   (see "One-call append: finishing an earlier append whose mark was not
+   cleared").
 3. Ask the D18F implementation to encrypt/sign the plaintext using that exact
    header. A plaintext whose SHA-256 digest differs from the reserved hash is
    rejected before a record can be accepted.
@@ -438,9 +441,14 @@ It reads the message key of the sequence it reserved, then:
   settlement failure, with the reserved sequence. Its portable failure code is
   the completion failure's.
 - Recovery from `reservation not released`, after the storage fault has passed,
-  is explicit abandonment. It consumes the sequence and removes nothing: a
+  is explicit abandonment of the reported sequence. Use the sequence-scoped
+  form (`abandon_pending_at(sequence)`, in each port's naming), never the
+  unconditional one, which can consume another writer's newer reservation.
+  It consumes the sequence and removes nothing: a
   message already stored at that sequence stays readable. A caller that may
-  publish again should first read that sequence.
+  publish again should first read that sequence. If the message was stored,
+  the next one-call append clears its mark (below), so a blind retry stores
+  the same `message_id` again at the next sequence.
 
 Two assumptions about the storage backend, and what happens when it breaks
 them:
@@ -462,9 +470,94 @@ them:
   bytes) already makes this assumption. Strict durability would need a
   backend sync or confirm operation before success is reported.
 
-Out of scope here: a phase 1 write that lands but reports failure, and a
-process that dies between the phases. Both leave a pending header for
-initialization-time recovery.
+### One-call append: a reservation that landed but reported failure
+
+A backend can apply the phase 1 revision CAS (step 7) and still report an
+error, for example when the acknowledgement is lost. The one-call append never
+received the header as a result, but it knows the header it asked to write.
+When that write fails with anything other than a conflict, the operation MUST
+read `D18S` once:
+
+| Pending header read back | Result |
+| --- | --- |
+| equals the whole header this call tried to write | the reservation landed: run phase 2, settling a failure exactly as above |
+| anything else, or none | the original reserve failure |
+| the state cannot be read or decoded | the original reserve failure |
+
+The whole header includes the message ID, sequence and plaintext digest. The
+read is not repeated and the write is not retried. A conflict is not such a
+failure: the storage contract says a failed condition modified nothing, and
+step 8 handles it.
+
+If the read fails after the write landed, the header stays pending.
+Initialization-time recovery, or explicit abandonment, clears it.
+
+### One-call append: finishing an earlier append whose mark was not cleared
+
+A message can be stored while its pending mark is still set, because step 6
+failed or the process died before it. When the one-call append finds a pending
+header at step 4, it reads the message key of the **pending** sequence:
+
+| Message key | Action | Result |
+| --- | --- | --- |
+| a verified message of this append's epoch whose header equals the whole pending header | clear the pending header (phase 2, step 6) | continue with this append |
+| that header, but an invalid originator signature, or a body that does not authenticate and decrypt to the reserved digest | change nothing | `pending_append` |
+| that header, when the pending epoch is not this append's epoch | change nothing | `pending_append` |
+| empty | change nothing | `pending_append` |
+| a different message, another content type, or undecodable bytes | change nothing | `pending_append` |
+| cannot be read | change nothing | `pending_append` |
+
+A message is verified when its originator signature is valid under this
+append's signing key and its body passes D18F decryption under this append's
+channel master key, including the plaintext digest. The signature covers only
+the header, so a copied header alone proves nothing about the body. The
+decrypted plaintext is discarded. The operation holds only the key of its own
+epoch, so it cannot check a body from another epoch and fails closed: that mark
+stays until it is completed or abandoned explicitly.
+
+- Only the mark is cleared. The stored message is already published, its
+  sequence stays consumed, and nothing is rewritten.
+- The clear is the revision CAS of step 6: it re-reads `D18S`, writes only if
+  the pending header is still the one that was checked, and writes against that
+  read's revision. A concurrent change is never overwritten. If the header is
+  by then cleared, or is a different reservation, the append carries on to
+  reserve, which succeeds or reports `pending_append` for the new one.
+- If the clear fails for any other reason, the append returns that failure.
+  Nothing of the new message has been reserved or written.
+- One earlier append is finished per call. A pending header found again after
+  that is `pending_append`.
+- This applies only to the one-call append. A caller of the separate phase 1
+  operation still receives `pending_append` with the header, and decides.
+- A one-call append that is overtaken this way, between its message write and
+  its own step 6, still reports success: its message is stored and a
+  different header is pending.
+- The same holds for the separate phase 2 operation (`commit_encrypted` in
+  Rust), which a one-call append can overtake in this way, before or after the
+  caller retries. When a different header is pending but the message key holds
+  exactly the bytes being committed, it MUST report success and leave that
+  header alone. Any other content at that key remains
+  `pending_header_mismatch`.
+
+### A process that dies between the phases
+
+A process that dies after phase 1 and before the message write leaves a pending
+header with an empty message key. **Initialization-time recovery is the
+mechanism for this case**: under the single-writer assumption (one originator
+per channel, and one process writing as it), whoever restarts that writer
+initializes the channel, finds the pending header, and completes or abandons it
+as described under "Recovery and abandonment".
+
+A later append MUST NOT abandon a pending header because it looks old. D18P
+gives the store no trusted clock: `timestamp_ns` is supplied by the caller, and
+backend record times are envelope data that D18P does not use. Without one,
+"old enough" cannot be told apart from a writer that is still between its two
+phases. A second concurrent writer, the only party that would need such a rule,
+is outside this profile.
+
+Rust implements the two one-call recoveries above, and the phase 2 rule that an
+exact-bytes commit reports success under a different pending header. The
+Python, TypeScript, Go, Ruby and Elixir ports of all three are follow-ups
+(#22733).
 
 ---
 
@@ -604,7 +697,7 @@ compare these exact machine-readable codes, never localized messages:
 | `corrupt_record` | Stored state/message/grant/ack violates its envelope or key |
 | `pending_append` | Another reservation must be completed or abandoned first |
 | `no_pending_append` | Completion has neither matching pending state nor stored message |
-| `pending_header_mismatch` | Completion differs from the durable reservation |
+| `pending_header_mismatch` | Completion differs from the durable reservation, and its exact bytes are not already stored |
 | `conflicting_record` | Immutable message or grant key contains different bytes |
 | `concurrent_update` | Sixteen CAS attempts could not complete |
 | `invalid_receiver_id` | Receiver ID is empty or exceeds 4096 bytes |
