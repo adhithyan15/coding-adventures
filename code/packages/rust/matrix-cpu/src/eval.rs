@@ -687,8 +687,7 @@ fn transpose_trailing_pair(
             for_each_transpose_index(rows, cols, |read, write| {
                 let read = read * elem_bytes;
                 let write = write * elem_bytes;
-                target[write..write + elem_bytes]
-                    .copy_from_slice(&source[read..read + elem_bytes]);
+                target[write..write + elem_bytes].copy_from_slice(&source[read..read + elem_bytes]);
             });
         }
     }
