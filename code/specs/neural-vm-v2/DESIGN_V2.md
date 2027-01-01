@@ -53,8 +53,13 @@ require an explicit profile transition with independent replay.
   attention with row log-sum-exp and tile recomputation for backward,
   then vocabulary-tiled cross-entropy. Compare outputs, adjoints and full
   updates to unfused CPU and an independent reference before scaling.
-  Replay the v1.0 tape and page-staging fixtures from
-  `decoder-adjoint-tape-spill/src/{arena,adjoints,checkpoint,spill}.rs`.
+  Replay the v1.0 Table 6 fixture in
+  `decoder-byte64/spill-batch-probe/src/{native,tape,model,main}.rs`.
+  Use `decoder-arena-integrated-table3/native/src/{arena,adjoints,checkpoint}.rs`
+  for resident stage boundaries and page publication. The current stage
+  invocation still allocates, uploads and downloads through MX03. Move a
+  fixed CPU graph onto borrowed resident inputs and outputs before introducing
+  an external native-memory import.
 
 ## Milestone 2 · Verified gears
 
