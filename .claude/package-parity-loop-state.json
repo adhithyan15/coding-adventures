@@ -18448,10 +18448,11 @@
     {
       "id": "json-value-d20-neutral-conformance",
       "title": "Freeze D20 JSON value and serializer semantics",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
+      "branch": "feat/dart-json-value-serializer-d20-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Post-#16798 re-audit: json-serializer is 12/15 and lacks Dart, Java, Kotlin; this existing D20 umbrella explicitly owns both json-value and json-serializer, so no duplicate serializer owner is added. Freeze value ownership, compact/pretty output, escaping, nonfinite errors, ordering, and independent neutral cases. Java/Kotlin JSON lexer/parser ping stubs are prerequisites, not parser readiness.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/json-value-d20-neutral-conformance"
@@ -18459,11 +18460,24 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
+      "id": "json-value-dart-lane-parity",
+      "title": "Port D20 JSON value and serializer to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "json-value-d20-neutral-conformance"
+      ],
+      "branch": "feat/dart-json-value-serializer-d20-parity",
+      "pr_number": null,
+      "pr_url": null,
+      "notes": "Dart lane implementation of D20 json-value and json-serializer backed by coding_adventures_json_parser, advancing both identities from 13/15 to 14/15 and closing 2 Dart High-Consensus gaps."
+    },
+    {
       "id": "json-value-dart-java-kotlin-parity",
       "title": "Port D20 JSON value and serializer to Dart, Java, and Kotlin",
       "status": "pending",
       "depends_on": [
-        "json-value-d20-neutral-conformance"
+        "json-value-d20-neutral-conformance",
+        "json-value-dart-lane-parity"
       ],
       "branch": null,
       "pr_number": null,
