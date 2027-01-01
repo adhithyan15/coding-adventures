@@ -1414,12 +1414,18 @@ func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
 
 func TestRealRegistryDeclaresBothClausesForEveryJobGate(t *testing.T) {
 	// A job gate with no path clause cannot see fixture, grammar, spec or script
-	// edits, because those map to zero packages. Enforce the invariant rather
-	// than trusting review to catch it.
+	// edits, because those map to zero packages. Unicode 17 is deliberately
+	// path-only: its generator checks literal emitted files, not arbitrary
+	// build-tool package source. The exact source-derived path inventory has a
+	// separate test, so this exception cannot quietly widen to other jobs.
 	reg := loadRealRegistry(t)
+	unicode17 := make(map[string]bool, len(unicode17RuntimeJobs))
+	for _, runtime := range unicode17RuntimeJobs {
+		unicode17["unicode17-"+runtime+"-conformance"] = true
+	}
 	for _, id := range jobGates(reg) {
 		gate := reg.Gates[id]
-		if len(gate.Packages) == 0 {
+		if len(gate.Packages) == 0 && !unicode17[id] {
 			t.Errorf("job gate %q declares no packages", id)
 		}
 		if len(gate.Paths) == 0 {
