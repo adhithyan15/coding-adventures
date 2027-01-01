@@ -19,7 +19,7 @@ A transfer can run while its source and destination allocations are both live. T
 
 ## Error and budget behavior
 
-The report uses the existing `MemoryPlanError` ledger variants for input-size overflow, live-byte overflow, duplicate live allocation, and a free of an unknown or already released residency. It stops at the first such condition in admission and operation order and returns no partial rows. This is a scan of the buffer schedule. Full placed-graph structural and numerical validation is the independent `ComputeGraph::validate` contract.
+The report uses the existing `MemoryPlanError` ledger variants for input-size overflow, live-byte overflow, duplicate live allocation, and a free of an unknown or already released residency. It stops at the first such condition in admission and operation order and returns no partial rows. This is a scan of the buffer schedule. Use the independent `ComputeGraph::validate` contract for format, residency, and descriptor checks.
 
 Memory-budget planning keeps the ordinary plan, equality acceptance, candidate order, and first-exceeded-executor behavior. Its ledger now takes peak values from the same report. An empty budget still uses ordinary placement without rescanning.
 
