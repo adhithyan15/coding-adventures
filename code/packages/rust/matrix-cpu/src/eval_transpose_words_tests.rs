@@ -81,7 +81,7 @@ fn generated_trailing_swaps_keep_plane_and_width_boundaries() {
 #[test]
 fn nontrailing_and_duplicate_raw_permutations_retain_their_evaluators() {
     let input: Vec<_> = (1..=4u32).flat_map(u32::to_le_bytes).collect();
-    let duplicate: Vec<_> = [1, 0, 0, 4u32]
+    let duplicate: Vec<_> = [2, 0, 0, 4u32]
         .into_iter()
         .flat_map(u32::to_le_bytes)
         .collect();
