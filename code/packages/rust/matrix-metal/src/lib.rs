@@ -51,6 +51,8 @@ mod kernels;
 pub mod msl_emitter;
 #[cfg(target_vendor = "apple")]
 mod specialised_table;
+#[cfg(all(test, target_vendor = "apple"))]
+mod specialised_completion_tests;
 
 pub use buffers::BufferStore;
 pub use msl_emitter::{emit_specialised_kernel, EmittedKernel};
