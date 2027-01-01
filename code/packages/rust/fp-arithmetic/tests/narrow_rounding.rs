@@ -77,6 +77,12 @@ fn rounds_normal_binary64_midpoints_without_a_binary32_intermediate() {
 
 #[test]
 fn fp16_rounds_every_adjacent_magnitude_boundary() {
+    // Bounded rounding-model witness: the scaled significand is three
+    // quarters of the minimum subnormal. Truncation returns zero.
+    let input = f64::from_bits(0x3e68_0000_0000_0000);
+    for (value, expected) in signed_inputs(input, 1) {
+        assert_word(float_to_bits(value, FP16), FP16, value, expected);
+    }
     for lower in 0..infinity_word(FP16) {
         check_nearest_even_boundary(lower, FP16);
     }

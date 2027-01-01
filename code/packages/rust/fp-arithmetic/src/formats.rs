@@ -42,7 +42,7 @@
 //! - Much less precision (~2-3 decimal digits vs ~7 for FP32)
 //! - Perfect for ML: gradients can be huge or tiny (need range), but don't
 //!   need to be super precise (need less precision)
-//! - Trivial conversion from FP32: just truncate the lower 16 bits!
+//! - Shared FP32 exponent layout with rounding at the retained fraction.
 //!
 //! # The implicit leading 1
 //!
@@ -149,7 +149,7 @@ pub const FP16: FloatFormat = FloatFormat {
 /// ```
 ///
 /// Same exponent range as FP32, but with only 7 mantissa bits (vs 23).
-/// Converting FP32 -> BF16 is trivial: just drop the lower 16 bits.
+/// The discarded FP32 bits determine rounding to the retained BF16 fraction.
 /// Range: same as FP32, precision: ~2-3 decimal digits.
 pub const BF16: FloatFormat = FloatFormat {
     name: "bf16",

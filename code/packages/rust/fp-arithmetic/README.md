@@ -37,6 +37,11 @@ Layer 0: NAND gate (the atom of computing)
 | FP16 | 16 | 5 | 10 | 15 | GPU mixed precision |
 | BF16 | 16 | 8 | 7 | 127 | Google TPU, ML training |
 
+For canonical FP16 and BF16, `float_to_bits` rounds directly from
+binary64 to nearest with ties to even. The same rule applies to these
+targets through `fp_convert`. This preserves correctly rounded
+subnormals and rounds only once when narrowing.
+
 ## Usage examples
 
 ```rust

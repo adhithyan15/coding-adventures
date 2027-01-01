@@ -27,7 +27,7 @@
 //! Other         Any         Normal number
 //! ```
 
-use crate::formats::{FloatFormat, FloatBits, FP32, make_nan, make_inf, make_zero};
+use crate::formats::{FloatFormat, FloatBits, BF16, FP16, FP32, make_nan, make_inf, make_zero};
 
 // =========================================================================
 // Helper: integer <-> bit list conversions
@@ -99,13 +99,11 @@ pub fn bits_msb_to_int(bits: &[u8]) -> u64 {
 /// that the hardware uses. We then extract the sign, exponent, and mantissa
 /// fields using bit shifts and masks.
 ///
-/// # How FP16/BF16 encoding works (manual)
+/// # Narrow format encoding
 ///
-/// For FP16 and BF16, Rust doesn't have native support, so we:
-///  1. First encode as FP32 (which we know is exact for the hardware)
-///  2. Extract the sign, exponent, and mantissa from the FP32 encoding
-///  3. Re-encode into the target format, adjusting exponent bias and
-///     truncating the mantissa
+/// For canonical FP16 and BF16, use the binary64 significand directly.
+/// Round once to nearest, ties to even, including at subnormal and
+/// overflow boundaries.
 ///
 /// # Worked example: encoding 3.14 as FP32
 ///
@@ -154,10 +152,11 @@ pub fn float_to_bits(value: f64, fmt: FloatFormat) -> FloatBits {
         };
     }
 
-    // --- FP16 and BF16: manual conversion from FP32 ---
-    //
-    // Strategy: encode as FP32 first, then convert.
-    // This handles all the tricky cases (denormals, rounding) correctly.
+    if fmt == FP16 || fmt == BF16 {
+        return encode_narrow_finite(value, fmt);
+    }
+
+    // The custom-format path retains conversion via binary32.
     let fp32_bits = float_to_bits(value, FP32);
     let fp32_exp = bits_msb_to_int(&fp32_bits.exponent) as i32;
     let fp32_mant = bits_msb_to_int(&fp32_bits.mantissa);
@@ -243,6 +242,54 @@ pub fn float_to_bits(value: f64, fmt: FloatFormat) -> FloatBits {
             fmt.mantissa_bits,
         ),
         fmt,
+    }
+}
+
+/// Encode a finite binary64 value in the canonical FP16 or BF16 format.
+fn encode_narrow_finite(value: f64, format: FloatFormat) -> FloatBits {
+    const SOURCE_FRACTION_BITS: u32 = 52;
+    const SOURCE_EXPONENT_BIAS: i32 = 1023;
+    const SOURCE_EXPONENT_MASK: u64 = 0x7ff;
+    const SOURCE_HIDDEN_BIT: u64 = 1 << SOURCE_FRACTION_BITS;
+
+    let encoding = value.to_bits();
+    let sign = (encoding >> 63) as u8;
+    let exponent = ((encoding >> SOURCE_FRACTION_BITS) & SOURCE_EXPONENT_MASK) as i32;
+    // Every binary64 subnormal lies below half of the least narrow subnormal.
+    if exponent == 0 {
+        return make_zero(sign, format);
+    }
+
+    let target_exponent = exponent - SOURCE_EXPONENT_BIAS + format.bias;
+    let infinity_exponent = (1_i32 << format.exponent_bits) - 1;
+    if target_exponent >= infinity_exponent {
+        return make_inf(sign, format);
+    }
+
+    let subnormal_shift = (1 - target_exponent).max(0) as u32;
+    let discarded_bits = SOURCE_FRACTION_BITS - format.mantissa_bits + subnormal_shift;
+    // The largest significand has 53 bits. A shift of exactly 53 can still
+    // round up to the smallest subnormal. A larger shift rounds to zero.
+    if discarded_bits > SOURCE_FRACTION_BITS + 1 {
+        return make_zero(sign, format);
+    }
+    let significand = SOURCE_HIDDEN_BIT | (encoding & (SOURCE_HIDDEN_BIT - 1));
+    let retained = significand >> discarded_bits;
+    let remainder = significand & ((1_u64 << discarded_bits) - 1);
+    let midpoint = 1_u64 << (discarded_bits - 1);
+    let increment = remainder > midpoint || (remainder == midpoint && retained & 1 != 0);
+
+    // A normal significand includes a leading one. Adding it to the
+    // previous exponent field lets rounding carry naturally across a
+    // subnormal, normal, or infinity boundary.
+    let exponent_base = ((target_exponent - 1).max(0) as u64) << format.mantissa_bits;
+    let magnitude = exponent_base + retained + u64::from(increment);
+    let fraction_mask = (1_u64 << format.mantissa_bits) - 1;
+    FloatBits {
+        sign,
+        exponent: int_to_bits_msb(magnitude >> format.mantissa_bits, format.exponent_bits),
+        mantissa: int_to_bits_msb(magnitude & fraction_mask, format.mantissa_bits),
+        fmt: format,
     }
 }
 

@@ -300,17 +300,11 @@ pub fn fp_fma(a: &FloatBits, b: &FloatBits, c: &FloatBits) -> FloatBits {
 ///   - Gradients accumulated in FP32 (need precision)
 ///   - Weights stored as BF16 on TPU
 ///
-/// # FP32 -> BF16 conversion (trivially simple!)
+/// # Rounding to a narrower format
 ///
-/// BF16 was designed so that conversion from FP32 is dead simple:
-/// just truncate the lower 16 bits! Both formats use the same 8-bit
-/// exponent with bias 127, so no exponent adjustment is needed.
-///
-/// ```text
-/// FP32: [sign(1)] [exponent(8)] [mantissa(23)]
-/// BF16: [sign(1)] [exponent(8)] [mantissa(7) ]
-///                                ^^^^^^^^^^^ just take the top 7 of 23
-/// ```
+/// Canonical FP16 and BF16 targets round once from the decoded value.
+/// BF16 shares FP32's exponent layout and rounds the retained fraction
+/// using the lower bits.
 pub fn fp_convert(bits: &FloatBits, target_fmt: FloatFormat) -> FloatBits {
     // Same format: no conversion needed
     if bits.fmt == target_fmt {
@@ -318,7 +312,7 @@ pub fn fp_convert(bits: &FloatBits, target_fmt: FloatFormat) -> FloatBits {
     }
 
     // Strategy: decode to Rust f64, then re-encode in target format.
-    // This handles all edge cases correctly.
+    // Canonical narrow targets round directly from this exact decoded value.
     let value = bits_to_float(bits);
     float_to_bits(value, target_fmt)
 }
