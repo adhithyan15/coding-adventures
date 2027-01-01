@@ -100,7 +100,10 @@ impl<T> BufferStorage<T> {
         matches!(self.0, Storage::Pooled { .. })
     }
 
-    /// The allocator returns the owned value and its reported backing capacity.
+    /// The allocator returns exclusive zeroed backing of the requested extent,
+    /// together with its reported capacity. The reset callback must restore
+    /// zero throughout that same extent without resizing or replacing the
+    /// backing. Callbacks must not reenter this store.
     /// A refused resize leaves the old ID and bytes intact. Trimming already
     /// unused cached objects before a native allocation failure is permitted.
     pub fn allocate(
@@ -148,10 +151,12 @@ impl<T> BufferStorage<T> {
             .iter()
             .rposition(|entry| entry.requested == requested)
         {
-            let mut cached = pool.retained.remove(at).expect("cached extent exists");
+            // A caller may recover from a failed reset. Keep the still-hidden
+            // backing and its accounting together until reset succeeds.
+            zero(&mut pool.retained[at].value);
+            let cached = pool.retained.remove(at).expect("cached extent exists");
             pool.stats.retained_bytes -= requested;
             pool.stats.retained_buffers -= 1;
-            zero(&mut cached.value);
             pool.note_reuse(requested);
             cached
         } else {
@@ -182,15 +187,18 @@ impl<T> BufferStorage<T> {
             }
         };
 
-        if let Some(old) = live.insert(id, new) {
+        let previous = live.insert(id, new);
+        if let Some(old) = &previous {
             pool.stats.live_bytes -= old.requested;
-            pool.retain_or_drop(old);
         } else {
             pool.stats.live_buffers += 1;
         }
         pool.stats.live_bytes += requested;
         pool.stats.peak_live_bytes = pool.stats.peak_live_bytes.max(pool.stats.live_bytes);
         pool.stats.peak_live_buffers = pool.stats.peak_live_buffers.max(pool.stats.live_buffers);
+        if let Some(old) = previous {
+            pool.retain_or_drop(old);
+        }
         Ok(())
     }
 
@@ -224,6 +232,8 @@ impl<T> BufferStorage<T> {
         }
     }
 
+    /// Mutate the live payload. The caller must preserve the backing object,
+    /// its exact visible extent and its reported backing capacity.
     pub fn get_mut(&mut self, id: BufferId) -> Option<&mut T> {
         match &mut self.0 {
             Storage::Direct(live) => live.get_mut(&id),
@@ -268,11 +278,13 @@ impl<T> Pool<T> {
     }
 
     fn retain_or_drop(&mut self, entry: Allocation<T>) {
+        // The removed live value remains a local until retained. Discharge it
+        // before an eviction can call a destructor and unwind past this local.
+        self.uncharge(&entry);
         if entry.requested == 0
             || entry.requested > self.limits.max_retained_bytes
             || self.limits.max_retained_buffers == 0
         {
-            self.release(entry);
             return;
         }
         while self.stats.retained_bytes > self.limits.max_retained_bytes - entry.requested
@@ -281,9 +293,10 @@ impl<T> Pool<T> {
             self.evict_oldest();
         }
         if self.retained.try_reserve(1).is_err() {
-            self.release(entry);
             return;
         }
+        self.stats.allocated_bytes += entry.requested;
+        self.stats.allocated_backing_bytes += entry.backing;
         self.stats.retained_bytes += entry.requested;
         self.stats.retained_buffers += 1;
         self.stats.peak_retained_bytes = self
@@ -305,10 +318,10 @@ impl<T> Pool<T> {
         self.stats.retained_bytes -= entry.requested;
         self.stats.retained_buffers -= 1;
         self.stats.evictions = self.stats.evictions.saturating_add(1);
-        self.release(entry);
+        self.uncharge(&entry);
     }
 
-    fn release(&mut self, entry: Allocation<T>) {
+    fn uncharge(&mut self, entry: &Allocation<T>) {
         self.stats.allocated_bytes -= entry.requested;
         self.stats.allocated_backing_bytes -= entry.backing;
     }

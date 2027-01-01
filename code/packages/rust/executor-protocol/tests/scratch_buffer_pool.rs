@@ -143,3 +143,76 @@ fn zero_length_metadata_and_default_behavior_have_distinct_bounds() {
     assert_eq!(state.retained_buffers, 0);
     assert_eq!(state.allocated_backing_bytes, 0);
 }
+
+#[test]
+fn interrupted_reset_keeps_hidden_backing_charged_until_exact_retry() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    let mut storage = BufferStorage::pooled(LIMITS).unwrap();
+    allocate(&mut storage, 1, 8).unwrap();
+    storage.get_mut(BufferId(1)).unwrap().fill(0xff);
+    storage.free(BufferId(1));
+    let before = storage.stats().unwrap();
+
+    let interrupted = catch_unwind(AssertUnwindSafe(|| {
+        let _ = storage.allocate(
+            BufferId(2),
+            8,
+            |_| panic!("reused backing must avoid allocation"),
+            |bytes| {
+                bytes[0] = 0;
+                panic!("injected partial hidden reset");
+            },
+        );
+    }));
+    assert!(interrupted.is_err());
+    assert!(storage.get(BufferId(2)).is_none());
+    assert_eq!(storage.stats().unwrap(), before);
+    allocate(&mut storage, 2, 8).unwrap();
+    assert_eq!(storage.get(BufferId(2)).unwrap(), &[0; 8]);
+    assert_eq!(storage.stats().unwrap().physical_allocations, 1);
+}
+
+#[test]
+fn interrupted_old_backing_drop_keeps_replacement_accounting() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    struct Backing(bool);
+    impl Drop for Backing {
+        fn drop(&mut self) {
+            assert!(!self.0, "injected old backing release failure");
+        }
+    }
+
+    let mut storage = BufferStorage::pooled(LIMITS).unwrap();
+    storage
+        .allocate(BufferId(1), 24, |_| Ok((Backing(true), 32)), |_| {})
+        .unwrap();
+    storage.free(BufferId(1));
+    storage
+        .allocate(BufferId(2), 20, |_| Ok((Backing(false), 24)), |_| {})
+        .unwrap();
+
+    // Replacement publishes the new 9-byte allocation before dropping a
+    // retained old value. That drop also interrupts retention of the previous
+    // 20-byte value, which unwinding will dispose of.
+    let interrupted = catch_unwind(AssertUnwindSafe(|| {
+        let _ = storage.allocate(BufferId(2), 9, |_| Ok((Backing(false), 16)), |_| {});
+    }));
+    assert!(interrupted.is_err());
+    let stats = storage.stats().unwrap();
+    assert_eq!((stats.live_buffers, stats.retained_buffers), (1, 0));
+    assert_eq!(
+        (
+            stats.live_bytes,
+            stats.retained_bytes,
+            stats.allocated_bytes
+        ),
+        (9, 0, 9)
+    );
+    assert_eq!(stats.allocated_backing_bytes, 16);
+    assert!(storage.get(BufferId(2)).is_some());
+    storage.free(BufferId(2));
+    storage.clear_retained();
+    assert_eq!(storage.stats().unwrap().allocated_bytes, 0);
+}

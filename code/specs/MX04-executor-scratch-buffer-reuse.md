@@ -14,6 +14,8 @@ A pool may reuse an exactly sized backing after a release or when an allocation 
 
 For a differently sized replacement, the old backing remains owned and the old ID stays readable until allocation succeeds. The overall cap admits both the old and the proposed payload. The implementation may drop cached backing before asking for fresh backing. A capacity refusal or a failed native allocation leaves all live IDs and bytes unchanged. It may have evicted already-released cached backing. The dispatcher retains its existing cleanup contract. A failed graph run does not commit an output to a caller that uses the local runtime.
 
+The shared implementation accepts backing factories and reset callbacks from the executor adapters. They must preserve the backing extent and capacity while a value is stored. A caught failure during a cached reset keeps that backing hidden and charged until a later complete reset. Accounting for replaced or evicted values is settled before dropping them.
+
 An endpoint serializes allocation, free, dispatch and observation through its state lock. An ordinary eager Metal command returns after its command buffer completes. The endpoint cannot zero or reuse that backing before completion. An externally supplied specialized callback must obey the same synchronous lifetime contract. The pool does not enable a queued or deferred-free Metal path.
 
 ## Accounting
