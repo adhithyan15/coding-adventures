@@ -20629,10 +20629,11 @@
     {
       "id": "markov-chain-dt28-neutral-conformance",
       "title": "Reconcile deterministic DT28 Markov-chain math and injected sampling",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
+      "branch": "feat/haskell-markov-chain-dt28-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Markov-chain is 9/15 and lacks any behavioral parity owner. Define bounded training/count/probability/smoothing/stationary fixtures and canonical target order; inject a caller-owned draw for sampling rather than treating host RNG as deterministic. Reconcile order-k contexts, Unicode state units, error precedence, convergence, and resource ceilings before ports.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/markov-chain-dt28-neutral-conformance"
@@ -20668,12 +20669,14 @@
     {
       "id": "markov-chain-dt28-dart-lane-parity",
       "title": "Port portable DT28 Markov-chain to Dart",
-      "status": "pending",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
-      "branch": null,
-      "pr_number": null,
+      "branch": "muse/factory-dart-markov",
+      "pr_number": 19947,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/19947",
+      "merge_commit": "dfbb74e2dfb",
       "notes": "Missing established Dart slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
@@ -20690,12 +20693,13 @@
     {
       "id": "markov-chain-dt28-haskell-lane-parity",
       "title": "Port portable DT28 Markov-chain to Haskell",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
-      "branch": null,
+      "branch": "feat/haskell-markov-chain-dt28-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Missing established Haskell slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
