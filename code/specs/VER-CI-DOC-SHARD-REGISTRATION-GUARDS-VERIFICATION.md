@@ -22,8 +22,11 @@ three shards each and floor 2; C and OCaml graph have two each and floor 1;
 Elixir graph has one and floor 0. Preserve the global default floor 10 and
 all pre-existing entries. Add all seven shard globs and all seven tracked
 monolith paths to the Books workflow, preserving the existing append-only
-checks and every shell continuation. Do not broaden CI selectors or alter the
-doc-shard registry in this prerequisite.
+checks and every shell continuation. On current main, the seven migrations
+have not all landed: each graph aggregate refusal activates when that graph's
+own shard metadata is tracked, so still-monolithic packages can pass before
+conversion. Keep earlier non-graph aggregate refusal unconditional. Do not
+broaden CI selectors or alter the doc-shard registry in this prerequisite.
 
 ## Verification and handoff
 
