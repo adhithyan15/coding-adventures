@@ -12501,6 +12501,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "print-media"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

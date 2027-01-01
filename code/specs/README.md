@@ -311,6 +311,74 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | [FNT06](FNT06-bitmap-font.md) | Bitmap font format, built-in font and its TXT00 bindings |
 | [FNT07](FNT07-layout-text-measure-trio.md) | OS-independent `TextMeasurer` over any TXT00 trio |
 
+## Composable print stack
+
+| Spec | Contract / current boundary |
+|---|---|
+| [PRN00](PRN00-composable-print-stack.md) | Print stack architecture v2: one interface per layer, content-agnostic below the raster, outcomes, failure model, evidence bar |
+| [PRN00 plan](PRN00-print-stack-plan.md) | Approved plan, kept as history; the specs below implement it and list their divergences |
+| [BT00](BT00-bluetooth-overview.md) | Generic Bluetooth layer: crates, faults, security and phasing, specified only |
+| [BT01](BT01-bluetooth-interfaces-and-links.md) | Bluetooth traits, mapping to device links, printer profiles, message framing, specified only |
+| [BT02](BT02-bluetooth-backends.md) | Bluetooth backends: BlueZ over our own D-Bus client, macOS, iOS, specified only |
+| [BT03](BT03-bluetooth-debugging.md) | Bluetooth traces, btsnoop and GATT decoders, replay and command-line tool, specified only |
+| [DIO00](DIO00-fault-plan-and-device-link.md) | `fault-plan` and `device-link` (byte and packet links) |
+| [DIO01](DIO01-mono-clock.md) | `mono-clock`: monotonic ticks, deadlines and a simulated clock |
+| [DIO02](DIO02-packet-link-adapters.md) | Packet link adapters, specified only |
+| [DIO03](DIO03-tcp-link.md) | TCP link, specified only |
+| [DIO04](DIO04-ble-link.md) | Bluetooth links, specified only |
+| [DIO05](DIO05-serial-link.md) | Serial link, specified only |
+| [DIO06](DIO06-device-identity.md) | `device-identity`: what a device says it is, and the IEEE 1284 device-ID parser |
+| [DIO07](DIO07-edge-uplinks.md) | Edge uplinks: USB, serial, Wi-Fi, Ethernet, LTE to other computers; route policy and data budgets, specified only |
+| [DIO09](DIO09-compact-status-bitsets.md) | Compact status: versioned system and printer bitsets and their frame |
+| [DIO10](DIO10-edge-encryption-at-rest.md) | Encryption at rest on the edge box: sealed records, key placement, unlock and revocation, specified only |
+| [EVT00](EVT00-event-hub.md) | `event-hub`: bounded publish/subscribe with replayed state |
+| [DQ00](DQ00-record-log.md) | `record-log`: crash-safe append-only record log |
+| [DQ01](DQ01-record-log-fs.md) | `record-log-fs`: the record log on a file system |
+| [DQ02](DQ02-durable-queue.md) | `durable-queue`: crash-safe queue with priority, confirmation and reprioritise |
+| [DQ03](DQ03-schedule-policy.md) | `schedule-policy`: which item next |
+| [DQ04](DQ04-durable-lifecycle.md) | `durable-lifecycle`: durable, idempotent stage tracking |
+| [IDM00](IDM00-idempotency-store.md) | `idempotency-store`: make a retried request happen once |
+| [PLC00](PLC00-consistent-hash-ring.md) | `consistent-hash-ring` |
+| [PLC01](PLC01-rendezvous-hash.md) | `rendezvous-hash` |
+| [PLC02](PLC02-jump-hash.md) | `jump-hash` |
+| [PLC03](PLC03-load-aware-choice.md) | `load-aware-choice` |
+| [PRN01](PRN01-print-raster-and-paint-vm-raster.md) | `print-raster` and the `paint-vm-raster` renderer |
+| [PRN02](PRN02-printer-model.md) | `printer-model`: the job-level device seam, status, outcomes and events |
+| [PRN03](PRN03-printer-dialect.md) | `printer-dialect`: the contract for byte-stream printer languages |
+| [PRN04](PRN04-brother-ql-raster.md) | `brother-ql-raster`, with the hardware-verified QL-800 job |
+| [PRN05](PRN05-print-session.md) | `print-session`: one engine for every byte-stream printer |
+| [PRN06](PRN06-print-media.md) | `print-media` |
+| [PRN07](PRN07-print-document.md) | `print-document` |
+| [PRN08](PRN08-print-plan.md) | `print-plan`: input negotiation and conversion |
+| [PRN09](PRN09-print-queue.md) | `print-queue`: durable, confirmed print jobs |
+| [PRN10](PRN10-print-cli.md) | The `print-cli` program: labels with text and barcodes, direct or queued |
+| [PRN11](PRN11-print-pool.md) | `print-pool`: several printers, one set of jobs |
+| [PRN12](PRN12-print-discovery.md) | `print-discovery`: finding devices and choosing a driver |
+| [PRN13](PRN13-label-barcode.md) | `label-barcode`: scannable barcodes on raster devices |
+| [PRN14](PRN14-brother-ql-driver.md) | `brother-ql-driver`: the QL dialect as a `PrintDevice` |
+| [PRN20](PRN20-esc-pos-dialect.md) | ESC/POS dialect, specified only |
+| [PRN21](PRN21-zpl-dialect.md) | ZPL II dialect, specified only |
+| [PRN22](PRN22-pwg-raster-and-ipp-driver.md) | PWG raster and IPP driver, specified only |
+| [PRN23](PRN23-pcl-and-postscript-notes.md) | PCL and PostScript notes, specified only |
+| [PRN24](PRN24-print-server-protocols.md) | The edge box as a network printer: raw 9100, LPD, IPP, specified only |
+| [PRN26](PRN26-printer-language-parsers.md) | Printer command languages: parsers, validate-before-send, status replies, capture decoding |
+| [PRN27](PRN27-fake-printers-and-chaos.md) | Fake printers, fault injection, chaos testing and the hardware quirks table |
+| [PRN32](PRN32-shared-client-cores.md) | Shared cores: sans-IO machines, host ports and the effect guard |
+| [PRN33](PRN33-device-capabilities.md) | `device-capabilities`: what a client device can do |
+| [BIN00](BIN00-command-stream.md) | `command-stream`: command tables and binary record parsing |
+| [OBJ00](OBJ00-object-store-interface.md) | Object store interface and faulty fake for waiting label documents, specified only |
+| [USB00](USB00-usb-host-core.md) | Descriptor parsers and the `UsbHost` / `UsbDevice` traits |
+| [USB01](USB01-usb-host-macos.md) | macOS IOKit backend with a Miri-checkable seam |
+| [USB02](USB02-usb-host-linux.md) | Linux usbfs backend |
+| [USB03](USB03-usb-host-fake-and-printer-class.md) | Simulated bus and printer, and the USB printer class |
+| [USB04](USB04-usb-host-windows.md) | Windows backend, specified only |
+| [USB05](USB05-usb-host-stack.md) | `usb-host-stack` and the host-controller trait |
+| [USB06](USB06-usb-hcd-fake.md) | `usb-hcd-fake`: packet-level fake host controller |
+| [USB07](USB07-usb-hcd-bare-metal.md) | Bare-metal host controllers, specified only |
+| [IMG10](IMG10-halftone.md) | `halftone`: grayscale to one bit |
+| [FNT06](FNT06-bitmap-font.md) | Bitmap font format, built-in font and its TXT00 bindings |
+| [FNT07](FNT07-layout-text-measure-trio.md) | OS-independent `TextMeasurer` over any TXT00 trio |
+
 ## Spec Template
 
 Each spec follows this structure:
