@@ -86,9 +86,19 @@ fn remainder_failures_do_not_mutate_state() {
         let mut simulator = CLRSimulator::new();
         simulator.load(&[OP_REM], 0);
         simulator.stack = stack.clone();
-        let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| simulator.run(1)))
-            .expect_err("invalid remainder must refuse");
-        assert!(panic_text(error).contains(diagnostic));
+        let short = stack.len() < 2 || stack.iter().any(|slot| slot.is_none());
+        if short {
+            // Short stacks refuse as typed errors (slice 1).
+            let error = simulator.try_run(1).expect_err("short stack must refuse");
+            let message = error.to_string();
+            assert!(message.contains("rem"), "{message}");
+            assert!(message.contains("PC=0"), "{message}");
+        } else {
+            // Every other malformed shape still panics (later slices).
+            let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| simulator.run(1)))
+                .expect_err("invalid remainder must refuse");
+            assert!(panic_text(error).contains(diagnostic));
+        }
         assert_eq!(simulator.stack, stack);
         assert_eq!(simulator.pc, 0);
     }
@@ -96,7 +106,23 @@ fn remainder_failures_do_not_mutate_state() {
 
 #[test]
 fn not_failures_do_not_mutate_state() {
-    for stack in [vec![], vec![None], vec![Some(Value::Ref(None))]] {
+    // Empty and uninitialised slots refuse as typed errors (slice 1).
+    for stack in [vec![], vec![None]] {
+        let mut simulator = CLRSimulator::new();
+        simulator.load(&[OP_NOT], 0);
+        simulator.stack = stack.clone();
+        let error = simulator
+            .try_run(1)
+            .expect_err("absent operand must refuse");
+        let message = error.to_string();
+        assert!(message.contains("not"), "{message}");
+        assert!(message.contains("PC=0"), "{message}");
+        assert_eq!(simulator.stack, stack);
+        assert_eq!(simulator.pc, 0);
+    }
+    // Wrong-typed values still panic (type-width family, later slice).
+    let stack = vec![Some(Value::Ref(None))];
+    {
         let mut simulator = CLRSimulator::new();
         simulator.load(&[OP_NOT], 0);
         simulator.stack = stack.clone();
