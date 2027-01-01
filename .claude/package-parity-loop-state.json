@@ -19292,7 +19292,8 @@
       "status": "pr-open",
       "depends_on": [],
       "branch": "feat/dart-sql-csv-source-lane-parity",
-      "pr_number": null,
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
       "notes": "47 literal conformance vectors covering pure CsvTableReader boundary, RFC 4180 quoted/multiline/escaped headers, empty/duplicate header and unclosed-quote rejections, ragged-row pad/truncate semantics, deterministic coercion, live snapshots, and SQL query integration."
     },
     {
@@ -19303,7 +19304,8 @@
         "sql-csv-source-neutral-conformance"
       ],
       "branch": "feat/dart-sql-csv-source-lane-parity",
-      "pr_number": null,
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
       "notes": "Dart lane implementation of pure CsvTableReader-injected sql-csv-source backed by coding_adventures_csv_parser and implementing coding_adventures_sql_execution_engine DataSource, advancing sql-csv-source from 13/15 to 14/15 and closing 1 Dart High-Consensus gap (leaving only Swift)."
     },
     {
