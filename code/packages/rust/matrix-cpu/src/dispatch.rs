@@ -497,15 +497,17 @@ fn exec_compute(buffers: &mut BufferStore, graph: &ComputeGraph, op: &Op) -> Res
             let m = ta.shape.dims[0] as usize;
             let k = ta.shape.dims[1] as usize;
             let n = tb.shape.dims[1] as usize;
-            let a_buf = lookup_buffer(buffers, graph, ta.id)?.to_vec();
-            let b_buf = lookup_buffer(buffers, graph, tb.id)?.to_vec();
+            // The result is staged until both input borrows are finished.
+            // This keeps the original operands available even if an ID aliases the output.
+            let a_buf = lookup_buffer(buffers, graph, ta.id)?;
+            let b_buf = lookup_buffer(buffers, graph, tb.id)?;
             let elem = tc.dtype.size_bytes();
             let mut c_bytes = vec![0u8; m * n * elem];
             match ta.dtype {
-                DType::F32 => eval::matmul_f32(&a_buf, &b_buf, &mut c_bytes, m, k, n),
-                DType::F64 => eval::matmul_f64(&a_buf, &b_buf, &mut c_bytes, m, k, n),
-                DType::I32 => eval::matmul_i32(&a_buf, &b_buf, &mut c_bytes, m, k, n),
-                DType::U8 => eval::matmul_u8(&a_buf, &b_buf, &mut c_bytes, m, k, n),
+                DType::F32 => eval::matmul_f32(a_buf, b_buf, &mut c_bytes, m, k, n),
+                DType::F64 => eval::matmul_f64(a_buf, b_buf, &mut c_bytes, m, k, n),
+                DType::I32 => eval::matmul_i32(a_buf, b_buf, &mut c_bytes, m, k, n),
+                DType::U8 => eval::matmul_u8(a_buf, b_buf, &mut c_bytes, m, k, n),
             }
             let out_residency = lookup_residency(graph, tc.id)?;
             buffers.write(out_residency.buffer, 0, &c_bytes)?;
