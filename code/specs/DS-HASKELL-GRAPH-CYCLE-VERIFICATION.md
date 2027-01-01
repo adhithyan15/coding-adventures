@@ -54,4 +54,73 @@ branch is restacked on the parent's squash. Preserve sibling independence.
 
 ## Executed evidence
 
-Pending implementation and exact-source gates.
+The old parent Graph.hs blob `9510fc7c4bc544e9cf39a5ed107e87c2d9cdf91b`
+was copied byte-for-byte outside the repository. With SHA-verified task-local
+GHC 9.4.8, a direct import/use failed as expected with `Variable not in
+scope: hasCycle :: Graph -> a0`. The implemented Graph.hs blob is
+`e55d36a704b66e6b2d8179392f66c069f3667a23`; GraphSpec.hs is
+`38d931f18d863d0f9d7dca7a36180a998fb9f7cf`. Their outside-source
+package copy hashes matched these blobs before Cabal tests.
+
+Hspec passed 18/18 examples in 0.2876 seconds, including named empty,
+disconnected late-cycle, loop, zero-weight, exact-label, property and
+immutable-original cases; every 1,099 loop-inclusive presence mask on zero
+through four vertices; 32 fixed seeds with 128 mutations each (4,096 steps);
+a fabricated wrong cycle answer rejected by the actual test-owned oracle
+comparator; and a 12,000-edge path. The enumeration varies edge presence,
+while direct/replay cases vary weights. The independent Z3 script checked
+the same 1,099 finite cycle instances, including 1,050 cyclic masks; Ruff
+passed. Z3 validates the finite union-find oracle, not the Haskell source,
+and these bounded cases are not a proof for larger graphs.
+
+`bash BUILD` and the `BUILD_windows` Cabal command passed on Linux with
+SHA-verified GHC 9.4.8 and Cabal 3.10.3.0. Native Windows remains untested.
+An outside-source Cabal path-dependency consumer built and exercised the
+public cycle query. HPC measured Graph library coverage at 84% expressions
+(415/492), 79% alternatives (31/39), and 53% top-level definitions (34/64).
+These are measurements, not exhaustive verification.
+
+On the full tracked release tree, the document-shard suite passed 1,051/1,051;
+CI-S20 reported no new violations across 693 shard directories and its 44
+policy tests passed. The repository-source-input boundary was in sync and the
+corpus validator passed 210 cases across 328 files. The current-main corpus
+consumer suite failed one of four tests because the engram-docs comment-only
+path is not yet accounted for; reviewed corpus prerequisite
+`warehouse/corpus-comment-only-main@62a4ae10442c7fea45c9475d327f90254108954f`
+fixes that separately. Do not read this as a pass on the isolated child tree.
+
+The normal Go PR plan from the Haskell zero-weight parent to feature head
+`a48aaf186abf15679359bb349ed5bb35ae15d06f` has SHA-256
+`77b404c0237f8011a901ab2341ff1d0857bb5c8570508b54f90b127568aac971`:
+6,547 packages discovered, 74 affected, `force=false`. Haskell Graph,
+directed-graph, and Haskell build-tool are genuinely BUILD-affected. The
+current-main selector also marked six unrelated Unicode 17 conformance jobs
+true; they were **not run**. This is the known scheduling debt fixed by queued
+selector `warehouse/unicode17-selector-main-24511@d4f614aa049d804777562da1a3f149cf3d71d017`.
+
+## Disposable prerequisite integration
+
+The release branch contains no selector, guard, corpus, or bipartite-sibling
+ancestry. A disposable full-tree baseline merged the zero-weight parent,
+reviewed Unicode selector, doc-shard guard
+`warehouse/doc-shard-registration-guards-main-9119@53f177dba2dc1fc218a9d026e90419acde125116`,
+and corpus correction into commit
+`a195d7eb059c09ff58dbabd719362844b34e7058` (tree
+`3694d6ebf5f756da0569867263ee26ee205407b0`). Merging the reviewed cycle
+feature there produced `73b95e0b89c2131631102aaa33099f0bd7eb7a40`
+(tree `9e5e74e681163f87d3c67550b13f0d0fd04da774`) without a conflict.
+The baseline-to-feature normal Go plan SHA-256 is
+`0678e07bf7c0b5aee33337f2b0178e78c0b79766d85bb200e9514268ddd27c48`:
+6,547 packages, 74 affected, `force=false`; genuine Haskell build-tool BUILD
+selection remains, all six Unicode jobs are false, and no CI job is selected.
+The synthetic corpus consumer suite passed 6/6 and the guard's executable
+index controls passed 5/5. This is bounded
+local integration evidence, not a hosted CI run, a future-main guarantee,
+or a claim that all 74 package BUILD commands were executed.
+
+The bipartite sibling `00a714e1693c2c558ccee221dca858ef037c9555`
+conflicts with this feature in Graph.hs, GraphSpec.hs and README when the two
+unmerged branches are combined; its changelog rank is distinct. Sequence
+these siblings after their shared parent merges, then restack and resolve
+their additive API/test changes. This cycle branch remains warehouse-only
+until its zero-weight parent merges and it is restacked on the parent's squash.
