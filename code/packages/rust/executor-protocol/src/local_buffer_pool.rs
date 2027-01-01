@@ -274,14 +274,7 @@ impl LocalBufferPool {
         offset: usize,
         destination: &mut [u8],
     ) -> Result<(), LocalBufferError> {
-        let resident = Self::byte_access(&self.slots[self.slot(ticket)?].record)?;
-        let range = checked_range(resident.bytes, offset, destination.len())?;
-        let bytes = resident
-            .allocation
-            .bytes()
-            .get(range)
-            .ok_or(LocalBufferError::InvalidBackingLength)?;
-        destination.copy_from_slice(bytes);
+        destination.copy_from_slice(self.view(ticket, offset, destination.len())?);
         Ok(())
     }
 
@@ -291,9 +284,53 @@ impl LocalBufferPool {
         offset: usize,
         source: &[u8],
     ) -> Result<(), LocalBufferError> {
+        self.view_mut(ticket, offset, source.len())?
+            .copy_from_slice(source);
+        Ok(())
+    }
+
+    /// Borrow the admitted backing bytes directly without a copy.
+    ///
+    /// The pool stays borrowed while the returned view is in use. Release
+    /// needs an exclusive borrow so it cannot reclaim these bytes first.
+    ///
+    /// ```compile_fail
+    /// use executor_protocol::LocalBufferPool;
+    ///
+    /// let mut pool = LocalBufferPool::cpu(1, 8).unwrap();
+    /// let ticket = pool.allocate(8).unwrap();
+    /// let bytes = pool.view(&ticket, 0, 8).unwrap();
+    /// pool.release(&ticket).unwrap();
+    /// assert_eq!(bytes.len(), 8);
+    /// ```
+    pub fn view(
+        &self,
+        ticket: &LocalBufferTicket,
+        offset: usize,
+        length: usize,
+    ) -> Result<&[u8], LocalBufferError> {
+        let resident = Self::byte_access(&self.slots[self.slot(ticket)?].record)?;
+        let range = checked_range(resident.bytes, offset, length)?;
+        resident
+            .allocation
+            .bytes()
+            .get(range)
+            .ok_or(LocalBufferError::InvalidBackingLength)
+    }
+
+    /// Borrow one writable range of the owned backing for synchronous use.
+    ///
+    /// An exclusive borrow prevents other views or release while an edit is
+    /// in progress. Native adapters must keep pending device access separate.
+    pub fn view_mut(
+        &mut self,
+        ticket: &LocalBufferTicket,
+        offset: usize,
+        length: usize,
+    ) -> Result<&mut [u8], LocalBufferError> {
         let index = self.slot(ticket)?;
         let bytes = Self::byte_access(&self.slots[index].record)?.bytes;
-        let range = checked_range(bytes, offset, source.len())?;
+        let range = checked_range(bytes, offset, length)?;
         let Record::Resident(resident) = &mut self.slots[index].record else {
             unreachable!("nonresident byte access rejected");
         };
@@ -301,9 +338,7 @@ impl LocalBufferPool {
             .allocation
             .bytes_mut()
             .get_mut(range)
-            .ok_or(LocalBufferError::InvalidBackingLength)?
-            .copy_from_slice(source);
-        Ok(())
+            .ok_or(LocalBufferError::InvalidBackingLength)
     }
 
     fn slot(&self, ticket: &LocalBufferTicket) -> Result<usize, LocalBufferError> {

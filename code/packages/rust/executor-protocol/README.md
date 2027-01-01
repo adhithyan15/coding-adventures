@@ -68,6 +68,9 @@ match resp {
 
 Use `LocalBufferPool` for allocation, checked byte copies, and release
 settlement within one process. All tickets share the pool's byte cap.
+For synchronous host work, `view` and `view_mut` borrow a checked range
+directly from the backing allocation with no intermediate copy. A live
+borrow prevents release of its storage or conflicting mutable access.
 
 ```rust
 use executor_protocol::{LocalBufferError, LocalBufferPool, LocalRelease};
