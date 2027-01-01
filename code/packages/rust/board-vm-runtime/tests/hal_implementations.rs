@@ -1,9 +1,9 @@
 //! # Who implements `BoardHal` (BVM22a, step 3.1a)
 //!
 //! Step 3.2 changes the shape of `BoardHal`, which breaks every
-//! implementation at once. So the implementations are counted: the ports, and
-//! the two in the shared fake (`support/fake_hal.rs`). A test that wants a
-//! board writes a `HalModel` for the shared fake, not another `impl`.
+//! implementation at once. The list counts ports, benchmark HALs and the two
+//! implementations in the shared fake (`support/fake_hal.rs`). Unit tests use
+//! a `HalModel` for the shared fake.
 //!
 //! This file reads every Rust source under `code/` that could hold one and
 //! requires the list to be **exactly** [`ALLOWED`]: a new implementation
@@ -43,11 +43,10 @@ const ALLOWED: &[(&str, usize)] = &[
     ("packages/rust/board-vm-loopback/src/lib.rs", 1),
     ("packages/rust/board-vm-pico/src/lib.rs", 1),
     ("packages/rust/board-vm-uno-r4/src/lib.rs", 1),
-    // The BVM20 benchmark: the device's HAL, and the host's reference HAL
-    // that records the trace the device is compared against. Both are part of
-    // the benchmark program, not test fakes.
+    // The benchmark device HAL and the host reference HALs for GPIO and I2C.
     ("fixtures/board-vm/esp32-bench/firmware/src/lib.rs", 1),
     ("fixtures/board-vm/esp32-bench/host/src/recording.rs", 1),
+    ("fixtures/board-vm/esp32-bench/host/src/recording/sensor.rs", 1),
 ];
 
 /// BVM22a's design proof defines a `BoardHal` trait of its own. It does not
@@ -256,7 +255,7 @@ fn code_root() -> PathBuf {
 }
 
 #[test]
-fn only_the_ports_and_the_shared_fake_implement_board_hal() {
+fn only_listed_ports_benchmarks_and_shared_fakes_implement_board_hal() {
     let root = code_root();
     let mut files = Vec::new();
     for area in ["packages/rust", "fixtures", "programs"] {

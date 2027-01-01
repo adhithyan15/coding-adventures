@@ -118,7 +118,7 @@ class Build(unittest.TestCase):
             env = fake_toolchain(root)
             uno = build(env, "embedded", root / "uno", "embedded-fast", board="uno_r4")
             self.assertEqual(uno.returncode, 2, uno.stderr)
-            self.assertIn("memory qualification", uno.stderr)
+            self.assertIn("use the guarded embedded-fast deployment", uno.stderr)
             live = build(env, "live", root / "live", "embedded-fast")
             self.assertEqual(live.returncode, 2, live.stderr)
 
