@@ -18685,12 +18685,13 @@
     {
       "id": "dartmouth-basic-dart-java-kotlin-parity",
       "title": "Port Dartmouth BASIC lexer and parser to Dart, Java, and Kotlin",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "dartmouth-basic-neutral-lexer-parser-conformance"
       ],
-      "branch": null,
+      "branch": "feat/jvm-dartmouth-basic-frontend-parity",
       "pr_number": null,
+      "pr_url": null,
       "notes": "Implement same-lane lexer before parser, bounded by lane; normalize Dart wrapper output against the neutral contract."
     },
     {
@@ -20768,25 +20769,29 @@
     {
       "id": "markov-chain-dt28-java-lane-parity",
       "title": "Port portable DT28 Markov-chain to Java",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
       "branch": "feat/jvm-markov-chain-dt28-lane-parity",
       "pr_number": 24546,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24546",
+      "merged_at": "2027-01-01T17:58:01Z",
+      "merge_commit": "dd8a08702d542f819d5b2618d49515d442ee0b20",
       "notes": "Missing established Java slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
       "id": "markov-chain-dt28-kotlin-lane-parity",
       "title": "Port portable DT28 Markov-chain to Kotlin",
-      "status": "pr-open",
+      "status": "merged",
       "depends_on": [
         "markov-chain-dt28-neutral-conformance"
       ],
       "branch": "feat/jvm-markov-chain-dt28-lane-parity",
       "pr_number": 24546,
       "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24546",
+      "merged_at": "2027-01-01T17:58:01Z",
+      "merge_commit": "dd8a08702d542f819d5b2618d49515d442ee0b20",
       "notes": "Missing established Kotlin slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
