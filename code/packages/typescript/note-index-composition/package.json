@@ -1,0 +1,35 @@
+{
+  "name": "@coding-adventures/note-index-composition",
+  "version": "0.1.0",
+  "description": "Composer package verifying filesystem-memory-implementation.warrant.cert in < 1 ms and delegating a capability-projected FileSystemReadView to note-index (VER37 / VER39)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "warrant.capabilities",
+    "README.md",
+    "required_capabilities.json"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test-coverage-lines=95 --test-coverage-branches=95 tests/composition.test.mjs"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/filesystem-contracts": "file:../filesystem-contracts",
+    "@coding-adventures/filesystem-memory-implementation": "file:../filesystem-memory-implementation",
+    "@coding-adventures/note-index": "file:../note-index"
+  },
+  "devDependencies": {
+    "@coding-adventures/filesystem-test-kit": "file:../filesystem-test-kit",
+    "typescript": "^5.9.3"
+  }
+}

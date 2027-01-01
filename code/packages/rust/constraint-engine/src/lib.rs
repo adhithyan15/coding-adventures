@@ -201,6 +201,16 @@ pub struct UnsatCertificate {
     pub drat_proof: String,
 }
 
+impl UnsatCertificate {
+    /// Independently re-verify this certificate with the `drat-check` trusted
+    /// kernel under default limits, returning `(lemmas, rat_lemmas)`.
+    pub fn verify_lemma_counts(&self) -> Result<(usize, usize), String> {
+        drat_check::check(&self.dimacs_cnf, &self.drat_proof)
+            .map(|acc| (acc.lemmas, acc.rat_lemmas))
+            .map_err(|e| e.to_string())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // SolverResult
 // ---------------------------------------------------------------------------

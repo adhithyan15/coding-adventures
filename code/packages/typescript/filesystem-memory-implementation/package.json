@@ -1,0 +1,33 @@
+{
+  "name": "@coding-adventures/filesystem-memory-implementation",
+  "version": "0.1.0",
+  "description": "In-memory Map-backed implementation of filesystem.warrant exporting createMemoryFileSystemFactory() and a sealed warrant.cert compositional certificate (VER37 / VER39)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "filesystem-memory-implementation.warrant.cert",
+    "README.md",
+    "required_capabilities.json"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test-coverage-lines=95 --test-coverage-branches=95 tests/conformance.test.mjs"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/filesystem-contracts": "file:../filesystem-contracts"
+  },
+  "devDependencies": {
+    "@coding-adventures/filesystem-test-kit": "file:../filesystem-test-kit",
+    "typescript": "^5.9.3"
+  }
+}

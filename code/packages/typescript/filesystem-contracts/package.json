@@ -1,0 +1,30 @@
+{
+  "name": "@coding-adventures/filesystem-contracts",
+  "version": "0.1.0",
+  "description": "Warrant v2 interface contracts, refinements, capability-projected partial views, and warrant.cert compositional verifier for the filesystem pilot (VER37 / VER39)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "contract.warrant",
+    "README.md",
+    "required_capabilities.json"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test-coverage-lines=95 --test-coverage-branches=95 tests/contracts.test.mjs"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,17 @@
+-- Warrant-native capability, implementation-binding, and partial-view delegation
+-- manifest for typescript/note-index-composition (VER37 R5-R9 / VER39 §2).
+warrant note_index_composition v2 profile capabilities
+  package: typescript/note-index-composition
+  role: composition
+  host_grants: none
+  bind implementation typescript/filesystem-memory-implementation
+    implements: filesystem
+    issue: 23732
+    reason: In-memory storage backend for note-index composition and certificate verification
+  use contract filesystem
+    view FileSystemSeedView of port FileSystemFactory
+      ops: create
+    view FileSystemWriteSeedView of port FileSystem
+      ops: makeDir, writeFile
+    delegate view FileSystemReadView of port FileSystem to typescript/note-index
+      ops: readDir, readFile
