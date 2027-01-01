@@ -1,0 +1,16 @@
+# Preserve original section-boundary bytes in the migrated changelog.
+CHANGELOG.d/00020-0-1-1-2026-05-04-e2a29c9e.md whitespace=-blank-at-eof
+CHANGELOG.d/00030-0-2-0-2026-05-05-e1736647.md whitespace=-blank-at-eof
+CHANGELOG.d/00040-0-3-0-2026-05-05-2b5b431e.md whitespace=-blank-at-eof
+CHANGELOG.d/00050-0-4-0-2026-05-05-6ae0b0b3.md whitespace=-blank-at-eof
+CHANGELOG.d/00060-0-5-0-2026-05-05-c0c4dbd1.md whitespace=-blank-at-eof
+CHANGELOG.d/00070-0-6-0-2026-05-12-7213285c.md whitespace=-blank-at-eof
+CHANGELOG.d/00080-0-6-1-2026-05-12-c84f3139.md whitespace=-blank-at-eof
+CHANGELOG.d/00090-0-7-0-2026-05-12-b1a6e7ea.md whitespace=-blank-at-eof
+CHANGELOG.d/00100-0-8-0-2026-05-13-e5442d54.md whitespace=-blank-at-eof
+CHANGELOG.d/00110-0-9-0-2026-05-13-f319988c.md whitespace=-blank-at-eof
+CHANGELOG.d/00120-0-10-0-2026-05-13-a2e60769.md whitespace=-blank-at-eof
+CHANGELOG.d/00130-0-11-0-2026-05-14-0f8e0c75.md whitespace=-blank-at-eof
+CHANGELOG.d/00140-0-11-1-2026-05-13-779b4f69.md whitespace=-blank-at-eof
+CHANGELOG.d/00150-0-11-2-2026-05-13-b0043b9d.md whitespace=-blank-at-eof
+CHANGELOG.d/_meta.md whitespace=-blank-at-eof
