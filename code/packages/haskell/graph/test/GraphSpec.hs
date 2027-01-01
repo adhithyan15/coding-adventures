@@ -1,5 +1,9 @@
 module GraphSpec (spec) where
 
+import Control.Monad (forM_, when)
+import Data.Bits (testBit)
+import Data.Either (isLeft)
+import Data.List (foldl', sort)
 import Test.Hspec
 
 import Graph
@@ -14,6 +18,79 @@ spec = do
             hasEdge "A" "B" graph `shouldBe` True
             hasEdge "B" "A" graph `shouldBe` True
             edgeWeight "A" "B" graph `shouldBe` Right 2.5
+
+        it "keeps a zero-weight edge distinct from an absent edge" $ do
+            let graph = addEdge "A" "B" 0 empty
+            hasEdge "A" "B" graph `shouldBe` True
+            edgeWeight "A" "B" graph `shouldBe` Right 0
+            edgeWeight "B" "A" graph `shouldBe` Right 0
+            edges graph `shouldBe` [WeightedEdge "A" "B" 0]
+            edgeProperties "A" "B" graph
+                `shouldBe` Right (Map.singleton "weight" (GraphNumber 0))
+
+        it "overwrites zero in adjacency and metadata without mutating the old graph" $ do
+            let original = addEdge "A" "B" 5 empty
+            let zero = addEdgeWithProperties "B" "A" 0
+                    (Map.fromList [("role", GraphString "rail"), ("weight", GraphNumber 99)]) original
+            edgeWeight "A" "B" original `shouldBe` Right 5
+            edgeWeight "A" "B" zero `shouldBe` Right 0
+            edges zero `shouldBe` [WeightedEdge "A" "B" 0]
+            edgeProperties "B" "A" zero `shouldBe` Right
+                (Map.fromList [("role", GraphString "rail"), ("weight", GraphNumber 0)])
+            let negative = addEdge "A" "B" (-2) zero
+            edgeWeight "B" "A" negative `shouldBe` Right (-2)
+            edgeProperties "A" "B" negative `shouldBe` Right
+                (Map.fromList [("role", GraphString "rail"), ("weight", GraphNumber (-2))])
+
+        it "removes and re-adds a zero-weight self-loop" $ do
+            let loop = addEdge "S" "S" 0 empty
+            nodes loop `shouldBe` ["S"]
+            neighbors "S" loop `shouldBe` Right ["S"]
+            edges loop `shouldBe` [WeightedEdge "S" "S" 0]
+            let Right removed = removeEdge "S" "S" loop
+            hasEdge "S" "S" removed `shouldBe` False
+            edgeWeight "S" "S" removed `shouldBe` Left "edge not found: S -- S"
+            edgeProperties "S" "S" removed `shouldBe` Left "edge not found: S -- S"
+            let restored = addEdge "S" "S" 0 removed
+            edgeWeight "S" "S" restored `shouldBe` Right 0
+            edges restored `shouldBe` [WeightedEdge "S" "S" 0]
+
+        it "keeps the numeric property setter and weight reset semantics" $ do
+            let initial = addEdge "A" "B" 7 empty
+            let Right zero = setEdgeProperty "B" "A" "weight" (GraphNumber 0) initial
+            edgeWeight "A" "B" zero `shouldBe` Right 0
+            edgeProperties "A" "B" zero `shouldBe` Right
+                (Map.singleton "weight" (GraphNumber 0))
+            let Right reset = removeEdgeProperty "A" "B" "weight" zero
+            edgeWeight "B" "A" reset `shouldBe` Right 1
+            edgeProperties "A" "B" reset `shouldBe` Right
+                (Map.singleton "weight" (GraphNumber 1))
+
+        it "matches a separate finite edge-state model for all looped four-node masks" $ do
+            forM_ [0 .. 4] $ \count -> do
+                let labels = take count ["A", "B", "C", "D"]
+                let candidates = edgePairs labels
+                forM_ ([0 .. (2 ^ length candidates) - 1] :: [Int]) $ \mask -> do
+                    let selected =
+                            [ (pair, [0, -2.5, 3] !! (index `mod` 3))
+                            | (index, pair) <- zip [0 ..] candidates
+                            , testBit mask index
+                            ]
+                    let graph = foldl' (\acc ((left, right), weight) ->
+                            addEdge left right weight acc)
+                            (foldl' (flip addNode) empty labels) selected
+                    let model = Map.fromList selected
+                    when (not (modelMatches labels model graph)) $
+                        expectationFailure ("finite model mismatch at n=" ++ show count ++
+                            " mask=" ++ show mask)
+
+        it "replays seeded add, overwrite, remove and loop histories against the model" $ do
+            forM_ [1 .. 32] $ \seed -> replayHistory seed
+
+        it "rejects a fabricated wrong zero-weight answer through the model predicate" $ do
+            let labels = ["A", "B"]
+            let wrong = addEdge "A" "B" 1 (foldl' (flip addNode) empty labels)
+            modelMatches labels (Map.singleton ("A", "B") 0) wrong `shouldBe` False
 
         it "lists neighbors in sorted order" $ do
             let graph = addEdge "A" "C" 1 (addEdge "A" "B" 1 empty)
@@ -70,3 +147,80 @@ spec = do
             edgeProperties "A" "B" graph9
                 `shouldBe` Right
                     (Map.fromList [("weight", GraphNumber 7), ("trainable", GraphBool True)])
+
+type EdgeModel = Map.Map (String, String) Double
+
+canonical :: String -> String -> (String, String)
+canonical left right = if left <= right then (left, right) else (right, left)
+
+edgePairs :: [String] -> [(String, String)]
+edgePairs labels =
+    [ (left, right)
+    | (index, left) <- zip [0 ..] labels
+    , right <- drop index labels
+    ]
+
+modelMatches :: [String] -> EdgeModel -> Graph -> Bool
+modelMatches labels model graph =
+    nodes graph == sort labels
+        && sort (edges graph) == sort
+            [ WeightedEdge left right weight
+            | ((left, right), weight) <- Map.toList model
+            ]
+        && and
+            [ hasEdge left right graph == Map.member key model
+                && edgeWeight left right graph == expectedWeight left right key
+                && edgeProperties left right graph == expectedProperties left right key
+            | left <- labels
+            , right <- labels
+            , let key = canonical left right
+            ]
+        && and
+            [ neighbors node graph == Right
+                [ other
+                | other <- labels
+                , Map.member (canonical node other) model
+                ]
+            | node <- labels
+            ]
+  where
+    expectedWeight left right key =
+        maybe (Left (missing left right)) Right (Map.lookup key model)
+    expectedProperties left right key =
+        maybe (Left (missing left right))
+            (Right . Map.singleton "weight" . GraphNumber)
+            (Map.lookup key model)
+    missing left right = "edge not found: " ++ left ++ " -- " ++ right
+
+nextSeed :: Integer -> Integer
+nextSeed seed = (seed * 1103515245 + 12345) `mod` 2147483647
+
+replayHistory :: Integer -> IO ()
+replayHistory initial = go 0 initial starting Map.empty
+  where
+    labels = ["A", "B", "C", "D"]
+    starting = foldl' (flip addNode) empty labels
+    go step seed graph model
+        | step == 128 = pure ()
+        | otherwise = do
+            let state = nextSeed seed
+            let left = labels !! fromInteger (state `mod` 4)
+            let right = labels !! fromInteger ((state `div` 7) `mod` 4)
+            let key = canonical left right
+            let weight = [0, 0, -2.5, 3] !! fromInteger ((state `div` 17) `mod` 4)
+            let remove = (state `div` 31) `mod` 4 == 0
+            (nextGraph, nextModel) <-
+                if remove then
+                    case Map.lookup key model of
+                        Nothing -> do
+                            removeEdge left right graph `shouldSatisfy` isLeft
+                            pure (graph, model)
+                        Just _ ->
+                            case removeEdge left right graph of
+                                Left err -> expectationFailure err >> pure (graph, model)
+                                Right updated -> pure (updated, Map.delete key model)
+                else pure (addEdge left right weight graph, Map.insert key weight model)
+            when (not (modelMatches labels nextModel nextGraph)) $
+                expectationFailure ("mutation model mismatch at seed=" ++
+                    show initial ++ " step=" ++ show step)
+            go (step + 1) state nextGraph nextModel

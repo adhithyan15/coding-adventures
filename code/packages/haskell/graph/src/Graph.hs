@@ -110,15 +110,14 @@ addEdge left right weight = addEdgeWithProperties left right weight Map.empty
 
 addEdgeWithProperties :: String -> String -> Double -> GraphPropertyBag -> Graph -> Graph
 addEdgeWithProperties left right weight properties graph =
-    let normalizedWeight = if weight == 0 then 1 else weight
-        prepared = addNode right (addNode left graph)
+    let prepared = addNode right (addNode left graph)
         adjacencyMap = adjacency prepared
-        withLeft = Map.adjust (Map.insert right normalizedWeight) left adjacencyMap
-        withRight = Map.adjust (Map.insert left normalizedWeight) right withLeft
+        withLeft = Map.adjust (Map.insert right weight) left adjacencyMap
+        withRight = Map.adjust (Map.insert left weight) right withLeft
         edgePropertyBag =
             Map.insert
                 "weight"
-                (GraphNumber normalizedWeight)
+                (GraphNumber weight)
                 properties
      in prepared
             { adjacency = withRight
