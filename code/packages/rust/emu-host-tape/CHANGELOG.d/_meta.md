@@ -1,0 +1,1 @@
+# Changelog — `emu-host-tape`

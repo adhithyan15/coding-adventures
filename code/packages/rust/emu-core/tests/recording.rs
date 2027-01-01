@@ -6,8 +6,8 @@
 //! clears.
 
 use emu_core::{
-    bus_access, recording_bus_access, Access, Bus, BusEvent, BusLog, BusMap, BusRange, BusReply,
-    BusRequest, Device, Perms, RamDevice, Width, MAX_DEVICES, MAX_EVENTS, MAX_RANGES,
+    bus_access, recording_bus_access, Access, Bus, BusLog, BusMap, BusRange, BusReply, BusRequest,
+    Device, Perms, RamDevice, Width, MAX_DEVICES, MAX_EVENTS, MAX_RANGES,
 };
 
 fn ram_bus() -> Bus<RamDevice> {

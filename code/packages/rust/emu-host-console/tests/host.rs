@@ -8,9 +8,7 @@
 
 use emu_core::{Device, UnitReq};
 use emu_dev_console::{ConsoleDevice, ConsoleState};
-use emu_host_console::{
-    pump, ByteSink, ByteSource, CaptureSink, PumpReport, ScriptSource, SCRIPT_BYTES,
-};
+use emu_host_console::{pump, ByteSink, ByteSource, CaptureSink, ScriptSource, SCRIPT_BYTES};
 
 fn pack(bytes: &[u8]) -> ([u8; SCRIPT_BYTES], u16) {
     let mut buf = [0u8; SCRIPT_BYTES];

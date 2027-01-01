@@ -826,7 +826,7 @@ impl BusEvent {
 /// event and never clears: a log that saw more than it kept says so.
 #[derive(Clone, Copy)]
 pub struct BusLog {
-    events: [BusEvent; MAX_EVENTS as usize],
+    events: [BusEvent; MAX_EVENTS],
     len: u16,
     saturated: bool,
 }
@@ -839,7 +839,7 @@ impl BusLog {
                 tick: 0,
                 req: BusRequest::new(0, Access::Load, 0, Width(1), 0),
                 reply: BusReply::Fault(BusFault::Unmapped),
-            }; MAX_EVENTS as usize],
+            }; MAX_EVENTS],
             len: 0,
             saturated: false,
         }
@@ -871,6 +871,13 @@ impl BusLog {
     }
 }
 
+impl Default for BusLog {
+    /// The blank log: [`BusLog::new`] as the default.
+    fn default() -> BusLog {
+        BusLog::new()
+    }
+}
+
 /// One recorded access: run it, then append the event. A full log still
 /// executes the access and reports saturation instead of recording.
 /// The append loop is `for k in 0..MAX_EVENTS`, the only loop shape the
@@ -891,6 +898,8 @@ pub fn recording_bus_access<D: Device + Copy>(
         return (bus, log, reply);
     }
     let mut events = log.events;
+    // SH6/SH8 require this shape; clippy's iterator suggestion is banned.
+    #[allow(clippy::needless_range_loop)]
     for k in 0..MAX_EVENTS {
         if k == log.len as usize {
             events[k] = event;
