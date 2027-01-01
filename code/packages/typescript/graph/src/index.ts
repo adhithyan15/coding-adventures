@@ -8,8 +8,10 @@ export {
 } from "./graph.js";
 export {
   bfs,
+  bfsIterator,
   connectedComponents,
   dfs,
+  dfsIterator,
   hasCycle,
   isConnected,
   minimumSpanningTree,

@@ -9,7 +9,9 @@ representations:
 The package exposes one generic `Graph<T>` class plus pure algorithm helpers:
 
 - `bfs`
+- `bfsIterator`
 - `dfs`
+- `dfsIterator`
 - `isConnected`
 - `connectedComponents`
 - `hasCycle`
@@ -43,6 +45,35 @@ console.log(graph.edgeProperties("Paris", "London"));
 console.log(shortestPath(graph, "London", "Berlin"));
 // ["London", "Amsterdam", "Berlin"]
 ```
+
+## Traversal iterators
+
+`bfsIterator(graph, start)` and `dfsIterator(graph, start)` are one-pass
+iterators with the same order as the eager `bfs` and `dfs` arrays. They capture
+all nodes and adjacency when constructed, then yield one node per `next()`.
+Later edits to the mutable graph do not change an existing iterator. A missing
+start throws immediately at construction. For example:
+
+```ts
+import { bfsIterator, dfsIterator, Graph } from "@coding-adventures/graph";
+
+const graph = new Graph<string>();
+graph.addEdge("A", "B", 0);
+graph.addEdge("A", "C");
+const traversal = bfsIterator(graph, "A");
+graph.removeNode("B");
+console.log([...traversal]); // ["A", "B", "C"] from the original snapshot
+console.log([...dfsIterator(graph, "A")]); // ["A", "C"] from the new graph
+```
+
+Snapshot construction uses O(V+E) space and scans O(V+E) list entries or
+O(V²) matrix cells before the first yield. Neighbor sorting then uses
+O(sum d(v) log(d(v)+1)) comparisons. The BFS queue uses an array index instead
+of `shift()`. In a source checkout, run
+`node scripts/benchmark-iterator-queue.mjs` to measure that choice on fixed
+queue sizes. Its local timings are a queue microbenchmark, not a
+general graph or CPU-cache performance guarantee. These iterators are for
+ordinary `Graph<T>`; the opt-in worker owner below has its own atomic reads.
 
 ## Notes
 

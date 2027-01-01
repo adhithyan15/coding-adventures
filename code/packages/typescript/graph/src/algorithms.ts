@@ -13,6 +13,29 @@ function sortedNodes<T>(nodes: Iterable<T>): T[] {
   return Array.from(nodes).sort(compareNodes);
 }
 
+/**
+ * Capture the topology before handing out a lazy iterator. Graph is mutable,
+ * so reading neighbors after the first yield would mix two graph versions.
+ * The first pass takes copies without invoking the display-key comparator;
+ * the second pass fixes traversal order within those copies. This also means
+ * a node with a custom display key cannot change which edges were captured.
+ */
+function traversalSnapshot<T>(graph: Graph<T>, start: T): Map<T, T[]> {
+  const nodes = graph.nodes();
+  if (!nodes.has(start)) {
+    throw new Error(`Node not found: ${String(start)}`);
+  }
+
+  const adjacency = new Map<T, T[]>();
+  for (const node of nodes) {
+    adjacency.set(node, Array.from(graph.neighbors(node)));
+  }
+  for (const neighbors of adjacency.values()) {
+    neighbors.sort(compareNodes);
+  }
+  return adjacency;
+}
+
 class MinPriorityQueue<T> {
   private readonly _items: Array<{ priority: number; seq: number; value: T }> =
     [];
@@ -122,6 +145,35 @@ export function bfs<T>(graph: Graph<T>, start: T): T[] {
   return result;
 }
 
+/**
+ * Yield the start component in breadth-first order from a construction-time
+ * snapshot. Only one vertex is yielded per next() call. The queue uses a read
+ * index: Array.shift() copies its remaining entries on every dequeue.
+ */
+export function bfsIterator<T>(graph: Graph<T>, start: T): IterableIterator<T> {
+  const adjacency = traversalSnapshot(graph, start);
+
+  function* traverse(): IterableIterator<T> {
+    const visited = new Set<T>([start]);
+    const queue: T[] = [start];
+    let nextIndex = 0;
+
+    while (nextIndex < queue.length) {
+      const node = queue[nextIndex++];
+      yield node;
+
+      for (const neighbor of adjacency.get(node)!) {
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor);
+          queue.push(neighbor);
+        }
+      }
+    }
+  }
+
+  return traverse();
+}
+
 export function dfs<T>(graph: Graph<T>, start: T): T[] {
   if (!graph.hasNode(start)) {
     throw new Error(`Node not found: ${String(start)}`);
@@ -148,6 +200,40 @@ export function dfs<T>(graph: Graph<T>, start: T): T[] {
   }
 
   return result;
+}
+
+/**
+ * Yield the start component in the existing eager depth-first order. Marking
+ * nodes when popped, not when pushed, matters on cross edges: eager dfs can
+ * schedule one vertex twice before either copy reaches the stack top.
+ */
+export function dfsIterator<T>(graph: Graph<T>, start: T): IterableIterator<T> {
+  const adjacency = traversalSnapshot(graph, start);
+
+  function* traverse(): IterableIterator<T> {
+    const visited = new Set<T>();
+    const stack: T[] = [start];
+
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (visited.has(node)) {
+        continue;
+      }
+
+      visited.add(node);
+      yield node;
+
+      const neighbors = adjacency.get(node)!;
+      for (let index = neighbors.length - 1; index >= 0; index--) {
+        const neighbor = neighbors[index];
+        if (!visited.has(neighbor)) {
+          stack.push(neighbor);
+        }
+      }
+    }
+  }
+
+  return traverse();
 }
 
 export function isConnected<T>(graph: Graph<T>): boolean {
