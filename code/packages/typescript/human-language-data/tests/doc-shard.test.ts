@@ -209,6 +209,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/dom-core/CHANGELOG.md": 1,
   // Sharded so concurrent GIF codec fixes add separate files (#23224).
   "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
+  // Two preserved historical Haskell graph sections plus the repair shard.
+  "code/packages/haskell/graph/CHANGELOG.md": 2,
   // Sharded so concurrent JPEG codec fixes add separate files (#23124).
   "code/packages/rust/image-codec-jpeg/CHANGELOG.md": 2,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
