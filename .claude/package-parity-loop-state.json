@@ -21432,11 +21432,11 @@
     {
       "id": "compiler-ir-bf03-dart-lane-parity",
       "title": "Port BF03 compiler IR to Dart",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [
         "compiler-ir-aot-neutral-conformance"
       ],
-      "branch": null,
+      "branch": "feat/compiler-ir-bf03-dart-lane-parity",
       "pr_number": null,
       "notes": "Missing BF03 slot; consume neutral typed IR and text round-trip fixtures.",
       "postmerge_preparation_evidence": [
