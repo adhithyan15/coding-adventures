@@ -512,10 +512,13 @@ console.log(prose, nested);
         # +1: monotonic-time-source-contracts is a standalone compiled emitter
         # with its own compiler lock; its production source adds no Node API.
         # +1: warrant-syntax inherits the shared source and output directories.
-        self.assertEqual(summary.total_projects, 552)
-        self.assertEqual(summary.shared_projects, 314)
-        self.assertEqual(summary.inherited_root_dir, 140)
-        self.assertEqual(summary.inherited_out_dir, 143)
+        # +5: VER39 pilot packages (filesystem-contracts, filesystem-test-kit,
+        # filesystem-memory-implementation, note-index, note-index-composition)
+        # inherit the shared source and output directories with pure ES2022 src.
+        self.assertEqual(summary.total_projects, 557)
+        self.assertEqual(summary.shared_projects, 319)
+        self.assertEqual(summary.inherited_root_dir, 145)
+        self.assertEqual(summary.inherited_out_dir, 148)
         adapter_config_path = (
             REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
         )
@@ -773,7 +776,10 @@ console.log(prose, nested);
         # +1: disjoint-set locks its shared TypeScript compiler.
         # +1: monotonic-time-source-contracts locks its standalone compiler.
         # +1: warrant-syntax owns a pinned TypeScript compiler lock.
-        self.assertEqual(summary.locked_compilers, 567)
+        # +5: VER39 pilot packages (filesystem-contracts, filesystem-test-kit,
+        # filesystem-memory-implementation, note-index, note-index-composition)
+        # each own a pinned TypeScript compiler lock.
+        self.assertEqual(summary.locked_compilers, 572)
 
 
 if __name__ == "__main__":

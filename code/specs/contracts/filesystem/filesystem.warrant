@@ -1,0 +1,205 @@
+-- In-memory & portable FileSystem interface contract (VER37 §9 / VER39).
+--
+-- Every implementation of the `filesystem` contract, in any language, is checked against THIS file.
+-- Consumer packages compile and run ONLY against capability-projected partial views of `FileSystem`
+-- declared in their `warrant.capabilities` manifest (for example `FileSystemReadView` exposing only
+-- `readDir` and `readFile`), and are tested ONLY against shattering doubles from
+-- `filesystem-test-kit`.  Only `*-composition` packages bind a concrete implementation and verify
+-- its sealed `warrant.cert` compositional certificate.
+--
+-- HOW TO READ THIS FILE.
+--   1. The `--|` lines carry the machine-read `v2 profile interface` surface (refinements, numbered
+--      CWE-209-safe errors, ports, promises, abstract state transitions, and required CWE closures)
+--      consumed by the VER39 contract/test-kit/certificate toolchain.
+--   2. The executable `warrant filesystem v1` body below encodes the pure admission predicates,
+--      quota conservation algebra, concrete examples, universal claims, and hostile-input rules
+--      checked today by `rust/warrant-grammar`.
+--
+-- ============================================================================================
+-- 1. V2 INTERFACE SURFACE (MACHINE-READ BY VER39 EMITTER & CERTIFICATE VERIFIER)
+-- ============================================================================================
+--
+--| warrant filesystem v2 profile interface
+--|
+--| refine EntryName = Text where 1 <= len_utf8(x) <= 255
+--|   and not contains(x, "/") and not contains(x, "\\") and not contains(x, "\u0000")
+--|   and x != "." and x != ".."
+--|   and x != "__proto__" and x != "constructor" and x != "prototype"
+--|   and x != "toString" and x != "valueOf" and x != "then"
+--|
+--| refine PortablePath = Text where 1 <= len_utf8(x) <= 1024
+--|   and canonical_portable_path(x)
+--|
+--| refine QuotaBytes   = Int 0 16777217
+--| refine QuotaEntries = Int 1 4097
+--|
+--| record Limits
+--|   max_file_bytes: QuotaBytes
+--|   max_total_bytes: QuotaBytes
+--|   max_entries: QuotaEntries
+--|
+--| variant EntryKind = file | directory
+--|
+--| record EntryStat
+--|   kind: EntryKind
+--|   size: QuotaBytes
+--|
+--| error FileSystemError
+--|   NOT_FOUND = 1
+--|   ALREADY_EXISTS = 2
+--|   NOT_A_DIRECTORY = 3
+--|   IS_A_DIRECTORY = 4
+--|   NOT_EMPTY = 5
+--|   INVALID_PATH = 6
+--|   INVALID_LIMITS = 7
+--|   FILE_TOO_LARGE = 8
+--|   QUOTA_EXCEEDED = 9
+--|   ENTRY_LIMIT_EXCEEDED = 10
+--|
+--| port FileSystem
+--|   promise concurrency: linearizable
+--|   op readFile(path: PortablePath) -> Result<Bytes, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, IS_A_DIRECTORY, INVALID_PATH
+--|     promise result: fresh
+--|   op writeFile(path: PortablePath, data: Bytes) -> Result<Unit, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, IS_A_DIRECTORY, INVALID_PATH, FILE_TOO_LARGE, QUOTA_EXCEEDED, ENTRY_LIMIT_EXCEEDED
+--|     promise input data: copied_at_call
+--|     promise partial: all_or_nothing
+--|   op readDir(path: PortablePath) -> Result<List<EntryName>, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, INVALID_PATH
+--|     promise result: fresh
+--|   op makeDir(path: PortablePath) -> Result<Unit, FileSystemError> async
+--|     errors NOT_FOUND, ALREADY_EXISTS, NOT_A_DIRECTORY, INVALID_PATH, ENTRY_LIMIT_EXCEEDED
+--|   op removeFile(path: PortablePath) -> Result<Unit, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, IS_A_DIRECTORY, INVALID_PATH
+--|   op stat(path: PortablePath) -> Result<EntryStat, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, INVALID_PATH
+--|     promise result: fresh
+--|
+--| port FileSystemFactory
+--|   op create(limits: Limits) -> Result<FileSystem, FileSystemError>
+--|     errors INVALID_LIMITS
+--|     promise result: fresh
+--|
+--| require_cwe CWE-22   path_traversal_exclusion
+--| require_cwe CWE-176  null_and_backslash_exclusion
+--| require_cwe CWE-209  error_message_information_exclusion
+--| require_cwe CWE-400  quota_conservation_and_rollback
+--| require_cwe CWE-1321 prototype_pollution_exclusion
+--|
+--| require_proof qfbv_overwrite_quota_conservation
+--| require_proof qfbv_rollback_atomicity
+--| require_proof qfbool_error_code_exclusivity
+--
+-- ============================================================================================
+-- 2. ERRORS AND CWE-209 FIXED-MESSAGE DISCIPLINE
+-- ============================================================================================
+--
+--     FS-001  NOT_FOUND             target entry or a parent directory does not exist
+--     FS-002  ALREADY_EXISTS        makeDir target already exists as a file or directory
+--     FS-003  NOT_A_DIRECTORY       a prefix component or readDir target is a regular file
+--     FS-004  IS_A_DIRECTORY        readFile, writeFile or removeFile target is a directory
+--     FS-005  NOT_EMPTY             directory removal target still holds child entries
+--     FS-006  INVALID_PATH          path fails PortablePath or EntryName refinement guards
+--     FS-007  INVALID_LIMITS        limits violate QuotaBytes, QuotaEntries or file <= total
+--     FS-008  FILE_TOO_LARGE        len(data) > limits.max_file_bytes
+--     FS-009  QUOTA_EXCEEDED        (used_bytes - old_bytes + len(data)) > limits.max_total_bytes
+--     FS-010  ENTRY_LIMIT_EXCEEDED  creating a new file or directory would exceed max_entries
+--
+-- None of FS-001..FS-010 ever embeds the caller's path, entry name, byte length, or quota value
+-- in its error text (CWE-209).  Each code maps to one fixed static description string.
+--
+-- UNSPECIFIED DIMENSIONS (shattered by `filesystem-test-kit`):
+--   * `readDir` element ordering: no `promise order:` row is declared.  Callers MUST sort if
+--     they care about order.  Shattering doubles permute `readDir` results across insertion,
+--     reverse-lexicographic, and seeded PRNG hash schedules.
+--   * Async settlement order across concurrent unawaited calls: `promise concurrency: linearizable`
+--     allows any linearization consistent with real-time call/return intervals, including
+--     latest-invoked-settles-first.
+--
+warrant filesystem v1
+  error FileSystemError = NOT_FOUND | ALREADY_EXISTS | NOT_A_DIRECTORY | IS_A_DIRECTORY | NOT_EMPTY | INVALID_PATH | INVALID_LIMITS | FILE_TOO_LARGE | QUOTA_EXCEEDED | ENTRY_LIMIT_EXCEEDED
+
+  model max_name_bytes() -> Nat = 255
+  model max_path_bytes() -> Nat = 1024
+  model max_quota_bytes() -> Nat = 16777216
+  model max_quota_entries() -> Nat = 4096
+
+  -- Forbidden bytes inside a single EntryName: NUL (0), '/' (47), '\' (92).
+  model is_allowed_name_byte(b: U8) -> Bool = b != 0u8 and b != 47u8 and b != 92u8
+
+  -- Valid Limits record predicate: bounds hold and max_file_bytes <= max_total_bytes.
+  model valid_limits(max_file: Nat, max_total: Nat, max_entries: Nat) -> Bool = max_file <= 16777216 and max_total <= 16777216 and max_file <= max_total and max_entries >= 1 and max_entries <= 4096
+
+  -- Exact post-write used-bytes accounting when overwriting an existing file of `old_size`
+  -- versus inserting a fresh file (`old_size == 0` when `existed == false`).
+  -- Subtraction in Warrant returns `Int` so underflow cannot wrap silently.
+  model next_used_bytes(used: Int, old_size: Int, new_size: Int, existed: Bool) -> Int = if existed then (used - old_size) + new_size else used + new_size
+
+  model write_fits_quota(used: Int, old_size: Int, new_size: Int, existed: Bool, max_file: Int, max_total: Int) -> Bool = new_size >= 0 and new_size <= max_file and next_used_bytes(used, old_size, new_size, existed) >= 0 and next_used_bytes(used, old_size, new_size, existed) <= max_total
+
+  example nul_byte_rejected_in_name:
+    not is_allowed_name_byte(0u8)
+
+  example slash_rejected_in_name:
+    not is_allowed_name_byte(47u8)
+
+  example backslash_rejected_in_name:
+    not is_allowed_name_byte(92u8)
+
+  example ascii_letter_allowed_in_name:
+    is_allowed_name_byte(97u8)
+
+  example valid_default_limits:
+    valid_limits(4096, 65536, 128)
+
+  example file_cap_above_total_cap_rejected:
+    not valid_limits(8192, 4096, 128)
+
+  example overwrite_reclaims_old_bytes:
+    write_fits_quota(8, 6, 6, true, 8, 10)
+
+  example fresh_write_exceeding_total_rejected:
+    not write_fits_quota(8, 0, 6, false, 8, 10)
+
+  claim nul_and_separators_never_admitted:
+    forall b: U8. if (b == 0u8 or b == 47u8 or b == 92u8) then not is_allowed_name_byte(b) else is_allowed_name_byte(b)
+
+  claim same_size_overwrite_preserves_used_bytes:
+    forall used: U8, sz: U8. if used >= sz then next_used_bytes(to_int(used), to_int(sz), to_int(sz), true) == to_int(used) else true
+
+  op read_file(path: Bytes) -> Result<Bytes, FileSystemError>
+  op write_file(path: Bytes, data: Bytes) -> Result<Bool, FileSystemError>
+  op read_dir(path: Bytes) -> Result<List<Bytes>, FileSystemError>
+  op make_dir(path: Bytes) -> Result<Bool, FileSystemError>
+  op remove_file(path: Bytes) -> Result<Bool, FileSystemError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels read_file:
+    path public
+  labels write_file:
+    path public
+    data public
+  labels read_dir:
+    path public
+  labels make_dir:
+    path public
+  labels remove_file:
+    path public
+
+  input read_file.path:
+    hostile
+    rejects len(path) == 0 or len(path) > 1024 with FileSystemError.INVALID_PATH
+    ensures no_panic, terminates
+  input write_file.path:
+    hostile
+    rejects len(path) == 0 or len(path) > 1024 with FileSystemError.INVALID_PATH
+    ensures no_panic, terminates
+  input read_dir.path:
+    hostile
+    rejects len(path) == 0 or len(path) > 1024 with FileSystemError.INVALID_PATH
+    ensures no_panic, terminates

@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "files": [
+    "src/conformance.ts",
+    "src/index.ts",
+    "src/prng.ts",
+    "src/shatter.ts"
+  ]
+}

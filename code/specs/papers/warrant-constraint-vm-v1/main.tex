@@ -1,0 +1,697 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\setlength{\emergencystretch}{3em}
+
+\newtheorem{definition}{Definition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\denote}[1]{[\![#1]\!]}
+
+\definecolor{codebg}{RGB}{248,249,251}
+\definecolor{codeframe}{RGB}{215,220,228}
+\definecolor{codekw}{RGB}{0,70,155}
+\definecolor{codecmt}{RGB}{95,105,115}
+\definecolor{codestr}{RGB}{145,45,30}
+
+\lstdefinestyle{warrantstyle}{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecmt}\itshape,
+  stringstyle=\color{codestr},
+  breaklines=true,
+  breakatwhitespace=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  aboveskip=0.65em,
+  belowskip=0.65em,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+
+\lstdefinelanguage{Warrant}{
+  morekeywords={warrant,profile,interface,capabilities,refine,where,and,not,or,record,variant,error,port,promise,op,errors,async,require_cwe,require_proof,package,role,host_grants,bind,implementation,implements,issue,reason,use,contract,view,of,ops,delegate,to,subject,contract_id,init_effects,port_ops,bound,evidence,cwe,proof,end},
+  morecomment=[l]{--},
+  morestring=[b]"
+}
+
+\title{\textbf{Compositional Package Verification via Capability-Projected Interface Contracts, Hyrum-Shattering Test Kits, and an Embeddable Certifying Constraint Virtual Machine}\\[0.45em]
+\large Technical Report v1.0 --- Architecture, Formal Model, and End-to-End Pilot Evaluation}
+
+\author{Adhithya Rajasekaran\\
+\textit{Independent Researcher}}
+\hypersetup{pdfauthor={Adhithya Rajasekaran},pdftitle={Compositional Package Verification via Capability-Projected Interface Contracts, Hyrum-Shattering Test Kits, and an Embeddable Certifying Constraint Virtual Machine}}
+
+\date{January 1, 2027}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+Formal verification and behavioral contract testing rarely scale across everyday polyglot software ecosystems because five structural barriers compound simultaneously: (1)~\emph{monolithic state explosion} ($O(K^M)$ search across $M$ composed stateful components), (2)~\emph{Hyrum's Law}, whereby callers silently couple to accidental ordering, timing, and aliasing details of a particular implementation, (3)~\emph{single-language verifier lock-in}, (4)~\emph{large unverified C++ SMT solver trusted computing bases}, and (5)~\emph{overbroad interface authority} that exposes write or administrative methods to read-only callers.
+
+This report presents an integrated compositional verification architecture and an end-to-end evaluated vertical slice uniting four mechanisms. First, we introduce \textbf{Warrant}, a language-neutral, indentation-structured behavioral contract and Interface Definition Language combining decidable value refinement predicates, append-only CWE-209-safe numbered error taxonomies, explicit behavioral promises (under a closed-world rule where silence denotes \textsc{Unspecified}), and non-JSON capability-projection manifests (\texttt{warrant.capabilities}) that emit both compile-time narrowed partial interface views and runtime-frozen null-prototype attenuating facades. Second, \textbf{two-sided generated test kits} enforce contracts symmetrically: \emph{upward} shattering doubles randomize every unspecified dimension (directory listing order, deterministic microtask-linearized async settlement order, and buffer/witness allocation) to break caller Hyrum's Law couplings, while \emph{downward} suites discharge stateful property-based equivalence, hostile fuzzing, and mandatory Common Weakness Enumeration (CWE) security closure suites against implementations. The solver checks hand-written bounded models, and the test kit supplies implementation evidence. Third, \textbf{\texttt{constraint-vm}} compiles contract obligations into a 12-opcode portable constraint virtual machine whose propositional (\texttt{QF\_Bool}) and bit-vector (\texttt{QF\_BV}) \textsc{Unsat} verdicts are verified in-memory by a zero-dependency \texttt{drat-check} kernel and whose exported DIMACS CNF obligations replay identically across standalone CDCL SAT solvers in five languages (Rust, TypeScript, Go, Python, and Dart). Fourth, \textbf{\texttt{warrant.cert}} binds source digests, observed conformance evidence, and DRAT-verified proof hashes into a canonical non-JSON ASCII certificate checked at composition boundaries.
+
+In our five-package end-to-end \texttt{filesystem}/\texttt{note-index} evaluation, upward shattering across 70 schedules catches 3/3 Hyrum-coupled caller defects with zero false positives on compliant code; partial capability views reduce caller authority surface by 66.7\% (5/5 ungranted calls rejected statically by \texttt{tsc} and undefined at runtime); downward suites reject the four tested CWE-22/209/400/1321 implementation mutants, and the solver independently produces a witness for the bounded overwrite model; and composition-time \texttt{warrant.cert} verification runs in 0.0845\,ms median---a \textbf{376.9$\times$} speedup over full downward re-verification (31.844\,ms)---cutting whole-application verification from $O(K^M)$ to $O(M \cdot K)$ and enabling incremental bottom-up sealing of existing codebases.
+\end{abstract}
+
+\vspace{0.35em}
+\noindent\footnotesize\textit{License Notice:} This technical report is licensed under Creative Commons Attribution 4.0 International (\textbf{CC~BY~4.0}). Companion repository source code implementing \texttt{VER39} and \texttt{constraint-vm} is licensed under the \textbf{MIT License}.
+\normalsize
+
+\vspace{0.5em}
+{\small\tableofcontents}
+\newpage
+
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+% =============================================================================
+
+Bringing SAT and SMT solving~\cite{demoura2008z3,barbosa2022cvc5,niemetz2023bitwuzla} to ordinary packages across mainstream programming languages---TypeScript, Rust, Go, Python, Dart, C\#, and C++---remains one of software engineering's longest-standing open problems. Deductive verification languages such as Dafny~\cite{leino2010dafny}, F*~\cite{swamy2016fstar}, Why3~\cite{filliatre2013why3}, SPARK~\cite{mccormick2015spark}, and Verus~\cite{lattuada2023verus} prove deep functional correctness properties, yet require whole-module rewrites in specialized languages or heavy ghost-code annotations backed by external native solver binaries. At the opposite extreme, mainstream interface definition languages (Protobuf, gRPC, OpenAPI, WebAssembly WIT~\cite{wasm2024wit}) travel effortlessly across languages, but specify only wire shapes: they say nothing about preconditions, quota conservation, rollback atomicity, security invariants, or what callers are \emph{forbidden} from assuming.
+
+Attempting to bridge this gap at repository or application scale exposes five interlocking barriers:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.25em]
+  \item \textbf{Monolithic state-space explosion.} Checking a single stateful module with local state space $K$ via bounded model checking, bit-blasted \texttt{QF\_BV} solving, or stateful property-based testing is tractable ($O(K)$). Composing $M$ concrete modules monolithically yields a product state space of $O(K^M)$---utterly intractable for an application the size of a cloud storage service or workspace indexer.
+  \item \textbf{Hyrum's Law across package boundaries.} Even when an interface documents weak behavioral guarantees, Hyrum's Law~\cite{winters2020segoogle} ensures that with enough callers, every observable accident of an implementation---lexicographic directory order, synchronous or FIFO promise resolution, reused byte buffers, or path-echoing error strings---will be depended upon by upstream consumers, preventing safe implementation replacement.
+  \item \textbf{Overbroad interface authority.} Standard dependency injection passes an entire interface object (e.g., a six-method \texttt{FileSystem}) to a consumer that only needs to read files. Nothing at compile time or runtime prevents that consumer---or a compromised dependency inside it---from invoking \texttt{writeFile} or \texttt{removeFile}, violating the Principle of Least Authority (POLA)~\cite{dennis1966capabilities,miller2006robust}.
+  \item \textbf{Single-language and heavyweight native solver TCBs.} Shipping a 500\,kLOC C++ SMT solver inside every package test runner across browser, mobile, WebAssembly, and multi-language CI environments is operationally fragile and expands the trusted computing base (TCB) unless \textsc{Unsat} claims carry independently checkable proof certificates~\cite{wetzler2014drat,cruzfilipe2017lrat,andreotti2023carcara}.
+  \item \textbf{All-or-nothing adoption.} Production engineering teams cannot freeze feature delivery to rewrite an application top-down in a verification language. Verification must support \emph{incremental bottom-up adoption}, starting from leaf utilities and sealing one boundary at a time.
+\end{enumerate}
+
+\subsection{Key Insight: Compositional Sealing with Capability-Projected Contracts}
+
+Our central thesis is that \emph{interface contracts, least-authority capability views, anti-Hyrum fault injection, embeddable certifying constraint solving, and cryptographic-digest compositional certificates are mutually reinforcing parts of a single package-boundary discipline}. Figure~\ref{fig:arch} illustrates the architecture:
+
+\begin{figure}[t]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.85cm and 1.0cm,
+  box/.style={draw=black!75, rounded corners=3pt, thick, fill=blue!4, align=center, font=\footnotesize, minimum height=0.95cm, inner sep=5pt},
+  certbox/.style={draw=green!45!black, rounded corners=3pt, thick, fill=green!7, align=center, font=\footnotesize, minimum height=0.95cm, inner sep=5pt},
+  vmbox/.style={draw=orange!60!black, rounded corners=3pt, thick, fill=orange!8, align=center, font=\footnotesize, minimum height=0.95cm, inner sep=5pt},
+  arr/.style={-{Stealth[length=2.3mm]}, thick, draw=black!75}
+]
+  \node[box, fill=gray!10] (warrant) {\textbf{Canonical Contract}\\\texttt{filesystem.warrant} (v2)};
+  \node[box, below left=0.9cm and 1.1cm of warrant] (contracts) {\textbf{Contracts \& Views}\\\texttt{filesystem-contracts}\\$\Pi_V(\text{Port})$ + attenuators};
+  \node[box, below right=0.9cm and 1.1cm of warrant] (testkit) {\textbf{Two-Sided Test Kit}\\\texttt{filesystem-test-kit}\\Upward shatter / Downward CWE};
+  \node[box, below=1.0cm of contracts] (consumer) {\textbf{Consumer Package}\\\texttt{note-index}\\\texttt{warrant.capabilities} (\texttt{ReadView})};
+  \node[box, below=1.0cm of testkit] (impl) {\textbf{Implementation Package}\\\texttt{filesystem-memory-impl}\\Private internals, factory only};
+  \node[vmbox, right=0.75cm of impl] (cvm) {\textbf{\texttt{constraint-vm}}\\\texttt{QF\_Bool}/\texttt{QF\_BV}/\texttt{LIA}\\+ \texttt{drat-check}};
+  \node[certbox, below=1.05cm of impl] (cert) {\textbf{Sealed Certificate}\\\texttt{*.warrant.cert}\\Digests + CWEs + DRAT hashes};
+  \node[certbox, fill=blue!7, draw=blue!55!black, below=1.05cm of consumer] (comp) {\textbf{Composition Package}\\\texttt{note-index-composition}\\Verifies cert in \textbf{0.0845\,ms}};
+
+  \draw[arr] (warrant) -- (contracts);
+  \draw[arr] (warrant) -- (testkit);
+  \draw[arr] (contracts) -- node[left, font=\scriptsize]{partial view} (consumer);
+  \draw[arr] (contracts) -- (impl);
+  \draw[arr] (testkit) -- node[above, sloped, font=\scriptsize]{70 shatter runs} (consumer);
+  \draw[arr] (testkit) -- node[right, font=\scriptsize]{PBT + Fuzz + CWE} (impl);
+  \draw[arr] (cvm) -- node[above, font=\scriptsize]{DRAT} (impl);
+  \draw[arr] (impl) -- (cert);
+  \draw[arr] (cert) -- node[above, font=\scriptsize]{376.9$\times$ cutoff} (comp);
+  \draw[arr] (consumer) -- node[left, font=\scriptsize]{delegates \texttt{ReadView}} (comp);
+\end{tikzpicture}%
+}
+\caption{Two-sided compositional architecture instantiated in the five-package \texttt{VER39} vertical slice. Consumer packages depend exclusively on capability-projected partial views and are tested against upward Hyrum-shattering doubles; implementation packages discharge downward conformance, CWE security closure, and \texttt{constraint-vm} DRAT proofs once to produce a sealed \texttt{warrant.cert} checked in $<0.1\,\text{ms}$ at composition boundaries.}
+\label{fig:arch}
+\end{figure}
+
+\begin{itemize}[leftmargin=1.5em,itemsep=0.2em]
+  \item \textbf{Strict three-role package separation.} Non-composition consumer packages (\texttt{note-index}) are forbidden by build-visibility rules from importing any concrete implementation package. Instead, each consumer declares a line-oriented \texttt{warrant.capabilities} manifest naming only the operations it requires (e.g., \texttt{FileSystemReadView: readDir, readFile}). It compiles against that narrowed type, receives a frozen null-prototype runtime attenuator exposing \emph{only} those operations, and runs its tests against hostile shattering doubles.
+  \item \textbf{One-time downward verification + DRAT proof discharge.} An implementation package (\texttt{filesystem-memory-implementation}) passes the generated downward conformance kit (unit vectors, stateful QuickCheck-style model equivalence~\cite{claessen2000quickcheck}, mutation fuzzing, and five CWE security closure suites~\cite{mitre2024cwe}) together with \texttt{constraint-vm} formal obligations whose \textsc{Unsat} results are checked in-process by \texttt{drat-check}.
+  \item \textbf{Sub-millisecond compositional cutoff.} Sealing the implementation emits a deterministic \texttt{warrant.cert} artifact binding the SHA-256 digests of the contract, projected surface, test kit, implementation sources, CWE closures, and DRAT proof transcripts. The wiring layer (\texttt{note-index-composition}) verifies \texttt{warrant.cert} and capability delegations in $0.0845\,\text{ms}$ median without re-executing the implementation's solver or fuzzing suites, reducing global verification cost from $O(K^M)$ to $O(M \cdot K)$.
+  \item \textbf{Incremental bottom-up leaf sealing.} Legacy codebases need not be rewritten. An engineer or coding agent extracts a leaf dependency behind a \texttt{.warrant} contract, auto-generates the contracts/stub/test-kit packages, migrates the implementation until downward CWE and \texttt{constraint-vm} checks pass, seals its \texttt{warrant.cert}, and moves one layer up the dependency DAG.
+\end{itemize}
+
+\subsection{Contributions}
+
+This flagship technical report makes five concrete contributions:
+\begin{itemize}[leftmargin=1.5em,itemsep=0.2em]
+  \item \textbf{C1 --- Capability-Projected Behavioral Contracts (\S\ref{sec:warrant}):} We formalize \texttt{Warrant~v2} interface contracts and the non-JSON \texttt{warrant.capabilities} manifest grammar with static checking rules \texttt{W3901}--\texttt{W3905}, partial view projection $\Pi_V(P)$, and frozen null-prototype runtime capability attenuators.
+  \item \textbf{C2 --- Two-Sided Anti-Hyrum \& CWE-Closing Test Kits (\S\ref{sec:twosided}):} We define upward shattering over the contract-admissible implementation space $\mathcal{I}(C)$---including a deterministic microtask \texttt{TurnLinearizer} that exposes unawaited-promise races without wall-clock sleeps---paired with downward stateful PBT, fuzzing, and five-class CWE closure (\texttt{CWE-22}, \texttt{CWE-176}, \texttt{CWE-209}, \texttt{CWE-400}, \texttt{CWE-1321}).
+  \item \textbf{C3 --- Hardened Certifying \texttt{constraint-vm} (\S\ref{sec:cvm}):} We present a 12-opcode embeddable constraint virtual machine over \texttt{QF\_Bool}, bit-blasted \texttt{QF\_BV}, and bounded \texttt{QF\_LIA}, document eight real soundness and completeness defects uncovered and fixed while hardening the prototype, integrate in-memory DRAT proof verification (\texttt{UnsatCertificate}) across both \texttt{QF\_Bool} and \texttt{QF\_BV}, and demonstrate 100\% verdict agreement across standalone CDCL SAT solvers in five host languages.
+  \item \textbf{C4 --- Sub-Millisecond Compositional Certificates (\S\ref{sec:cert}):} We design the canonical line-oriented ASCII \texttt{warrant-cert~v1} format and a six-step verification algorithm that achieves a $376.9\times$ empirical verification speedup at composition boundaries while deterministically rejecting tampered or drifted components.
+  \item \textbf{C5 --- Reproducible End-to-End Vertical Slice \& Evaluation (\S\ref{sec:eval}):} The five TypeScript packages enforce 95\% line and branch test floors. The Rust harness checks the bounded model proofs with DRAT. The five archived experiments and the status matrix document the evaluated pilot and the broader roadmap.
+\end{itemize}
+
+% =============================================================================
+\section{Background and Related Work}
+\label{sec:related}
+% =============================================================================
+
+Our work sits at the intersection of six research traditions that have historically evolved in isolation. Table~\ref{tab:related} summarizes how our architecture compares against representative systems across all six axes.
+
+\begin{table}[t]
+\centering
+\caption{Comparison of Warrant~v2 + \texttt{constraint-vm} + \texttt{warrant.cert} against prior specification, verification, capability, and solver architectures. \emph{Polyglot} indicates multi-language target/replay support; \emph{Views} indicates per-consumer least-authority interface slicing; \emph{Anti-Hyrum} indicates automated upward fault/nondeterminism shattering; \emph{Certs} indicates checkable \textsc{Unsat}/boundary certificates.}
+\label{tab:related}
+\vspace{0.35em}
+\scriptsize
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}X c c c c c}
+\toprule
+\textbf{System / Family} & \textbf{Primary Mechanism} & \textbf{Polyglot} & \textbf{Views} & \textbf{Anti-Hyrum} & \textbf{CWE} & \textbf{Certs} \\
+\midrule
+Protobuf / OpenAPI / WIT~\cite{wasm2024wit} & Wire / ABI schema IDL & Yes & No & No & No & No \\
+Eiffel DbC~\cite{meyer1992dbc} / QuickCheck~\cite{claessen2000quickcheck} & Runtime assertions / PBT & Partial & No & No & No & No \\
+Dafny~\cite{leino2010dafny} / F*~\cite{swamy2016fstar} / Verus~\cite{lattuada2023verus} & Deductive IVL + Z3 & Codegen & No & No & Manual & Solver TCB \\
+Why3~\cite{filliatre2013why3} / Boogie~\cite{barnett2006boogie} / Viper~\cite{muller2016viper} & Verification IR + external SMT & IR only & No & No & Manual & Partial \\
+LiquidHaskell~\cite{vazou2014liquidhaskell} / Flux~\cite{lehmann2023flux} & Liquid refinement types & 1 lang & No & No & No & Solver TCB \\
+CLAM~\cite{jaffar1992clam} / \texttt{clp(FD)}~\cite{codognet1996clpfd} / Rosette~\cite{torlak2014rosette} & Constraint / symbolic VM & 1 host & No & No & No & No \\
+Z3~\cite{demoura2008z3} / cvc5~\cite{barbosa2022cvc5} + Carcara~\cite{andreotti2023carcara} & Native C++ SMT + Alethe/DRAT & C ABI & No & No & No & Yes \\
+Joe-E / Caja / Miller OCap~\cite{miller2006robust} & Runtime object-capability facets & 1 lang & Runtime & No & Partial & No \\
+\midrule
+\textbf{Warrant~v2 + \texttt{constraint-vm}} & \textbf{Cap.-sliced IDL + 2-sided kit + DRAT VM + \texttt{warrant.cert}} & \textbf{5-lang CNF} & \textbf{Static + RT} & \textbf{Upward} & \textbf{5 CWEs} & \textbf{DRAT + Cert} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Interface Definition Languages and Design by Contract.}
+Industrial IDLs---Protocol Buffers, Thrift, OpenAPI, and the WebAssembly Component Model's WIT~\cite{wasm2024wit}---excel at cross-language type projection but erase semantic invariants, resource limits, and aliasing contracts. Design by Contract~\cite{meyer1992dbc} and property-based testing frameworks descended from QuickCheck~\cite{claessen2000quickcheck} test implementations downward, yet leave two blind spots: callers still compile against full unattenuated interfaces, and tests execute against a single deterministic mock or real implementation, allowing Hyrum's Law~\cite{winters2020segoogle} couplings to ossify undetected.
+
+\paragraph{Deductive Program Verifiers and Intermediate Verification Languages.}
+Dafny~\cite{leino2010dafny} and Viper~\cite{muller2016viper} lower annotated programs through Boogie~\cite{barnett2006boogie} into Z3~\cite{demoura2008z3}; Why3~\cite{filliatre2013why3} targets multiple external provers; F*~\cite{swamy2016fstar} combines dependent types and monadic effects; SPARK~\cite{mccormick2015spark} verifies Ada contracts; and Verus~\cite{lattuada2023verus} brings linear ghost types to Rust. Similarly, refinement type checkers such as LiquidHaskell~\cite{vazou2014liquidhaskell} and Flux~\cite{lehmann2023flux} restrict predicates to decidable logics so typechecking remains automated. While these tools verify deep internal invariants of a single module written in their target language, they require adopting that language or annotation discipline wholesale and rely on external native SMT binaries without emitting compositional package-boundary certificates consumable by unverified host languages.
+
+\paragraph{Constraint Abstract Machines and Symbolic Virtual Machines.}
+Compiling constraints into abstract machine instructions dates back to Jaffar et al.'s CLAM abstract machine for $\text{CLP}(\mathcal{R})$~\cite{jaffar1992clam} and Codognet and Diaz's WAM-based \texttt{clp(FD)} glass-box indexicals~\cite{codognet1996clpfd}. MiniZinc~\cite{nethercote2007minizinc} separates high-level constraint modeling from solver backends via FlatZinc, while Rosette~\cite{torlak2014rosette} builds a symbolic virtual machine inside Racket that lowers path conditions to SMT. Our \texttt{constraint-vm} draws direct inspiration from CLAM and FlatZinc, but targets \emph{zero-dependency embeddability and self-certifying proof emission}: programs assemble into a 12-opcode typed IR over multi-sorted SMT-LIB~2.6~\cite{barrett2017smtlib} predicates, solve via self-contained CDCL~\cite{marques1999grasp,een2003minisat}, bit-blasting~\cite{niemetz2023bitwuzla}, and bounded Cooper/simplex arithmetic~\cite{cooper1972theorem}, and emit in-memory DRAT proof certificates~\cite{wetzler2014drat} alongside portable DIMACS CNF obligations.
+
+\paragraph{Object Capabilities and Principle of Least Authority.}
+Capability security originated with Dennis and Van Horn~\cite{dennis1966capabilities} and was brought to object-oriented programming by Miller~\cite{miller2006robust} (E, Joe-E, Caja, SES). In classical object-capability systems, attenuation facets are handwritten wrapper objects at runtime. Warrant~v2 elevates capability attenuation to the \emph{contract and build-manifest layer}: \texttt{warrant.capabilities} declaratively specifies the exact subset of port operations a package may touch, automatically generating both the narrowed static type view and the frozen null-prototype runtime attenuator while statically verifying delegation chains at composition roots.
+
+\paragraph{Proof Certificates and Compositional Verification.}
+Modern SAT competitions mandate clausal unsat proofs in DRAT~\cite{wetzler2014drat} or LRAT~\cite{cruzfilipe2017lrat}, checkable by small verified kernels such as \texttt{cake\_lpr}~\cite{tan2021cakelpr}; in SMT, Carcara~\cite{andreotti2023carcara} checks Alethe proofs from cvc5~\cite{barbosa2022cvc5}. At the software package layer, however, proof checking stops at individual solver queries. Our \texttt{warrant.cert} format lifts certification to the \emph{software architecture boundary}, binding DRAT proof hashes together with contract surface digests, test-kit digests, and scoped CWE test verdicts so composition roots can cutoff transitive re-verification in microseconds.
+
+% =============================================================================
+\section{The Warrant Contract Language and Capability-Projected Partial Views}
+\label{sec:warrant}
+% =============================================================================
+
+\subsection{What Is Warrant? From Pure Algebraic Specifications to Behavioral Interface Contracts}
+
+\textbf{Warrant} is a domain-specific, language-neutral behavioral specification and Interface Definition Language designed around a single premise: \emph{the contract governing a software package boundary should be readable as plain structured prose by engineers and coding agents, yet mathematically precise enough to compile directly into narrowed host-language types, two-sided adversarial test suites, and formal SAT/SMT proof obligations}. Unlike wire-only schema languages (such as Protocol Buffers, OpenAPI, or WebAssembly WIT~\cite{wasm2024wit}), which erase behavioral invariants, and unlike deductive verification languages (such as Dafny~\cite{leino2010dafny} or F*~\cite{swamy2016fstar}), which require implementing the module itself in a specialized proof language, Warrant sits strictly \emph{at the package boundary} while allowing implementations and callers to be written in ordinary mainstream languages (TypeScript, Rust, Go, Python, Dart, C\#, or C++).
+
+Syntactically, a \texttt{.warrant} document uses indentation-sensitive, brace-free, line-oriented ASCII (avoiding JSON/YAML quoting ambiguity and permitting \texttt{--} line comments) parsed and sort-checked by a zero-dependency Rust frontend (\texttt{warrant-grammar}). Warrant is organized into two layered profiles:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{Pure Algebraic \& Refinement Core (\texttt{Warrant~v1}):} Specifies total, terminating pure functions over primitive sorts (\texttt{Bool}, \texttt{Nat}, \texttt{Int}, \texttt{Text}, \texttt{Bytes}, algebraic \texttt{record}s, and tagged \texttt{variant}s) constrained by decidable value refinements (\texttt{refine T = Base where P(x)}, bounding UTF-8 byte lengths, forbidden substrings, and integer intervals). Every \texttt{v1} specification embeds concrete executable \texttt{example} vectors, universal algebraic \texttt{claim} invariants (which lower directly into \texttt{constraint-vm}), and \texttt{hostile} negative-input rules specifying inputs that every implementation must reject.
+  \item \textbf{Stateful Interface \& Capability Profiles (\texttt{Warrant~v2}):} Extends Warrant from pure data predicates to stateful, effectful, and asynchronous software interfaces via two profiles introduced in this work:
+    \begin{itemize}[leftmargin=1.4em,itemsep=0.1em]
+      \item \texttt{profile interface}: declares capability \texttt{port}s, synchronous or \texttt{async} operations (\texttt{op}), immutable numbered \texttt{error} codes, closed-world behavioral \texttt{promise}s, mandatory \texttt{require\_cwe} security closure suites, and \texttt{require\_proof} formal obligations.
+      \item \texttt{profile capabilities} (\texttt{warrant.capabilities}): declares a package's architectural role (\texttt{consumer}, \texttt{implementation}, or \texttt{composition}), host authority grants, justified implementation bindings, and narrowed per-port partial views.
+    \end{itemize}
+\end{enumerate}
+
+Listing~\ref{lst:filesystem-warrant} excerpts our canonical \texttt{filesystem.warrant} contract (\path{code/specs/contracts/filesystem/filesystem.warrant}), which simultaneously carries the machine-read \texttt{v2} interface surface and executable \texttt{v1} pure quota-conservation and path-admission claims validated by \texttt{warrant-grammar}.
+
+\begin{lstlisting}[style=warrantstyle,language=Warrant,caption={Excerpt of \texttt{filesystem.warrant} defining CWE-closing value refinements, append-only numbered error codes, explicit behavioral promises, CWE obligations, and \texttt{constraint-vm} proof targets.},label={lst:filesystem-warrant}]
+--| warrant filesystem v2 profile interface
+--|
+--| refine EntryName = Text where 1 <= len_utf8(x) <= 255
+--|   and not contains(x, "/") and not contains(x, "\\") and not contains(x, "\u0000")
+--|   and x != "." and x != ".."
+--|   and x != "__proto__" and x != "constructor" and x != "prototype"
+--|
+--| refine PortablePath = Text where 1 <= len_utf8(x) <= 1024 and canonical_portable_path(x)
+--| refine QuotaBytes   = Int 0 16777217
+--| refine QuotaEntries = Int 1 4097
+--|
+--| error FileSystemError
+--|   NOT_FOUND = 1        ALREADY_EXISTS = 2     NOT_A_DIRECTORY = 3
+--|   IS_A_DIRECTORY = 4   NOT_EMPTY = 5          INVALID_PATH = 6
+--|   INVALID_LIMITS = 7   FILE_TOO_LARGE = 8     QUOTA_EXCEEDED = 9
+--|   ENTRY_LIMIT_EXCEEDED = 10
+--|
+--| port FileSystem
+--|   promise concurrency: linearizable
+--|   op readFile(path: PortablePath) -> Result<Bytes, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, IS_A_DIRECTORY, INVALID_PATH
+--|     promise result: fresh
+--|   op writeFile(path: PortablePath, data: Bytes) -> Result<Unit, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, IS_A_DIRECTORY, INVALID_PATH,
+--|            FILE_TOO_LARGE, QUOTA_EXCEEDED, ENTRY_LIMIT_EXCEEDED
+--|     promise input data: copied_at_call
+--|     promise partial: all_or_nothing
+--|   op readDir(path: PortablePath) -> Result<List<EntryName>, FileSystemError> async
+--|     errors NOT_FOUND, NOT_A_DIRECTORY, INVALID_PATH
+--|     promise result: fresh
+--|   op makeDir(path: PortablePath) -> Result<Unit, FileSystemError> async ...
+--|   op removeFile(path: PortablePath) -> Result<Unit, FileSystemError> async ...
+--|   op stat(path: PortablePath) -> Result<EntryStat, FileSystemError> async ...
+--|
+--| require_cwe CWE-22   path_traversal_exclusion
+--| require_cwe CWE-176  null_and_backslash_exclusion
+--| require_cwe CWE-209  error_message_information_exclusion
+--| require_cwe CWE-400  quota_conservation_and_rollback
+--| require_cwe CWE-1321 prototype_pollution_exclusion
+--| require_proof qfbv_overwrite_quota_conservation
+--| require_proof qfbv_rollback_atomicity
+--| require_proof qfbool_error_code_exclusivity
+\end{lstlisting}
+
+\subsection{Closed-World Behavioral Promises and CWE-Safe Refinements}
+
+Three design choices distinguish Warrant~v2 from conventional IDLs:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{Refinement types close structural CWEs at admission.} Rather than accepting raw strings, \texttt{EntryName} and \texttt{PortablePath} reject empty paths, trailing/leading slashes, \texttt{"."} and \texttt{".."} traversal segments (\texttt{CWE-22}), NUL bytes and Windows backslash separators (\texttt{CWE-176}), and JavaScript prototype-chain keys such as \texttt{\_\_proto\_\_}, \texttt{constructor}, \texttt{prototype}, and \texttt{then} (\texttt{CWE-1321}).
+  \item \textbf{Append-only numbered errors close CWE-209 by construction.} Every error variant has an immutable positive integer tag ($1\dots 10$) and a fixed, path-independent human-readable message table. Implementations are forbidden from interpolating caller paths, host OS paths, or stack traces into error messages, eliminating sensitive path disclosure (\texttt{CWE-209}) and preventing callers from regex-matching accidental error text.
+  \item \textbf{Closed-world promise semantics.} Every operation explicitly declares ownership, aliasing, failure-atomicity, and ordering promises (e.g., \texttt{promise result: fresh}, \texttt{promise input data: copied\_at\_call}, \texttt{promise partial: all\_or\_nothing}). Crucially, \emph{any property omitted by the contract is formally} \textsc{Unspecified}. Notice in Listing~\ref{lst:filesystem-warrant} that \texttt{readDir} carries \emph{no} \texttt{promise ordering} clause, and \texttt{async} operations carry \emph{no} FIFO completion-order promise across concurrent unawaited calls. Those omissions directly instruct the test-kit generator (\S\ref{sec:twosided}) to randomize directory order and invert async settlement order when testing callers.
+\end{enumerate}
+
+\subsection{Declarative Capability Projection (\texttt{warrant.capabilities})}
+
+Replacing ad-hoc JSON capability lists, every consumer and composition package carries a deterministic, comment-friendly, line-oriented \texttt{warrant.capabilities} manifest (\texttt{warrant <pkg> v2 profile capabilities}). Listing~\ref{lst:cap-manifests} contrasts the consumer manifest of \texttt{note-index} against the wiring manifest of \texttt{note-index-composition}.
+
+\begin{lstlisting}[style=warrantstyle,language=Warrant,caption={Two-level capability manifests: consumer \texttt{note-index} requests only a 2-of-6 read projection, whereas \texttt{note-index-composition} justifies binding the memory implementation, seeds fixtures via a 2-of-6 write view, and delegates the read view.},label={lst:cap-manifests}]
+-- (a) Consumer manifest: code/packages/typescript/note-index/warrant.capabilities
+warrant note_index v2 profile capabilities
+  package: typescript/note-index
+  role: consumer
+  host_grants: none
+  use contract filesystem
+    view FileSystemReadView of port FileSystem
+      ops: readDir, readFile
+
+-- (b) Composition manifest: code/packages/typescript/note-index-composition/warrant.capabilities
+warrant note_index_composition v2 profile capabilities
+  package: typescript/note-index-composition
+  role: composition
+  host_grants: none
+  bind implementation typescript/filesystem-memory-implementation
+    implements: filesystem
+    issue: 23732
+    reason: In-memory storage backend for note-index composition and certificate verification
+  use contract filesystem
+    view FileSystemSeedView of port FileSystemFactory
+      ops: create
+    view FileSystemWriteSeedView of port FileSystem
+      ops: makeDir, writeFile
+    delegate view FileSystemReadView of port FileSystem to typescript/note-index
+      ops: readDir, readFile
+\end{lstlisting}
+
+\begin{definition}[Capability-Projected Partial View]
+\label{def:projection}
+Let a contract port $P = \{(m_1, \tau_1), \dots, (m_n, \tau_n)\}$ be a finite map from operation names $\mathrm{Ops}(P) = \{m_1, \dots, m_n\}$ to operation signatures $\tau_i$. Given a non-empty requested operation subset $V \subseteq \mathrm{Ops}(P)$, the \emph{projected partial view} is the restricted port
+\[
+  \Pi_V(P) \;=\; \{(m, \tau) \in P \mid m \in V\},
+\]
+paired with a runtime attenuation operator $\alpha_V : \denote{P} \to \denote{\Pi_V(P)}$ defined for any concrete port instance $x \in \denote{P}$ by constructing a sealed, prototype-free record containing \emph{only} method closures $\{m \mapsto (\text{args}) \Rightarrow x.m(\text{args}) \mid m \in V\}$.
+\end{definition}
+
+In JavaScript/TypeScript, $\alpha_V(x)$ builds its record via \texttt{Object.create(null)}, binds each $m \in V$ over a private lexical reference to $x$ (never exposing $x$ as a property or \texttt{this} receiver), and seals the result with \texttt{Object.freeze}. Consequently, capability enforcement holds at two independent layers:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.15em]
+  \item \textbf{Compile-time authority erasure:} \texttt{note-index} accepts \texttt{fs: FileSystemReadView}. Any attempt to invoke \texttt{fs.writeFile}, \texttt{fs.makeDir}, \texttt{fs.removeFile}, or \texttt{fs.stat} fails compilation immediately (\texttt{TS2339: Property 'writeFile' does not exist on type 'FileSystemReadView'}).
+  \item \textbf{Runtime object-capability attenuation:} Even under untyped reflection, dynamic \texttt{(fs as any).writeFile} evaluates to \texttt{undefined}, \texttt{Object.getPrototypeOf(fs)} is \texttt{null}, and monkey-patching \texttt{fs} throws a \texttt{TypeError} because the attenuator is frozen.
+\end{enumerate}
+
+The manifest verifier enforces five static well-formedness and delegation rules (\texttt{W3901}--\texttt{W3905}):
+\begin{itemize}[leftmargin=1.5em,itemsep=0.15em]
+  \item \textbf{\texttt{W3901} (Valid Subset):} Every $V$ satisfies $\emptyset \subsetneq V \subseteq \mathrm{Ops}(P)$ against the canonical contract port $P$.
+  \item \textbf{\texttt{W3902} (Role Separation):} Only manifests with \texttt{role: composition} may contain \texttt{bind implementation} or \texttt{delegate view} clauses; any \texttt{consumer} or \texttt{implementation} package doing so is rejected.
+  \item \textbf{\texttt{W3903} (Justified Binding):} Every \texttt{bind implementation} clause must record a non-empty tracking \texttt{issue} integer and human-auditable \texttt{reason}.
+  \item \textbf{\texttt{W3904} (Exact Delegation Attenuation):} Whenever a composition package delegates view $V_{\text{del}}$ of port $P$ to consumer $Q$, $Q$'s own \texttt{warrant.capabilities} manifest must declare that exact port and operation set ($V_Q = V_{\text{del}}$), and $P$ must be backed by a bound, certificate-verified implementation of the contract.
+  \item \textbf{\texttt{W3905} (Pure Init for Zero Host Grants):} If \texttt{host\_grants: none}, every bound implementation's sealed \texttt{warrant.cert} must prove \texttt{init\_effects: none}.
+\end{itemize}
+
+% =============================================================================
+\section{Two-Sided Verification and Automated CWE Closure}
+\label{sec:twosided}
+% =============================================================================
+
+A contract is only a true compositional firewall if \emph{both} sides of the boundary are policed against it. Let $\mathcal{I}(C)$ denote the family of all implementations that satisfy contract $C$. An implementation $I$ is sound if $I \in \mathcal{I}(C)$. Dually, a consumer $A$ parameterized over projected view $\Pi_V(P)$ is Hyrum-safe if and only if its observable specification $\Phi_A$ holds across \emph{every} contract-compliant implementation:
+\begin{equation}
+  \forall I \in \mathcal{I}(C),\quad A(\alpha_V(I)) \models \Phi_A.
+  \label{eq:hyrum-safety}
+\end{equation}
+Testing $A$ against one concrete implementation $I_0 \in \mathcal{I}(C)$ checks a single point in $\mathcal{I}(C)$, leaving $A$ free to depend on $I_0$'s accidental behaviors. Our generated test kit (\texttt{filesystem-test-kit}) operationalizes Eq.~\eqref{eq:hyrum-safety} upward while testing $I \in \mathcal{I}(C)$ downward.
+
+\subsection{Upward Anti-Hyrum Shattering and Deterministic Microtask Linearization}
+
+For each \textsc{Unspecified} dimension in \texttt{filesystem.warrant}, \texttt{filesystem-test-kit} parameterizes a schedule-driven shattering double $\mathcal{S}(\sigma) \in \mathcal{I}(C)$ controlled by a deterministic PRNG seed and policy descriptor $\sigma$:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{Directory Permutation Shattering:} Because \texttt{readDir} specifies no ordering promise, $\mathcal{S}(\sigma)$ permutes returned \texttt{EntryName} arrays across four modes: insertion order, lexicographic UTF-8, reverse-lexicographic UTF-8, and seeded Fisher--Yates shuffles. Any caller that forgets to canonicalize directory listings before building an index fails immediately on reverse-lexicographic and shuffled schedules.
+  \item \textbf{Deterministic Microtask Async Linearization (\texttt{TurnLinearizer}):} Callers frequently launch concurrent async operations without awaiting causal prerequisites (e.g., firing \texttt{writeFile(p, b)} and \texttt{readFile(p)} in the same synchronous turn, assuming an in-memory mock resolves promises in FIFO call order). Wall-clock \texttt{setTimeout} jitter is slow and flaky in CI. Instead, our \texttt{TurnLinearizer} queues all unawaited operations invoked within the same synchronous JavaScript turn and flushes them inside a single \texttt{Promise.resolve().then(...)} microtask barrier under three schedules: \texttt{fifo}, \texttt{latest\_first} (LIFO stack order), and \texttt{random} (seeded permutation). Under \texttt{latest\_first}, an unawaited \texttt{readFile} executes \emph{before} its preceding unawaited \texttt{writeFile} deterministically in microseconds with zero wall-clock timers, while every properly \texttt{await}ed call chain preserves exact causal order.
+  \item \textbf{Aliasing Defense and Witness Diversity:} Inputs with \texttt{copied\_at\_call} are defensively cloned, \texttt{fresh} outputs allocate distinct \texttt{Uint8Array} buffers so caller buffer mutation never corrupts internal state, and a contract-compliant Markdown witness transformer (\texttt{renderMarkdownWitness}) injects valid UTF-8 BOMs, CRLF line endings, or trailing whitespace across caller fixtures to catch brittle fixed-byte-offset parsers.
+\end{enumerate}
+
+Every consumer test suite runs against 6 mandatory named corner schedules followed by 64 seeded pseudo-random schedules (70 runs total).
+
+\subsection{Downward Conformance, Stateful PBT, Fuzzing, and Five-Class CWE Closure}
+
+Downward verification subjects candidate implementation factory $F$ to five progressively stronger stages:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{Unit \& Promise Aliasing Vectors (23 checks):} Exercises concrete file and directory operations, documented error cases, \texttt{copied\_at\_call} caller-buffer mutation isolation, and \texttt{fresh} output buffer isolation.
+  \item \textbf{Stateful Property-Based Model Equivalence (200 trials $\times$ 12 steps = 2{,}400 ops):} Runs seeded random traces of \texttt{makeDir}, \texttt{writeFile} (new and overwrite), \texttt{readFile}, \texttt{readDir}, and \texttt{removeFile} against $F$ and the shattering reference implementation. The tests compare success or failure, read payloads, directory entries as sets, and error codes for directory creation, writes, and removal.
+  \item \textbf{Hostile Mutation Fuzzing (256 mutations over 20 corpus seeds):} Injects control bytes, Unicode boundary sequences, path-separator splices, and quota-edge payloads, checking that the operations complete and emit canonical numbered errors on failure.
+  \item \textbf{Automated Five-Class CWE Closure Suite (55 checks):}
+    \begin{itemize}[leftmargin=1.4em,itemsep=0.1em]
+      \item \texttt{CWE-22} (\emph{Path Traversal}, 12 vectors): checks that malformed relative and noncanonical paths yield \texttt{INVALID\_PATH} when passed to the read, write, and directory-listing operations.
+      \item \texttt{CWE-176} (\emph{Null/Separator Encoding}, 10 vectors): embedded \texttt{\textbackslash u0000}, \texttt{"a\textbackslash b"}, overlong $>255$-byte segments and $>1024$-byte paths $\to$ \texttt{INVALID\_PATH}.
+      \item \texttt{CWE-209} (\emph{Sensitive Error Information Exposure}, 10 probes): requires canonical error objects and checks their serialized form for absence of the canary and numeric marker used in the probes.
+      \item \texttt{CWE-400} (\emph{Uncontrolled Resource Consumption / Quota Accounting}, 13 checks): tests same-size and growing overwrites, preservation of bytes after file-size and total-quota rejection, entry-limit rejection without extra file creation, and quota reclaimed by a shrinking overwrite.
+      \item \texttt{CWE-1321} (\emph{Prototype Pollution}, 10 vectors): probes \texttt{\_\_proto\_\_}, \texttt{constructor}, \texttt{prototype}, \texttt{toString}, \texttt{valueOf}, and \texttt{then} as directory and file names, verifying rejection and zero mutation of \texttt{Object.prototype}.
+    \end{itemize}
+  \item \textbf{Exhaustive Propositional Guard Exclusivity (128 valuations):} Exhaustively checks the 7-condition Boolean admission priority ladder across all $2^7 = 128$ truth assignments, complementing the machine-checked \texttt{constraint-vm} proofs (\S\ref{sec:cvm}).
+\end{enumerate}
+
+% =============================================================================
+\section{The Certifying \texttt{constraint-vm} Abstract Machine}
+\label{sec:cvm}
+% =============================================================================
+
+Testing and fuzzing sample finite traces; formal assurance requires proving universal invariants over all states within bounded machine words or finding concrete counterexamples when an invariant breaks. Rather than shelling out to a heavyweight external C++ solver binary, we organize our verification backend as a modular four-crate zero-external-solver Rust stack (\texttt{constraint-core}, \texttt{constraint-instructions}, \texttt{constraint-engine}, and \texttt{constraint-vm}) designed around a compact abstract machine and portable proof formats.
+
+\subsection{Instruction Set Architecture and Multi-Theory Tactic Lowering}
+
+A \texttt{constraint-vm} program is a typed sequence of 12 instructions operating over multi-sorted first-order terms in \texttt{constraint-core} (\texttt{Sort::Bool}, \texttt{Int}, \texttt{Real}, \texttt{BitVec(w)}, \texttt{Array(K,V)}, and uninterpreted sorts):
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Category} & \textbf{Opcodes} & \textbf{Operational Semantics} \\
+\midrule
+Declarations & \texttt{DeclareConst}, \texttt{DeclareFn} & Bind variable $x : S$ in sort environment $\Gamma$, or register uninterpreted signature $f : (S_1,\dots,S_k) \to S_0$ in function table $\Sigma$. \\
+Assertions & \texttt{Assert}$(\varphi)$, \texttt{SoftAssert}$(\varphi, w)$ & Conjoin hard constraint $\varphi : \text{Bool}$ onto active frame stack, or record weighted MaxSMT preference. \\
+Scoping & \texttt{Push}, \texttt{Pop}, \texttt{Reset} & Save/restore incremental assertion frames, sorts, and signatures; \texttt{Reset} clears full VM state including options. \\
+Solving \& Output & \texttt{CheckSat}, \texttt{GetModel}, \texttt{GetValue}, \texttt{Minimize}, \texttt{SetOption} & Classify active assertions (\texttt{Sat}/\texttt{Unsat}/\texttt{Unknown}), emit certified \texttt{UnsatCertificate} on \textsc{Unsat}, extract satisfying \texttt{Model} or term evaluations on \textsc{Sat}, or optimize linear objective. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Upon executing \texttt{CheckSat}, \texttt{constraint-engine} inspects the active assertion frame's sorts and operators, sort-checks every formula against $\Gamma$, and dispatches to three self-contained decision tactics:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{\texttt{QF\_Bool} (Tseitin + Certifying CDCL + \texttt{drat-check}):} Desugars propositional \texttt{Implies}, \texttt{Eq}, \texttt{NEq}, and \texttt{Ite} over Boolean subterms, converts to Negation Normal Form (NNF), Tseitin-encodes into equisatisfiable CNF, and solves with a two-watched-literal, 1-UIP conflict-driven clause learning (CDCL) solver~\cite{marques1999grasp,een2003minisat} with Luby restarts and phase saving. Every learned conflict clause is logged to a DRAT proof transcript; before \texttt{Engine} returns \texttt{Unsat}, an embedded Reverse Unit Propagation (RUP) / RAT verifier (\texttt{drat-check}) validates the proof in-memory against the original CNF.
+  \item \textbf{\texttt{QF\_BV} (Circuit Bit-Blasting + Certifying CDCL + \texttt{drat-check}):} Bit-blasts fixed-width bit-vector variables, constants, ripple-carry arithmetic (\texttt{BvAdd}, \texttt{BvSub}, \texttt{BvNeg}), bitwise logic, shifts, concatenation/extraction, and unsigned/signed comparators (\texttt{BvUlt}, \texttt{BvUle}, \texttt{BvSlt}) into CNF wires, solves via CDCL, reconstructs exact \texttt{BitVec(w)} models on \texttt{Sat}, and verifies every \texttt{Unsat} result via \texttt{drat-check} before returning \texttt{UnsatCertificate \{ dimacs\_cnf, drat\_proof \}}.
+  \item \textbf{Bounded \texttt{QF\_LIA} (Exact \texttt{Rational} Simplex / Cooper Projection):} Normalizes linear integer inequalities over arbitrary-precision \texttt{i128} rationals, detects zero-variable cancelling contradictions immediately (e.g., $x = x + 1 \implies 0 = 1 \implies \text{\textsc{Unsat}}$), and searches bounded integer domains with full model substitution verification.
+\end{enumerate}
+
+\subsection{Hardening the Prototype: Eight Soundness and Completeness Defects Fixed}
+
+A core scientific objective of \texttt{VER39} was auditing the prototype \texttt{constraint-vm} stack under adversarial regression tests before trusting it to seal package certificates. Table~\ref{tab:bugs} catalogs eight genuine soundness, completeness, and denial-of-service defects uncovered and fixed across the four crates.
+
+\begin{table}[t]
+\centering
+\caption{Eight soundness, completeness, and CWE defects uncovered and fixed in the four-crate Rust \texttt{constraint-vm} stack during \texttt{VER39} hardening, all guarded by committed regression tests.}
+\label{tab:bugs}
+\vspace{0.35em}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{ID} & \textbf{Crate} & \textbf{Pre-\texttt{VER39} Defect} & \textbf{Root Fix \& Regression Guarantee} \\
+\midrule
+B1 & \texttt{core} & \texttt{to\_nnf} failed to push negation through \texttt{Forall}/\texttt{Exists}, leaving $\neg\forall x.\,\varphi$ unlowered. & Applied De~Morgan quantifier duality ($\neg\forall x.\,\varphi \equiv \exists x.\,\mathrm{nnf}(\neg\varphi)$ and dual). \\
+B2 & \texttt{core} & \texttt{infer\_sort} ignored index/value sort mismatches in \texttt{Select}/\texttt{Store} and accepted Boolean \texttt{Add}/\texttt{Mul}. & Enforced full array index/element sort unification and restricted \texttt{Add}/\texttt{Sub}/\texttt{Mul} to \texttt{Int}/\texttt{Real}. \\
+B3 & \texttt{instr} & Recursive S-expression parser crashed the process with stack-overflow \texttt{SIGABRT} on 300 nested parens (\texttt{CWE-674}). & Enforced \texttt{MAX\_PARSE\_DEPTH = 128}, returning structured \texttt{ParseError} cleanly. \\
+B4 & \texttt{instr} & \texttt{Predicate::Real(3/1)} formatted as integer \texttt{"3"}, changing sort on parse round-trip; \texttt{"/"} panicked on 0 denominator. & Formatted \texttt{Real} canonically as \texttt{(/ num den)} and introduced fallible \texttt{Rational::try\_new}. \\
+B5 & \texttt{engine} & \texttt{SatTactic} returned \texttt{Unknown} on Boolean equality/ITE ($\text{Eq}(p,q)$, $\text{Ite}(c,a,b)$) and discarded \texttt{QF\_Bool} DRAT proofs. & Added recursive Boolean \texttt{Eq}/\texttt{NEq}/\texttt{Ite} desugaring and mandatory \texttt{drat-check} verification for \texttt{QF\_Bool} \textsc{Unsat}. \\
+B6 & \texttt{engine} & Duplicate \texttt{declare\_var} silently overwrote sorts; ill-sorted Boolean assertions bypassed sort checking. & Added conflicting redeclaration rejection and pre-solve \texttt{infer\_sort == Sort::Bool} gating. \\
+B7 & \texttt{engine} & \texttt{LiaTactic} returned \texttt{Sat} on 0-variable cancelling linear contradictions ($x = x + 1 \leadsto 1 \le 0$). & Evaluated variable-free normalized rows ($c \le 0$ / $c < 0$) directly to return \texttt{Unsat} immediately. \\
+B8 & \texttt{vm} & \texttt{DeclareFn} registered return sorts in \texttt{Engine::sort\_env} as scalar variables and \texttt{Reset} leaked \texttt{options}. & Isolated function signatures in \texttt{Vm::declared\_fns}, cleared options on \texttt{Reset}, and exposed \texttt{UnsatCertificate}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Discharging \texttt{filesystem.warrant} Obligations and Synthesizing Counterexamples}
+
+The pilot runs three hand-written queries over 16-bit bit-vectors and propositional guards. The archived E5 table reports measurements from the initial models. Current issuance checks the strengthened queries described here. The transition relations are model inputs. Independent conformance and resource tests establish evidence for the implementation's quota closure, and the composition package pins the reviewed certificate body digest.
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{Overwrite quota conservation.} With the admission guards already assumed, the query checks entry count preservation on overwrite and the byte-conservation identity across old and new file sizes.
+  \item \textbf{Rollback atomicity.} The modeled rejection transition selects each old value. The query checks whether the byte count, entry count, or file size can change under the modeled rejection.
+  \item \textbf{Error code exclusivity.} The Boolean model checks outcome totality, success in the presence of a rejection guard, and every pairwise outcome overlap for the \texttt{writeFile} guard cascade.
+\end{enumerate}
+
+Conversely, when we encode defective mutant \texttt{m4}---which checks naive quota admission $u + s_{\text{new}} \le Q_{\text{total}}$ instead of crediting $s_{\text{old}}$ on overwrite---and ask \texttt{constraint-vm} whether a valid overwrite exists that compliant code admits while \texttt{m4} erroneously rejects with \texttt{QUOTA\_EXCEEDED}, \texttt{constraint-vm} returns \textsc{Sat}. The original archived query took \textbf{0.363\,ms} (473 variables, 1{,}276 clauses). The following values illustrate a feasible counterexample for the current query:
+\[
+\begin{aligned}
+  &Q_{\text{total}} = 10,\quad Q_{\text{file}} = 8,\quad u = 9,\quad s_{\text{old}} = 6,\quad s_{\text{new}} = 6 \\
+  &\Longrightarrow\quad u'_{\text{compliant}} = 9 - 6 + 6 = 9 \le 10,\qquad u'_{\text{mutant}} = 9 + 6 = 15 > 10.
+\end{aligned}
+\]
+
+% =============================================================================
+\section{Compositional Certificates (\texttt{warrant.cert}) and Complexity Cutoff}
+\label{sec:cert}
+% =============================================================================
+
+\begin{proposition}[Compositional Verification Cutoff]
+\label{prop:cutoff}
+Consider an acyclic composition DAG of $M$ stateful components $I_1, \dots, I_M$, where each component $I_j$ implements contract $C_j$ with bounded local verification complexity $T_{\text{down}}(K)$ over local state space $K$, and each consumer $A_j$ depends only on projected views $\Pi_{V_{j,k}}(C_k)$ verified upward against $S$ shattering schedules in time $T_{\text{up}}(S)$. If every boundary verifies a sealed certificate $\mathcal{C}_j$ in constant digest-checking time $T_{\text{cert}} \ll T_{\text{down}}(K)$, then whole-system verification decomposes from monolithic product exploration $O(K^M)$ to additive component verification:
+\[
+\begin{aligned}
+  T_{\text{total}} &\;=\; \sum_{j=1}^{M} \bigl(T_{\text{down}}^{(j)}(K) + T_{\text{up}}^{(j)}(S)\bigr) \;+\; \sum_{e \in E_{\text{bind}}} T_{\text{cert}}, \\
+  \text{with incremental re-composition cost } &\;O(|E_{\text{bind}}| \cdot T_{\text{cert}}).
+\end{aligned}
+\]
+\end{proposition}
+
+\subsection{The Canonical \texttt{warrant-cert v1} Format}
+
+Like \texttt{warrant.capabilities}, \texttt{warrant.cert} avoids JSON's key-ordering ambiguity, number-formatting pitfalls, and lack of native comments. A \texttt{warrant-cert~v1} document is a deterministic UTF-8 LF-terminated ASCII record sequence whose final body line \texttt{cert\_body\_sha256} hashes every preceding byte from \texttt{warrant-cert~v1\textbackslash n} through the last \texttt{proof} line. Listing~\ref{lst:cert} shows the revised certificate shipped in \path{code/packages/typescript/filesystem-memory-implementation/filesystem-memory-implementation.warrant.cert}.
+
+\newif\ifcertificateavailable
+\IfFileExists{../../../packages/typescript/filesystem-memory-implementation/filesystem-memory-implementation.warrant.cert}
+  {\certificateavailabletrue}{\certificateavailablefalse}
+\ifcertificateavailable
+  \lstinputlisting[style=warrantstyle,language=Warrant,basicstyle=\ttfamily\scriptsize,breakatwhitespace=false,caption={Certificate generated by the live implementation and model checks.},label={lst:cert}]{../../../packages/typescript/filesystem-memory-implementation/filesystem-memory-implementation.warrant.cert}
+\else
+  \begin{lstlisting}[style=warrantstyle,caption={Certificate listing supplied with the manuscript source.},label={lst:cert}]
+warrant-cert v1
+  \end{lstlisting}
+\fi
+
+\subsection{Six-Step Sub-Millisecond \texttt{verifyCertificate} Algorithm}
+
+At composition startup (or build time), \texttt{verifyCertificate} validates a sealed \texttt{warrant.cert} using pure FIPS~180-4 SHA-256 without invoking any external solver or test suite:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.15em]
+  \item \textbf{Envelope Integrity (\texttt{VER39\_CERT\_TAMPERED}):} Recomputes SHA-256 over the canonical body prefix and matches \texttt{cert\_body\_sha256}. An edit to the body must match the body hash and the independent audited digest pin.
+  \item \textbf{Artifact Freshness (\texttt{VER39\_DIGEST\_DRIFT}):} Compares \texttt{contract\_sha256}, \texttt{surface\_sha256}, \texttt{test\_kit\_sha256}, and \allowbreak\texttt{implementation\_sha256} against expected digests; editing a single line of implementation or contract source without re-running downward verification invalidates the seal.
+  \item \textbf{Init-Effect Gate (\texttt{VER39\_IMPURE\_INIT}):} Rejects \texttt{init\_effects != none} and records the reviewed implementation\'s initialization declaration.
+  \item \textbf{Coverage \& Evidence Floor (\texttt{VER39\_LADDER\_BELOW\_FLOOR}):} Verifies \texttt{pass} status on \texttt{unit\_vectors}, \texttt{pbt\_properties}, and \texttt{coverage\_fuzz}, and enforces $\text{line\_coverage\_bp} \ge \text{floor\_bp}$ ($100.00\% \ge 95.00\%$) and $\text{branch\_coverage\_bp} \ge \text{floor\_bp}$ ($100.00\% \ge 95.00\%$).
+  \item \textbf{Mandatory CWE Closure (\texttt{VER39\_UNCLOSED\_CWE}):} Confirms every CWE required by the contract (\texttt{CWE-22}, \texttt{176}, \texttt{209}, \texttt{400}, \texttt{1321}) appears with a valid \texttt{closed-by-*} verdict and positive vector count.
+  \item \textbf{DRAT Proof \& Capability Subset Check} (\path{VER39_UNVERIFIED_PROOF}, \path{VER39_VIEW_MISMATCH})\textbf{:} Verifies that every required proof obligation carries \texttt{unsat} and \texttt{drat\_verified=true} with 64-hex program and DRAT proof hashes, and confirms every view operation requested or delegated in \texttt{warrant.capabilities} belongs to \texttt{port\_ops}.
+\end{enumerate}
+
+% =============================================================================
+\section{End-to-End Empirical Evaluation}
+\label{sec:eval}
+% =============================================================================
+
+{\sloppy
+We evaluate our architecture on the complete five-package \texttt{VER39} vertical slice---\texttt{filesystem-contracts} ($99.82\%$ line / $95.70\%$ branch coverage), \texttt{filesystem-test-kit} ($98.31\% / 95.25\%$), \texttt{filesystem-memory-\allowbreak implementation} ($100.00\% / 100.00\%$), \texttt{note-index} ($100.00\% / 96.30\%$), and \texttt{note-index-composition} ($100.00\% / 100.00\%$)---paired with the four-crate Rust \texttt{constraint-vm} stack and standalone CDCL SAT solvers in five host languages. All benchmarks were executed via \path{experiments/run_all_experiments.py} on an Apple Silicon \texttt{arm64} host (\texttt{macOS-26.7.3-arm64}, Node.js~v22, \texttt{rustc --release}, Go~1.24, Python~3.14.4, and Dart~3.x).\par}
+
+\subsection{E1 --- Upward Anti-Hyrum's Law Shattering Efficacy}
+
+We evaluated four \texttt{note-index} caller implementations consuming \texttt{FileSystemReadView} across the 6 mandatory shattering schedules and 64 seeded random schedules (70 runs per caller):
+\begin{itemize}[leftmargin=1.5em,itemsep=0.15em]
+  \item \texttt{compliant\_note\_index}: awaits causal setup, parses Markdown headers structurally (handling optional UTF-8 BOM and CRLF), and canonically sorts indexed results.
+  \item \texttt{hyrum\_readdir\_order\_caller}: omits canonical sorting, silently assuming \texttt{readDir} returns entries in insertion or lexicographic order.
+  \item \texttt{hyrum\_unawaited\_write\_caller}: launches concurrent unawaited \texttt{writeFile} + \texttt{readFile} calls in the same turn, silently assuming synchronous/FIFO mock resolution.
+  \item \texttt{hyrum\_fake\_byte\_offset\_caller}: slices fixed byte offsets \texttt{[2..7]} instead of parsing Markdown headings, silently assuming ASCII LF fixtures without UTF-8 BOM or witness whitespace.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Experiment E1:} Upward anti-Hyrum shattering across 6 mandatory + 64 seeded random schedules (70 schedules total) per caller.}
+\label{tab:e1}
+\vspace{0.35em}
+\resizebox{\textwidth}{!}{%
+\footnotesize
+\begin{tabular}{l c l c c c r}
+\toprule
+\textbf{Caller Subject} & \textbf{Caught?} & \textbf{First Failing Schedule} & \textbf{Mandatory} & \textbf{Random} & \textbf{Total Failed} & \textbf{Time (ms)} \\
+\midrule
+\texttt{compliant\_note\_index} & No & \emph{none (compliant)} & 0/6 & 0/64 & \textbf{0/70} & 2.079 \\
+\texttt{hyrum\_readdir\_order\_caller} & \textbf{Yes} & \texttt{mandatory-lex-fifo-v1} & 2/6 & 19/64 & \textbf{21/70} & 0.928 \\
+\texttt{hyrum\_unawaited\_write\_caller} & \textbf{Yes} & \texttt{mandatory-insertion-latest-first-v0} & 3/6 & 34/64 & \textbf{37/70} & 0.046 \\
+\texttt{hyrum\_fake\_byte\_offset\_caller} & \textbf{Yes} & \texttt{mandatory-lex-fifo-v1} & 4/6 & 45/64 & \textbf{49/70} & 0.032 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:e1} shows that \textbf{3/3 Hyrum-coupled callers are deterministically caught within the 6 mandatory schedules} (and fail across 30\%--70\% of all 70 runs) in under 1\,ms, while \texttt{compliant\_note\_index} passes all 70/70 schedules in 2.079\,ms with zero false positives. Notably, \texttt{TurnLinearizer}'s \texttt{latest\_first} microtask barrier catches \texttt{hyrum\_unawaited\_write\_caller} in 0.046\,ms without a single wall-clock sleep.
+
+\subsection{E2 --- Static and Runtime Capability-Projected Partial Views}
+
+Table~\ref{tab:e2} measures authority reduction across the projected views used by \texttt{note-index} and \texttt{note-index-composition}. Relative to the 6-method \texttt{FileSystem} port, both \texttt{FileSystemReadView} and \texttt{FileSystemWriteSeedView} eliminate 4/6 methods (\textbf{66.7\% authority surface reduction}). We verified 5/5 forbidden static call harnesses (\texttt{writeFile}, \texttt{makeDir}, \texttt{removeFile}, \texttt{stat} on \texttt{FileSystemReadView}, plus \texttt{readFile} on \texttt{FileSystemWriteSeedView}) under \texttt{tsc --noEmit}: all 5/5 were rejected with \texttt{TS2339}. At runtime, all attenuators confirmed \texttt{Object.getPrototypeOf(view) === null}, \texttt{Object.isFrozen(view) === true}, \texttt{undefined} on all ungranted method lookups, and \texttt{TypeError} on dynamic property attachment.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Experiment E2:} Static and runtime enforcement of capability-projected partial views.}
+\label{tab:e2}
+\vspace{0.35em}
+\resizebox{\textwidth}{!}{%
+\footnotesize
+\begin{tabular}{l l c c c c}
+\toprule
+\textbf{Projected View} & \textbf{Exposed Operations} & \textbf{Surface Reduction} & \textbf{Null Proto} & \textbf{Frozen} & \textbf{Ungranted \texttt{undefined}} \\
+\midrule
+\texttt{FileSystemReadView} & \texttt{readDir, readFile} (2/6) & \textbf{66.7\%} & True & True & True \\
+\texttt{FileSystemWriteSeedView} & \texttt{makeDir, writeFile} (2/6) & \textbf{66.7\%} & True & True & True \\
+\texttt{FileSystemSeedView} & \texttt{create} (1/1 factory) & Factory-scoped & True & True & True \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{E3 --- Downward Conformance and Five-Class CWE Mutant Kill Matrix}
+
+To evaluate whether generated downward suites catch realistic implementation vulnerabilities, we tested the compliant \allowbreak\texttt{filesystem-memory-implementation} alongside four targeted security mutants:
+\begin{itemize}[leftmargin=1.5em,itemsep=0.12em]
+  \item \texttt{mutant\_m1\_proto\_store} (\texttt{CWE-1321}): uses a plain \texttt{\{\}} object map and omits prototype-key filtering.
+  \item \texttt{mutant\_m2\_dotdot\_collapse} (\texttt{CWE-22}): normalizes \texttt{".."} segments instead of rejecting path traversal.
+  \item \texttt{mutant\_m3\_error\_path\_echo} (\texttt{CWE-209}): interpolates raw caller path strings directly into the \texttt{FileSystemError} \texttt{message} field.
+  \item \texttt{mutant\_m4\_naive\_overwrite\_quota} (\texttt{CWE-400}): checks $u + |b_{\text{new}}| > Q_{\text{total}}$ without subtracting $|b_{\text{old}}|$ on overwrite.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Experiment E3:} Downward conformance and 5-class CWE security closure matrix across the compliant implementation and four vulnerability mutants (\textbf{100\% mutant kill rate}).}
+\label{tab:e3}
+\vspace{0.35em}
+\resizebox{\textwidth}{!}{%
+\footnotesize
+\begin{tabular}{l l c c c c c c r}
+\toprule
+\textbf{Implementation Subject} & \textbf{Target CWE} & \textbf{Verdict} & \textbf{CWE-22} & \textbf{CWE-176} & \textbf{CWE-209} & \textbf{CWE-400} & \textbf{CWE-1321} & \textbf{Time (ms)} \\
+\midrule
+\texttt{compliant\_memory\_fs} & \emph{None (sealed)} & \textbf{PASS} & PASS & PASS & PASS & PASS & PASS & 19.372 \\
+\texttt{mutant\_m1\_proto\_store} & \texttt{CWE-1321} & \textbf{KILLED} & PASS & PASS & PASS & PASS & \textbf{KILLED} & 23.021 \\
+\texttt{mutant\_m2\_dotdot\_collapse} & \texttt{CWE-22} & \textbf{KILLED} & \textbf{KILLED} & PASS & PASS & PASS & PASS & 14.386 \\
+\texttt{mutant\_m3\_error\_path\_echo} & \texttt{CWE-209} & \textbf{KILLED} & \textbf{KILLED} & PASS & \textbf{KILLED} & PASS & \textbf{KILLED} & 9.742 \\
+\texttt{mutant\_m4\_naive\_overwrite\_quota} & \texttt{CWE-400} & \textbf{KILLED} & PASS & PASS & PASS & \textbf{KILLED} & PASS & 4.427 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:e3} records a \textbf{4/4 mutant kill rate} for the archived evaluation. The \texttt{CWE-209} canary suite and two other suites rejected the error-path echo mutant. The suites check different aspects of the returned errors.
+
+\subsection{E4 --- Compositional Certificate Cutoff (\texttt{warrant.cert} Speedup)}
+
+Table~\ref{tab:e4} reports the archived E4 experiment on the original certificate. It compares the wall-clock cost of running downward verification against an implementation (TypeScript downward suite + \texttt{constraint-vm --release} DRAT discharge of all 3 \textsc{Unsat} obligations) versus verifying the resulting 2{,}405-byte \texttt{warrant.cert} and \texttt{warrant.capabilities} delegation graph inside \texttt{note-index-composition} (500 iterations).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Experiment E4:} Compositional verification cutoff comparing full downward verification against composition-boundary \texttt{warrant.cert} + \texttt{warrant.capabilities} verification.}
+\label{tab:e4}
+\vspace{0.35em}
+\resizebox{\textwidth}{!}{%
+\footnotesize
+\begin{tabular}{l r r l}
+\toprule
+\textbf{Verification Stage} & \textbf{Median (ms)} & \textbf{p99 (ms)} & \textbf{Artifact / Scope} \\
+\midrule
+Downward TS suite (unit + 200 PBT + 256 fuzz + 5 CWEs) & 10.880 & 17.261 & Per implementation change \\
+\texttt{constraint-vm --release} + \texttt{drat-check} (3 \textsc{Unsat} proofs) & 20.964 & --- & Per contract/proof obligation \\
+\textbf{Combined full downward verification cost} & \textbf{31.844} & --- & \textbf{Paid once when sealing leaf} \\
+\midrule
+\textbf{Composer \texttt{warrant.cert} + \texttt{warrant.capabilities} check} & \textbf{0.0845} & \textbf{1.9572} & \textbf{2{,}405-byte cert (\textbf{376.9$\times$ faster})} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+At \textbf{0.0845\,ms (84.5\,$\mu$s) median}, composition-boundary verification achieves a \textbf{376.9$\times$ speedup} for a single leaf component---and scales linearly ($M \times 84.5\,\mu\text{s} < 9\,\text{ms}$ for $M = 100$ sealed packages) while rejecting \textbf{5/5 tamper negative controls} (corrupted body, drifted implementation SHA-256, stale contract SHA-256, missing \texttt{CWE-1321} closure, and widened delegation).
+
+\subsection{E5 --- \texttt{constraint-vm} Proof Discharge and Five-Language Polyglot CNF Replay}
+
+To validate cross-language portability of compiled solver obligations, \texttt{constraint-vm} exported the exact Tseitin/bit-blasted DIMACS CNF of all four filesystem obligations (three \textsc{Unsat} contract theorems and one \textsc{Sat} mutant counterexample query) and replayed them across standalone CDCL SAT solvers implemented natively in five languages in our monorepo: Rust (\texttt{rust/sat-solver}), TypeScript (\texttt{typescript/sat-solver}), Go (\texttt{go/sat-solver}), Python~3.14 (\texttt{python/sat-solver}), and Dart (\texttt{dart/sat-solver}).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Experiment E5:} \texttt{constraint-vm} solving + in-memory \texttt{drat-check} timings alongside 5-language polyglot CDCL SAT replay over identical exported DIMACS CNF obligations (\textbf{100\% verdict agreement} across all 5 languages).}
+\label{tab:e5}
+\vspace{0.35em}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\begin{tabular}{l c r r r r r r r r r r}
+\toprule
+\textbf{Obligation} & \textbf{Verdict} & \textbf{Vars} & \textbf{Clauses} & \textbf{\texttt{cvm} (ms)} & \textbf{\texttt{drat} (ms)} & \textbf{Lemmas} & \textbf{Rust} & \textbf{Dart} & \textbf{TS} & \textbf{Go} & \textbf{Python} \\
+\midrule
+\texttt{qfbv\_overwrite\_quota} & \textsc{Unsat} & 1{,}530 & 4{,}170 & 11.723 & 7.215 & 692 & 5.894 & 9.619 & 19.806 & 18.206 & 120.892 \\
+\texttt{qfbv\_rollback\_atomicity} & \textsc{Unsat} & 1{,}836 & 4{,}941 & 8.728 & 1.620 & 136 & 2.326 & 5.666 & 6.710 & 21.702 & 74.498 \\
+\texttt{qfbool\_error\_exclusivity} & \textsc{Unsat} & 15 & 171 & 0.513 & 0.063 & 6 & 0.020 & 0.098 & 0.068 & 0.052 & 0.846 \\
+\texttt{mutant\_m4\_naive\_quota} & \textsc{Sat} & 473 & 1{,}276 & 0.363 & --- & --- & 0.093 & 0.220 & 0.258 & 0.882 & 4.159 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:e5} records the original five-language replay and demonstrates \textbf{100\% verdict agreement (20/20 runs)} across Rust, Dart, TypeScript, Go, and Python, with native/JIT runtimes replaying 4{,}941-clause bit-blasted bit-vector theorems in 2.3--21.7\,ms and pure interpreted Python completing in 74.5--120.9\,ms with zero native C/C++ bindings.
+
+\subsection{Implementation Status Boundary: Live \texttt{v1} vs.\ Specified Roadmap}
+
+In keeping with strict empirical transparency, Table~\ref{tab:status} separates every capability live, tested, and measured in this \texttt{v1} technical report from broader multi-language and multi-theory extensions specified in companion architecture documents (\texttt{VER34}, \texttt{VER37}, \texttt{VER38}).
+
+\begin{table}[t]
+\centering
+\caption{Strict status boundary separating live, measured \texttt{v1} artifacts (\texttt{VER39}) from specified roadmap extensions (\texttt{VER34}, \texttt{VER37}, \texttt{VER38}).}
+\label{tab:status}
+\vspace{0.35em}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Subsystem} & \textbf{Status in \texttt{v1}} & \textbf{Scope \& Evidence} \\
+\midrule
+\texttt{filesystem.warrant} (\texttt{v2} + \texttt{v1}) & \textbf{Live \& Tested} & Dual \texttt{v2} interface contract + \texttt{v1} algebraic rules passing all \texttt{warrant-grammar} corpus checks. \\
+\texttt{warrant.capabilities} + partial views & \textbf{Live \& Measured} & Parser, \texttt{W3901}--\texttt{W3905} delegation verifier, \texttt{TS2339} static narrowing, frozen null-proto attenuators (TypeScript). \\
+Two-sided anti-Hyrum + 5-CWE kit & \textbf{Live \& Measured} & 70-schedule shattering + \texttt{TurnLinearizer}, 200-trial PBT, 256-mutation fuzz, \texttt{CWE-22/176/209/400/1321} suites (TypeScript). \\
+\texttt{constraint-vm} + \texttt{drat-check} & \textbf{Live \& Measured} & 4 Rust crates hardened (B1--B8 fixed); certified DRAT \textsc{Unsat} for \texttt{QF\_Bool} \& \texttt{QF\_BV}; bounded \texttt{QF\_LIA}; 5-lang DIMACS CNF replay. \\
+\texttt{warrant-cert v1} cutoff & \textbf{Live \& Measured} & Sealed 2{,}405-byte certificate verified in 0.0845\,ms median ($376.9\times$ speedup; 5/5 tamper rejections). \\
+\midrule
+7-language contract/kit codegen & \emph{Specified (\texttt{VER37})} & Automated emitter targeting Rust, Go, Python, Dart, C\#, and C++ from \texttt{v2} ASTs (TypeScript proven end-to-end in \texttt{v1}). \\
+Compact binary \texttt{.cvm} bytecode \& EUF & \emph{Specified (\texttt{VER34})} & Binary \texttt{.cvm} wire format, Congruence Closure (\texttt{QF\_UF}), Nelson--Oppen equality sharing, and native 7-language \texttt{constraint-vm} interpreters. \\
+\texttt{kiln verify} / \texttt{kiln audit-capabilities} & \emph{Specified (\texttt{VER38})} & Repository-wide build-driver integration enforcing \texttt{warrant.capabilities} and \texttt{warrant.cert} across every monorepo target. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =============================================================================
+\section{Threats to Validity, Limitations, and Two-Paper Roadmap}
+\label{sec:discussion}
+% =============================================================================
+
+\paragraph{Threats to Validity and Current Limitations.}
+First, regarding \emph{external validity}, our end-to-end vertical slice evaluates one rich stateful domain contract (\texttt{filesystem} with hierarchical paths, byte/entry quotas, async operations, and five CWE classes) and one consumer/composition pair (\texttt{note-index}); validating generality across network protocols, concurrent caches, and cryptographic keystores requires expanding the contract corpus. Second, regarding \emph{bit-width bounding}, our \texttt{QF\_BV} obligations use 16-bit bit-vectors (\texttt{BitVec(16)}) rather than 64-bit integers so bit-blasted CDCL proofs finish in $\sim$10\,ms; while arithmetic conservation laws over linear addition/subtraction generalize structurally across widths when overflow guards are explicit, scaling to 64-bit nonlinear bit-vector arithmetic will benefit from word-level preprocessing and LRAT~\cite{cruzfilipe2017lrat} proof checking. Third, \texttt{warrant.cert} currently uses SHA-256 content digests audited inside version control; cross-organization package registries will additionally require Ed25519/Sigstore detached signatures over \texttt{cert\_body\_sha256}. Finally, our pure-Rust CDCL engine targets \emph{embeddable, zero-C++-TCB package obligation discharge} (thousands of variables in milliseconds), not competing head-to-head with industrial C++ solvers like Bitwuzla~\cite{niemetz2023bitwuzla} or cvc5~\cite{barbosa2022cvc5} on million-clause hardware model-checking benchmarks.
+
+\paragraph{Downstream Research Roadmap.}
+This flagship technical report establishes the unified conceptual architecture and end-to-end proving benchmark. Ongoing work bifurcates along two specialized tracks:
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.2em]
+  \item \textbf{Software Engineering \& Security Track (Capability-Sliced Behavioral Contracts):} Expanding \texttt{Warrant~v2} code generation across all seven target languages (\texttt{VER37}), scaling the CWE taxonomy to 15+ weakness classes (including deserialization, SSRF, and timing side-channel contracts), and conducting an empirical agent-assisted leaf-sealing study across legacy open-source packages.
+  \item \textbf{Formal Methods \& Solver Architecture Track (The Certifying \texttt{constraint-vm}):} Finalizing the compact binary \texttt{.cvm} bytecode specification (\texttt{VER34}), adding Congruence Closure (\texttt{QF\_UF}), array axioms (\texttt{QF\_AX}), and Nelson--Oppen theory combination with LRAT/Alethe proof certificates~\cite{cruzfilipe2017lrat,andreotti2023carcara}, and benchmarking native \texttt{constraint-vm} bytecode runtimes across all seven host languages against Z3, cvc5, and Bitwuzla on SMT-LIB obligations.
+\end{enumerate}
+
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =============================================================================
+
+Scaling formal verification to everyday software packages does not require verifying an entire application as one monolithic SMT formula, nor rewriting production systems in single-language proof assistants. By combining \textbf{Warrant~v2} capability-projected partial interface views (\texttt{warrant.capabilities}), \textbf{two-sided Hyrum-shattering and CWE-closing test kits}, an embeddable DRAT-certifying \textbf{\texttt{constraint-vm}}, and sub-millisecond \textbf{\texttt{warrant.cert}} compositional certificates ($0.0845\,\text{ms}$, a $376.9\times$ cutoff), verification decomposes cleanly along least-authority package boundaries---allowing existing codebases to be hardened and formally sealed one leaf package at a time.
+
+\IfFileExists{references.bib}{\bibliographystyle{plain}\bibliography{references}}{}
+
+\end{document}
