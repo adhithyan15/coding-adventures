@@ -5,6 +5,11 @@ among a fixed set of values. `find` uses path compression, and `union` uses
 union by size. Their combined amortized cost is O(α(n)) per operation; setup is
 O(n) time and space.
 
+`membersOf(element)` returns a detached, shallow-frozen snapshot of that
+element's component in constructor order. It validates the key immediately;
+later unions cannot change the returned array. Scanning costs O(n α(n))
+union-find work and produces a result of k members using O(k) array space.
+
 ## Example
 
 ```ts
