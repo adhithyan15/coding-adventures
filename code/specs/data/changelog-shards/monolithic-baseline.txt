@@ -1397,7 +1397,6 @@ code/packages/go/nand-slc-string
 code/packages/go/nand-word-line-byte
 code/packages/go/nand-word-line-program
 code/packages/go/network-stack
-code/packages/go/neural-framework
 code/packages/go/nib-compiler
 code/packages/go/nib-ir-compiler
 code/packages/go/nib-jvm-compiler
