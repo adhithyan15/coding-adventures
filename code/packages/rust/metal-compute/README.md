@@ -101,3 +101,10 @@ Tests require a real Metal GPU (macOS machine):
 ```sh
 cargo test -p metal-compute -- --nocapture
 ```
+
+## Allocation telemetry
+
+`MetalDevice::current_allocated_size` and `MetalBuffer::allocated_size` read
+Metal's device and resource allocation properties through their existing
+native handles. Callers receive `None` when the property is unavailable.
+Device totals can include resources outside an executor's managed buffers.

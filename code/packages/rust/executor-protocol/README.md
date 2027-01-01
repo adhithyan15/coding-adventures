@@ -203,3 +203,10 @@ Reserved for future versions:
   etc., each in its own crate
 
 See spec MX03 §"Out of scope" for the migration plan.
+
+## Executor scratch backing
+
+The optional `buffer_pool` module provides bounded ownership and telemetry
+for local synchronous executors. Its retention policy acts on backing objects
+after release. It does not change protocol frames or the separate local release
+settlement contract. See the [scratch reuse spec](../../../specs/MX04-executor-scratch-buffer-reuse.md).

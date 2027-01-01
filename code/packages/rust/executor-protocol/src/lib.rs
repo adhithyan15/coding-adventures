@@ -40,6 +40,7 @@
 
 #![warn(rust_2018_idioms)]
 
+pub mod buffer_pool;
 mod frame;
 mod messages;
 mod wire;

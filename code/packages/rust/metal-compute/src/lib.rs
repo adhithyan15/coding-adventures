@@ -130,7 +130,7 @@ mod apple {
     use objc_bridge::{
         Id, MTLSize, MTL_RESOURCE_OPTIONS_DEFAULT, NIL,
         MTLCreateSystemDefaultDevice,
-        msg, msg_ptr, msg_u64,
+        msg, msg_bool, msg_ptr, msg_u64,
         cfstring, sel, release, retain,
         CFRelease,
     };
@@ -142,6 +142,20 @@ mod apple {
     impl Drop for AutoRelease {
         fn drop(&mut self) {
             unsafe { release(self.0) };
+        }
+    }
+
+    // Both counters are NSUInteger properties introduced alongside each other.
+    // Ask the existing native object before sending a selector unavailable on older systems.
+    fn allocation_size_property(object: Id, name: &str) -> Option<usize> {
+        unsafe {
+            let property = sel(name);
+            if !msg_bool!(object, "respondsToSelector:", property) {
+                return None;
+            }
+            let read: unsafe extern "C" fn(Id, objc_bridge::Sel) -> usize =
+                ::std::mem::transmute(objc_bridge::objc_msgSend as *const ());
+            Some(read(object, property))
         }
     }
 
@@ -180,6 +194,12 @@ mod apple {
                 }
                 Ok(MetalDevice { device })
             }
+        }
+
+        /// Current allocated bytes reported for this device by Metal.
+        /// The total may include resources outside the caller's buffer store.
+        pub fn current_allocated_size(&self) -> Option<usize> {
+            allocation_size_property(self.device, "currentAllocatedSize")
         }
 
         /// Allocate a shared-memory buffer of `len` bytes.
@@ -347,6 +367,11 @@ mod apple {
         /// Byte length of the buffer.
         pub fn len(&self) -> usize {
             self.len
+        }
+
+        /// Driver-reported backing bytes of this MTLResource.
+        pub fn allocated_size(&self) -> Option<usize> {
+            allocation_size_property(self.buffer, "allocatedSize")
         }
 
         /// Returns `true` when the buffer holds no bytes.
@@ -786,6 +811,10 @@ pub struct MetalDevice;
 impl MetalDevice {
     pub fn new() -> Result<Self, MetalError> {
         Err(MetalError::NotSupported)
+    }
+
+    pub fn current_allocated_size(&self) -> Option<usize> {
+        None
     }
 }
 

@@ -47,6 +47,7 @@ use compute_ir::{BufferId, KernelId};
 use executor_protocol::{
     BackendProfile, ErrorCode, ExecutorRequest, ExecutorResponse, LocalTransport,
 };
+use executor_protocol::buffer_pool::{BufferPoolLimits, BufferPoolStats};
 use matrix_runtime::Runtime;
 use std::sync::{Arc, Mutex};
 
@@ -134,15 +135,41 @@ struct State {
 impl CpuExecutor {
     /// Construct a fresh CPU executor with empty state.
     pub fn new() -> Self {
+        Self::with_buffer_store(BufferStore::new())
+    }
+
+    /// Opt into bounded reuse by the synchronous CPU endpoint.
+    pub fn new_with_buffer_pool(limits: BufferPoolLimits) -> Result<Self, String> {
+        Ok(Self::with_buffer_store(BufferStore::pooled(limits)?))
+    }
+
+    fn with_buffer_store(buffers: BufferStore) -> Self {
         CpuExecutor {
             state: Mutex::new(State {
-                buffers: BufferStore::new(),
+                buffers,
                 kernels: std::collections::HashMap::new(),
                 specialised: SpecialisedTable::new(),
                 next_buffer: 1,
                 compute_observer: None,
             }),
         }
+    }
+
+    pub fn buffer_pool_stats(&self) -> Option<BufferPoolStats> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .buffers
+            .stats()
+    }
+
+    /// Discard all cached backing while preserving live buffer IDs.
+    pub fn clear_retained_buffers(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .buffers
+            .clear_retained();
     }
 
     /// Observe Compute operation boundaries during ordinary graph dispatch.
@@ -257,8 +284,17 @@ impl CpuExecutor {
             ExecutorRequest::AllocBuffer { bytes } => {
                 let id = BufferId(s.next_buffer);
                 s.next_buffer += 1;
-                s.buffers.alloc(id, bytes as usize);
-                ExecutorResponse::BufferAllocated { buffer: id }
+                let result = usize::try_from(bytes)
+                    .map_err(|_| "allocation extent exceeds usize".to_string())
+                    .and_then(|bytes| s.buffers.try_alloc(id, bytes));
+                match result {
+                    Ok(()) => ExecutorResponse::BufferAllocated { buffer: id },
+                    Err(message) => ExecutorResponse::Error {
+                        code: ErrorCode::OUT_OF_MEMORY,
+                        message,
+                        job_id: None,
+                    },
+                }
             }
 
             ExecutorRequest::UploadBuffer {

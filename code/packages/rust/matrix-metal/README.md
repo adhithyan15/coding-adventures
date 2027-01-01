@@ -129,3 +129,12 @@ The crate is `matrix-metal` to fit the executor naming family
 The matrix execution layer's narrow waist means each new executor is
 just one more crate at this level — no spec changes, no IR changes,
 no protocol changes.
+
+## Optional eager scratch reuse
+
+Construct `MetalExecutor::new_with_buffer_pool` with explicit requested-byte
+and buffer-count limits. Reuse follows eager command completion. Inspect
+`buffer_pool_stats` for owned buffer counters and
+`metal_current_allocated_bytes` for the device's optional allocation reading.
+`clear_retained_buffers` drops cached backing. The normal constructor continues
+to use direct allocation. See the [scratch reuse spec](../../../specs/MX04-executor-scratch-buffer-reuse.md).

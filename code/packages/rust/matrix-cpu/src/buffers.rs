@@ -13,32 +13,63 @@
 //!   malicious or buggy runtime should fail cleanly.
 
 use compute_ir::BufferId;
-use std::collections::HashMap;
+use executor_protocol::buffer_pool::{BufferPoolLimits, BufferPoolStats, BufferStorage};
 
 /// Map of [`BufferId`] → owned bytes.  V1 stores buffers as a
 /// `HashMap<BufferId, Vec<u8>>` for simplicity; if profiling shows
 /// hash overhead matters we can switch to a `Vec`-indexed slot map.
 pub struct BufferStore {
-    buffers: HashMap<BufferId, Vec<u8>>,
+    buffers: BufferStorage<Vec<u8>>,
 }
 
 impl BufferStore {
     pub fn new() -> Self {
         BufferStore {
-            buffers: HashMap::new(),
+            buffers: BufferStorage::new(),
         }
+    }
+
+    pub(crate) fn pooled(limits: BufferPoolLimits) -> Result<Self, String> {
+        Ok(Self {
+            buffers: BufferStorage::pooled(limits)?,
+        })
+    }
+
+    pub(crate) fn stats(&self) -> Option<BufferPoolStats> {
+        self.buffers.stats()
+    }
+
+    pub(crate) fn clear_retained(&mut self) {
+        self.buffers.clear_retained();
     }
 
     /// Allocate a fresh zero-filled buffer of the given size.  If the
     /// buffer already exists at that id, replace it (this matches
     /// real GPU behaviour where the executor decides the BufferId).
     pub fn alloc(&mut self, id: BufferId, bytes: usize) {
-        self.buffers.insert(id, vec![0u8; bytes]);
+        self.try_alloc(id, bytes).expect("CPU buffer allocation failed");
+    }
+
+    /// Fallible allocation for endpoints that accept explicit pool limits.
+    pub fn try_alloc(&mut self, id: BufferId, bytes: usize) -> Result<(), String> {
+        let pooled = self.buffers.is_pooled();
+        self.buffers.allocate(id, bytes, |size| {
+            let buffer = if pooled {
+                let mut buffer = Vec::new();
+                buffer.try_reserve_exact(size).map_err(|error| error.to_string())?;
+                buffer.resize(size, 0);
+                buffer
+            } else {
+                vec![0; size]
+            };
+            let capacity = buffer.capacity();
+            Ok((buffer, capacity))
+        }, |buffer| buffer.fill(0))
     }
 
     /// Free a buffer.  Idempotent — freeing an unknown id is a no-op.
     pub fn free(&mut self, id: BufferId) {
-        self.buffers.remove(&id);
+        self.buffers.free(id);
     }
 
     /// Write bytes into a buffer starting at `offset`.  Returns
@@ -47,7 +78,7 @@ impl BufferStore {
     pub fn write(&mut self, id: BufferId, offset: usize, data: &[u8]) -> Result<(), String> {
         let buf = self
             .buffers
-            .get_mut(&id)
+            .get_mut(id)
             .ok_or_else(|| format!("buffer {} not found", id.0))?;
         let end = offset
             .checked_add(data.len())
@@ -69,7 +100,7 @@ impl BufferStore {
     pub fn read(&self, id: BufferId, offset: usize, len: usize) -> Result<Vec<u8>, String> {
         let buf = self
             .buffers
-            .get(&id)
+            .get(id)
             .ok_or_else(|| format!("buffer {} not found", id.0))?;
         let end = offset
             .checked_add(len)
@@ -89,7 +120,7 @@ impl BufferStore {
     /// unknown.
     pub fn get(&self, id: BufferId) -> Result<&[u8], String> {
         self.buffers
-            .get(&id)
+            .get(id)
             .map(|v| v.as_slice())
             .ok_or_else(|| format!("buffer {} not found", id.0))
     }
@@ -97,14 +128,14 @@ impl BufferStore {
     /// Borrow a whole buffer mutably.
     pub fn get_mut(&mut self, id: BufferId) -> Result<&mut [u8], String> {
         self.buffers
-            .get_mut(&id)
+            .get_mut(id)
             .map(|v| v.as_mut_slice())
             .ok_or_else(|| format!("buffer {} not found", id.0))
     }
 
     /// True iff the store has an entry for `id`.
     pub fn contains(&self, id: BufferId) -> bool {
-        self.buffers.contains_key(&id)
+        self.buffers.contains(id)
     }
 
     /// Number of buffers currently held.

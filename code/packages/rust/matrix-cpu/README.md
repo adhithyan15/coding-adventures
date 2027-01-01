@@ -124,3 +124,12 @@ Only the upstream matrix-execution-layer crates as path deps.
 Buffer-store bounds-checks every read and write with `checked_add`.
 Dispatch validates every op's inputs and returns `Err` on missing
 buffers, wrong sizes, or out-of-range indices rather than panicking.
+
+## Optional scratch reuse
+
+Construct `CpuExecutor::new_with_buffer_pool` with explicit requested-byte
+and buffer-count limits to retain released exact-size backing across graph
+calls. Each reused backing is zeroed before it becomes visible. Inspect
+`buffer_pool_stats` or release cached backing with `clear_retained_buffers`.
+The normal constructor continues to use direct allocation. See the
+[scratch reuse spec](../../../specs/MX04-executor-scratch-buffer-reuse.md).

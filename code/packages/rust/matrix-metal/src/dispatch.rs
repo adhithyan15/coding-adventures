@@ -64,7 +64,8 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
     for (op_idx, pop) in graph.ops.iter().enumerate() {
         match pop {
             PlacedOp::Alloc { residency: r, bytes } => {
-                ctx.buffers.alloc(ctx.device, r.buffer, *bytes as usize)?;
+                let bytes = usize::try_from(*bytes).map_err(|_| "allocation extent exceeds usize")?;
+                ctx.buffers.alloc(ctx.device, r.buffer, bytes)?;
             }
             PlacedOp::Free { residency: r } => {
                 ctx.buffers.free(r.buffer);

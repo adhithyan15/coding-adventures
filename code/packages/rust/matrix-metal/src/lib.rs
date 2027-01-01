@@ -59,6 +59,7 @@ use compute_ir::ExecutorId;
 use executor_protocol::{
     BackendProfile, ErrorCode, ExecutorRequest, ExecutorResponse, LocalTransport,
 };
+use executor_protocol::buffer_pool::{BufferPoolLimits, BufferPoolStats};
 use matrix_runtime::Runtime;
 #[cfg(target_vendor = "apple")]
 use executor_protocol::OpTiming;
@@ -200,7 +201,19 @@ impl MetalExecutor {
     /// running on a Mac with no GPU at all, or in a VM without GPU
     /// passthrough).
     pub fn new() -> Result<Self, String> {
+        Self::with_buffer_store(BufferStore::new())
+    }
+
+    /// Opt into bounded reuse with the pinned synchronous Metal dispatcher.
+    pub fn new_with_buffer_pool(limits: BufferPoolLimits) -> Result<Self, String> {
+        Self::with_buffer_store(BufferStore::pooled(limits)?)
+    }
+
+    fn with_buffer_store(buffers: BufferStore) -> Result<Self, String> {
         let device = MetalDevice::new().map_err(|e| format!("MetalDevice::new: {:?}", e))?;
+        if buffers.is_pooled() && device.current_allocated_size().is_none() {
+            return Err("Metal scratch pool requires allocation telemetry".into());
+        }
         let queue = device.command_queue();
 
         // Compile the kernel library once.
@@ -224,13 +237,40 @@ impl MetalExecutor {
             state: Mutex::new(State {
                 device,
                 queue,
-                buffers: BufferStore::new(),
+                buffers,
                 pipelines,
                 specialised: SpecialisedTable::new(),
                 next_buffer: 1,
                 our_id: ExecutorId(u32::MAX),
             }),
         })
+    }
+
+    pub fn buffer_pool_stats(&self) -> Option<BufferPoolStats> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .buffers
+            .stats()
+    }
+
+    /// Discard cached backing after all earlier native commands have completed.
+    pub fn clear_retained_buffers(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .buffers
+            .clear_retained();
+    }
+
+    /// Device-reported process-wide allocation, separate from pool-owned backing.
+    pub fn metal_current_allocated_bytes(&self) -> Option<u64> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .device
+            .current_allocated_size()
+            .map(|bytes| bytes as u64)
     }
 
     /// **MX05 Phase 4.2.**  Install a specialised kernel closure under
@@ -487,7 +527,10 @@ impl MetalExecutor {
                 let State {
                     buffers, device, ..
                 } = &mut *s;
-                if let Err(e) = buffers.alloc(device, id, bytes as usize) {
+                let result = usize::try_from(bytes)
+                    .map_err(|_| "allocation extent exceeds usize".to_string())
+                    .and_then(|bytes| buffers.alloc(device, id, bytes));
+                if let Err(e) = result {
                     return ExecutorResponse::Error {
                         code: ErrorCode::OUT_OF_MEMORY,
                         message: format!("AllocBuffer: {}", e),
@@ -678,6 +721,20 @@ pub struct MetalExecutor;
 impl MetalExecutor {
     pub fn new() -> Result<Self, String> {
         Err("matrix-metal: this platform is not Apple; no Metal device available".to_string())
+    }
+
+    pub fn new_with_buffer_pool(_limits: BufferPoolLimits) -> Result<Self, String> {
+        Self::new()
+    }
+
+    pub fn buffer_pool_stats(&self) -> Option<BufferPoolStats> {
+        None
+    }
+
+    pub fn clear_retained_buffers(&self) {}
+
+    pub fn metal_current_allocated_bytes(&self) -> Option<u64> {
+        None
     }
 
     pub fn handle(&self, _req: ExecutorRequest) -> ExecutorResponse {

@@ -11,35 +11,67 @@ use compute_ir::BufferId;
 #[cfg(target_vendor = "apple")]
 use metal_compute::{MetalBuffer, MetalDevice, MetalError};
 #[cfg(target_vendor = "apple")]
-use std::collections::HashMap;
+use executor_protocol::buffer_pool::{BufferPoolLimits, BufferPoolStats, BufferStorage};
 
 #[cfg(target_vendor = "apple")]
 pub struct BufferStore {
-    buffers: HashMap<BufferId, MetalBuffer>,
+    buffers: BufferStorage<MetalBuffer>,
 }
 
 #[cfg(target_vendor = "apple")]
 impl BufferStore {
     pub fn new() -> Self {
         BufferStore {
-            buffers: HashMap::new(),
+            buffers: BufferStorage::new(),
         }
+    }
+
+    pub(crate) fn pooled(limits: BufferPoolLimits) -> Result<Self, String> {
+        Ok(Self {
+            buffers: BufferStorage::pooled(limits)?,
+        })
+    }
+
+    pub(crate) fn is_pooled(&self) -> bool {
+        self.buffers.is_pooled()
+    }
+
+    pub(crate) fn stats(&self) -> Option<BufferPoolStats> {
+        self.buffers.stats()
+    }
+
+    pub(crate) fn clear_retained(&mut self) {
+        self.buffers.clear_retained();
     }
 
     /// Allocate a fresh zero-initialised buffer at `id` of `bytes`
     /// bytes.  Replaces any existing buffer at that id (matches
     /// matrix-cpu's semantics).
     pub fn alloc(&mut self, device: &MetalDevice, id: BufferId, bytes: usize) -> Result<(), String> {
-        let buf = device
-            .alloc(bytes)
-            .map_err(|e: MetalError| format!("alloc {} bytes: {:?}", bytes, e))?;
-        self.buffers.insert(id, buf);
-        Ok(())
+        let pooled = self.buffers.is_pooled();
+        self.buffers.allocate(id, bytes, |size| {
+            let mut buffer = device.alloc(size)
+                .map_err(|e: MetalError| format!("alloc {} bytes: {:?}", size, e))?;
+            if !pooled {
+                return Ok((buffer, 0));
+            }
+            // Shared storage is CPU-visible. The pinned queue has no outstanding work here.
+            if size != 0 {
+                buffer.as_slice_mut().fill(0);
+            }
+            let allocated = buffer.allocated_size()
+                .ok_or_else(|| "Metal buffer allocation size is unavailable".to_string())?;
+            Ok((buffer, allocated))
+        }, |buffer| {
+            if !buffer.is_empty() {
+                buffer.as_slice_mut().fill(0);
+            }
+        })
     }
 
     /// Free a buffer.  Idempotent.
     pub fn free(&mut self, id: BufferId) {
-        self.buffers.remove(&id);
+        self.buffers.free(id);
     }
 
     /// Write bytes into a buffer at offset 0.  Errors if the buffer
@@ -47,7 +79,7 @@ impl BufferStore {
     pub fn write(&mut self, id: BufferId, offset: usize, data: &[u8]) -> Result<(), String> {
         let buf = self
             .buffers
-            .get_mut(&id)
+            .get_mut(id)
             .ok_or_else(|| format!("buffer {} not found", id.0))?;
         let end = offset
             .checked_add(data.len())
@@ -69,7 +101,7 @@ impl BufferStore {
     pub fn read(&self, id: BufferId, offset: usize, len: usize) -> Result<Vec<u8>, String> {
         let buf = self
             .buffers
-            .get(&id)
+            .get(id)
             .ok_or_else(|| format!("buffer {} not found", id.0))?;
         let end = offset
             .checked_add(len)
@@ -88,12 +120,12 @@ impl BufferStore {
     /// Borrow a buffer immutably by id.
     pub fn get(&self, id: BufferId) -> Result<&MetalBuffer, String> {
         self.buffers
-            .get(&id)
+            .get(id)
             .ok_or_else(|| format!("buffer {} not found", id.0))
     }
 
     pub fn contains(&self, id: BufferId) -> bool {
-        self.buffers.contains_key(&id)
+        self.buffers.contains(id)
     }
 }
 

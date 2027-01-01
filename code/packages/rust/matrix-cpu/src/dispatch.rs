@@ -106,7 +106,7 @@ pub fn run(
         // bytes exceed the stale buffer's length.  Unconditionally
         // reallocating is cheap (it's just a `Vec::new()` on the
         // host) and matches matrix-metal's behaviour.
-        buffers.alloc(c.residency.buffer, c.bytes.len());
+        buffers.try_alloc(c.residency.buffer, c.bytes.len())?;
         buffers.write(c.residency.buffer, 0, &c.bytes)?;
     }
 
@@ -118,7 +118,8 @@ pub fn run(
                 residency: r,
                 bytes,
             } => {
-                buffers.alloc(r.buffer, *bytes as usize);
+                let bytes = usize::try_from(*bytes).map_err(|_| "allocation extent exceeds usize")?;
+                buffers.try_alloc(r.buffer, bytes)?;
             }
             PlacedOp::Free { residency: r } => {
                 buffers.free(r.buffer);
@@ -135,7 +136,8 @@ pub fn run(
                 // our local store.
                 let src_bytes = buffers.read(src.buffer, 0, *bytes as usize)?;
                 if !buffers.contains(dst.buffer) {
-                    buffers.alloc(dst.buffer, *bytes as usize);
+                    let bytes = usize::try_from(*bytes).map_err(|_| "allocation extent exceeds usize")?;
+                    buffers.try_alloc(dst.buffer, bytes)?;
                 }
                 buffers.write(dst.buffer, 0, &src_bytes)?;
                 residency.insert(*tensor, *dst);
@@ -542,7 +544,7 @@ fn exec_compute(buffers: &mut BufferStore, graph: &ComputeGraph, op: &Op) -> Res
                 .ok_or_else(|| format!("constant index {} out of range", constant))?;
             let out_residency = lookup_residency(graph, *output)?;
             if !buffers.contains(out_residency.buffer) {
-                buffers.alloc(out_residency.buffer, c.bytes.len());
+                buffers.try_alloc(out_residency.buffer, c.bytes.len())?;
             }
             buffers.write(out_residency.buffer, 0, &c.bytes)?;
             Ok(())
@@ -801,7 +803,7 @@ fn reduce_op(
     let _ = output;
     let out_residency = lookup_residency(graph, output)?;
     if !buffers.contains(out_residency.buffer) {
-        buffers.alloc(out_residency.buffer, out_bytes.len());
+        buffers.try_alloc(out_residency.buffer, out_bytes.len())?;
     }
     buffers.write(out_residency.buffer, 0, &out_bytes)?;
     Ok(())
