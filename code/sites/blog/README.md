@@ -243,8 +243,27 @@ frontmatter.
 
 `.github/workflows/deploy-blog.yml` runs `npm run build:clean` for relevant pull
 requests and for every push to `main` that touches this directory or a runtime
-dependency. Main-branch builds then publish `dist/blog/` to the `gh-pages`
-branch under `blog/`.
+dependency. Main-branch builds then publish `dist/blog/` and `dist/terminal/`
+to the `gh-pages` branch under `blog/` and `terminal/`.
+
+The build job is read-only and uploads the Forme deploy input as an artifact.
+The job that can write to the repository runs no npm: it publishes the artifact
+with `code/scripts/deploy_forme_pages.py`, which may only touch those two
+directories. `npm run deploy` still works for a manual publish, but CI does not
+use it. A new top-level output directory needs a matching `--allow` in the
+workflow.
+
+Each publish also records the workflow file and run number in
+`.forme/publish-order/blog.json` on `gh-pages`, so that a re-run of an older
+run is skipped with a warning instead of rolling the site back:
+
+- Every run therefore commits to `gh-pages` and triggers a Pages build.
+- To roll the site back, revert on `main`.
+- Re-runs of runs created before the publisher was introduced use the old
+  workflow, which has no such guard.
+- After renaming the workflow file, or renaming or transferring the repository,
+  delete that record on `gh-pages`; until then the deploy fails.
+
 The live URL is
 [adhithyan15.github.io/coding-adventures/blog/](https://adhithyan15.github.io/coding-adventures/blog/).
 

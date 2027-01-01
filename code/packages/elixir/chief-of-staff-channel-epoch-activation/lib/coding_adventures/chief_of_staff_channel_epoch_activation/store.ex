@@ -177,6 +177,13 @@ defmodule CodingAdventures.ChiefOfStaffChannelEpochActivation.Store do
   this loop's put conflicts, reloads, and rebuilds against E+1. If this wins,
   activation observes the pending header and reports `pending_append`.
   Encryption never falls back to an old epoch and never invents a missing key.
+
+  The channel holds at most one pending reservation. Keep the returned header:
+  if this publish is given up, or fails part way, release it with
+  `abandon_pending_at(store, reservation.header.sequence)`. Never recover with
+  the unconditional `abandon_pending/1`. This Elixir port has no commit step of
+  its own, so whoever writes the message does so at the header's sequence;
+  before publishing a payload again, check the message slot at that sequence.
   """
   def reserve_publish_using_active_epoch(
         %__MODULE__{} = store,
@@ -194,12 +201,41 @@ defmodule CodingAdventures.ChiefOfStaffChannelEpochActivation.Store do
   end
 
   @doc """
-  Clear an in-flight reservation without publishing, releasing the CAS so a
-  blocked activation can proceed. The sequence is not rewound — D18P sequences
-  are append-only, so the abandoned slot simply stays empty.
+  Clear whatever reservation is pending, releasing the CAS so a blocked
+  activation can proceed. The sequence is not rewound — D18P sequences are
+  append-only, so the abandoned sequence stays consumed. Returns the abandoned
+  header, or `nil` when nothing was pending.
+
+  Unsafe for recovery: it cannot tell whose reservation it clears. A caller
+  cleaning up after its own failed publish can, by the time this runs, clear
+  another writer's newer reservation, which that writer then loses. Use
+  `abandon_pending_at/2` for recovery, and this only when no other writer can
+  exist.
   """
   def abandon_pending(%__MODULE__{} = store),
-    do: abandon_loop(store, Epoch.max_epoch_cas_attempts())
+    do: abandon_loop(store, fn _pending -> true end, Epoch.max_epoch_cas_attempts())
+
+  @doc """
+  Clear the pending reservation only if it is at `sequence`. Returns `true` if
+  it did, `false` otherwise.
+
+  This is the recovery path for a caller that holds the header it reserved.
+  Sequences are never reused, so the sequence names exactly one reservation:
+
+      pending reservation    effect      returns
+      at sequence            cleared     true
+      at another sequence    untouched   false
+      none                   untouched   false
+
+  `next_sequence` is preserved. `false` does not mean "not published": check the
+  message slot at your sequence before publishing again. A `sequence` that is
+  not a u64 integer is refused with `corrupt_record`.
+  """
+  def abandon_pending_at(%__MODULE__{} = store, sequence) do
+    Epoch.require_u64!(sequence)
+    matches? = fn pending -> pending.sequence == sequence end
+    abandon_loop(store, matches?, Epoch.max_epoch_cas_attempts()) != nil
+  end
 
   @doc "Load the immutable public plan for an epoch, or nil."
   def activation_plan(%__MODULE__{} = store, new_epoch) do
@@ -518,18 +554,23 @@ defmodule CodingAdventures.ChiefOfStaffChannelEpochActivation.Store do
     end
   end
 
-  defp abandon_loop(_store, 0), do: Epoch.fail!("concurrent_update")
+  # The one bounded CAS loop behind both abandon operations. `matches?` is asked
+  # again on every attempt: losing the CAS means the state changed, possibly to
+  # hold a different reservation.
+  defp abandon_loop(_store, _matches?, 0), do: Epoch.fail!("concurrent_update")
 
-  defp abandon_loop(store, remaining) do
+  defp abandon_loop(store, matches?, remaining) do
     record = state_record(store)
     if is_nil(record), do: Epoch.fail!("not_initialized")
     current = decode_v2_state_record(store, record)
 
-    case current.pending_header do
-      nil ->
+    pending = current.pending_header
+
+    cond do
+      is_nil(pending) or not matches?.(pending) ->
         nil
 
-      pending ->
+      true ->
         updated = Epoch.with_pending!(current, store.channel_id, current.next_sequence)
 
         try do
@@ -545,7 +586,7 @@ defmodule CodingAdventures.ChiefOfStaffChannelEpochActivation.Store do
 
           pending
         rescue
-          StorageConflictError -> abandon_loop(store, remaining - 1)
+          StorageConflictError -> abandon_loop(store, matches?, remaining - 1)
         end
     end
   end

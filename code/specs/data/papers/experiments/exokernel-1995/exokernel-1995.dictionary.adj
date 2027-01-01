@@ -1,0 +1,18 @@
+% Generated from synthetic report sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0; no source text is evidence.
+dictionary exokernel_cache_vocab {
+    define lru_scan_misses : finding
+    define hinted_scan_misses : finding
+    define scan_misses_saved : finding
+    define lru_harm_trace_misses : finding
+    define hinted_harm_trace_misses : finding
+    define stale_hints_extra_misses : finding
+    define scan_tie_lru_misses : finding
+    define scan_tie_hinted_misses : finding
+    define scan_tie_misses_saved : finding
+    define dropped_tagged_read_matched_bytes : finding
+    define skipped_promotion_final_b_hit : finding
+    define complete_matrix_semantic_truth : finding
+    define hints_never_increase_misses : hypothesis
+    define stale_hints_harm_reuse : hypothesis
+    define cap_two_scan_has_equal_misses : hypothesis
+}

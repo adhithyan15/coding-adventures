@@ -6,8 +6,8 @@ use board_vm_protocol::{
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
     ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
-    FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
+    RunReportHeader, RunStatus, Value, CAP_FLAG_BYTECODE_CALLABLE, FLAG_IS_ERROR_RESPONSE,
+    FLAG_IS_RESPONSE, FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +154,53 @@ pub struct BoardDescriptorInfo {
     pub max_handles: u8,
     pub supports_store_program: bool,
     pub capabilities: Vec<CapabilityInfo>,
+}
+
+/// Why the advertised descriptor cannot satisfy a bytecode call requirement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapabilityRequirementError {
+    Missing { id: u16 },
+    Ambiguous { id: u16 },
+    NotCallable { id: u16, flags: u16 },
+    VersionMismatch { id: u16, expected: u8, actual: u8 },
+}
+
+impl BoardDescriptorInfo {
+    /// Find the unique advertised bytecode capability at the requested version.
+    ///
+    /// Count every row with this ID before checking the flags and version, so
+    /// a matching row cannot hide a conflicting advertisement. The raw report
+    /// remains available unchanged. This lookup checks only the advertisement.
+    pub fn require_callable(
+        &self,
+        id: u16,
+        version: u8,
+    ) -> Result<&CapabilityInfo, CapabilityRequirementError> {
+        let mut matching = self
+            .capabilities
+            .iter()
+            .filter(|capability| capability.id == id);
+        let capability = matching
+            .next()
+            .ok_or(CapabilityRequirementError::Missing { id })?;
+        if matching.next().is_some() {
+            return Err(CapabilityRequirementError::Ambiguous { id });
+        }
+        if capability.flags & CAP_FLAG_BYTECODE_CALLABLE == 0 {
+            return Err(CapabilityRequirementError::NotCallable {
+                id,
+                flags: capability.flags,
+            });
+        }
+        if capability.version != version {
+            return Err(CapabilityRequirementError::VersionMismatch {
+                id,
+                expected: version,
+                actual: capability.version,
+            });
+        }
+        Ok(capability)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

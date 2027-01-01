@@ -1,0 +1,3879 @@
+{
+  "capacities": [
+    2,
+    3,
+    4
+  ],
+  "citation_id": "paper_engler_kaashoek_otoole_exokernel_1995",
+  "claim_witnesses": {
+    "capacity_two_scan_tie": {
+      "capacity": 2,
+      "hinted_evictions": 4,
+      "hinted_fills": 6,
+      "hinted_misses": 10,
+      "lru_evictions": 8,
+      "lru_fills": 10,
+      "lru_misses": 10,
+      "misses_saved": 0,
+      "source_label": "Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL",
+      "trace": "scan-reuse"
+    },
+    "harmful_stale_hints": {
+      "capacity": 2,
+      "extra_misses": 4,
+      "hinted_misses": 9,
+      "lru_misses": 5,
+      "trace": "hint-churn"
+    },
+    "overbroad_never_harms": {
+      "adj_supported_answer": true,
+      "harmful_capacity": 2,
+      "harmful_extra_misses": 4,
+      "harmful_trace": "hint-churn",
+      "positive_capacity": 3,
+      "positive_misses_saved": 3,
+      "positive_trace": "scan-reuse",
+      "semantic_truth": false
+    },
+    "positive_scan": {
+      "capacity": 3,
+      "hinted_misses": 7,
+      "lru_misses": 10,
+      "misses_saved": 3,
+      "source_label": "Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL",
+      "trace": "scan-reuse"
+    }
+  },
+  "controls": {
+    "dropped_tagged_read": {
+      "access_index": 4,
+      "byte_match": false,
+      "cache_transition_preserved": true,
+      "capacity": 3,
+      "expected_page_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d",
+      "hint_decision": "bypass-no-admit",
+      "observed_page_sha256": null,
+      "page": "D",
+      "policy": "no-admit",
+      "trace": "scan-reuse"
+    },
+    "dropped_tagged_read_events": [
+      {
+        "evicted": null,
+        "fill": true,
+        "hint_decision": "admit",
+        "hinted": false,
+        "hit": false,
+        "index": 1,
+        "page": "A",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A"
+        ],
+        "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+      },
+      {
+        "evicted": null,
+        "fill": true,
+        "hint_decision": "admit",
+        "hinted": false,
+        "hit": false,
+        "index": 2,
+        "page": "B",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A",
+          "B"
+        ],
+        "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+      },
+      {
+        "evicted": null,
+        "fill": true,
+        "hint_decision": "admit",
+        "hinted": false,
+        "hit": false,
+        "index": 3,
+        "page": "C",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A",
+          "B",
+          "C"
+        ],
+        "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "bypass-no-admit",
+        "hinted": true,
+        "hit": false,
+        "index": 4,
+        "page": "D",
+        "read_status": "dropped",
+        "resident_lru_to_mru": [
+          "A",
+          "B",
+          "C"
+        ],
+        "returned_sha256": null
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "bypass-no-admit",
+        "hinted": true,
+        "hit": false,
+        "index": 5,
+        "page": "E",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A",
+          "B",
+          "C"
+        ],
+        "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "bypass-no-admit",
+        "hinted": true,
+        "hit": false,
+        "index": 6,
+        "page": "F",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A",
+          "B",
+          "C"
+        ],
+        "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "bypass-no-admit",
+        "hinted": true,
+        "hit": false,
+        "index": 7,
+        "page": "G",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A",
+          "B",
+          "C"
+        ],
+        "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "promote-hit",
+        "hinted": false,
+        "hit": true,
+        "index": 8,
+        "page": "A",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "B",
+          "C",
+          "A"
+        ],
+        "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "promote-hit",
+        "hinted": false,
+        "hit": true,
+        "index": 9,
+        "page": "B",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "C",
+          "A",
+          "B"
+        ],
+        "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+      },
+      {
+        "evicted": null,
+        "fill": false,
+        "hint_decision": "promote-hit",
+        "hinted": false,
+        "hit": true,
+        "index": 10,
+        "page": "C",
+        "read_status": "served",
+        "resident_lru_to_mru": [
+          "A",
+          "B",
+          "C"
+        ],
+        "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+      }
+    ],
+    "skipped_tagged_hit_promotion": {
+      "capacity": 2,
+      "correct_victim_on_c": "B",
+      "expected_final_hit": false,
+      "expected_final_page": "B",
+      "expected_page_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8",
+      "final_b_hit": true,
+      "mutant_final_hit": true,
+      "mutant_page_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8",
+      "mutant_victim_on_c": "A",
+      "same_returned_bytes": true,
+      "trace": "tagged-hit"
+    }
+  },
+  "format": "exokernel-application-cache-experiment/v1",
+  "limitations": [
+    "all page data and access traces are synthetic and fixed",
+    "one access is a whole fixed-size page read; partial reads are excluded",
+    "the local hint is not asserted to match any operating-system API",
+    "miss, fill, eviction and bypass counts are not latency or I/O measures"
+  ],
+  "matrix_totals": {
+    "accesses_per_policy": 102,
+    "hinted_bypasses": 30,
+    "hinted_evictions": 28,
+    "hinted_fills": 61,
+    "hinted_misses": 91,
+    "lru_evictions": 50,
+    "lru_fills": 85,
+    "lru_misses": 85
+  },
+  "page_bytes": 64,
+  "policies": [
+    "lru",
+    "no-admit"
+  ],
+  "runs": [
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "G",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 8,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "lru",
+      "trace": "scan-reuse"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 4,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 4,
+      "fills": 6,
+      "final_lru_to_mru": [
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "no-admit",
+      "trace": "scan-reuse"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "G",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 7,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "lru",
+      "trace": "scan-reuse"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 4,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 3,
+      "misses": 7,
+      "policy": "no-admit",
+      "trace": "scan-reuse"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E",
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F",
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 6,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "G",
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "lru",
+      "trace": "scan-reuse"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 4,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 3,
+      "misses": 7,
+      "policy": "no-admit",
+      "trace": "scan-reuse"
+    },
+    {
+      "access_count": 9,
+      "bypasses": 0,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 6,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 7,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 8,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 9,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        }
+      ],
+      "evictions": 3,
+      "fills": 5,
+      "final_lru_to_mru": [
+        "D",
+        "E"
+      ],
+      "hinted_hits": 4,
+      "hits": 4,
+      "misses": 5,
+      "policy": "lru",
+      "trace": "hint-churn"
+    },
+    {
+      "access_count": 9,
+      "bypasses": 6,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 8,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 9,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        }
+      ],
+      "evictions": 1,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 9,
+      "policy": "no-admit",
+      "trace": "hint-churn"
+    },
+    {
+      "access_count": 9,
+      "bypasses": 0,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 6,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "E",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 7,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 8,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "E",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 9,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        }
+      ],
+      "evictions": 2,
+      "fills": 5,
+      "final_lru_to_mru": [
+        "C",
+        "D",
+        "E"
+      ],
+      "hinted_hits": 4,
+      "hits": 4,
+      "misses": 5,
+      "policy": "lru",
+      "trace": "hint-churn"
+    },
+    {
+      "access_count": 9,
+      "bypasses": 6,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 8,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 9,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 9,
+      "policy": "no-admit",
+      "trace": "hint-churn"
+    },
+    {
+      "access_count": 9,
+      "bypasses": 0,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 6,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "E",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 7,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 8,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "E",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 9,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        }
+      ],
+      "evictions": 1,
+      "fills": 5,
+      "final_lru_to_mru": [
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "hinted_hits": 4,
+      "hits": 4,
+      "misses": 5,
+      "policy": "lru",
+      "trace": "hint-churn"
+    },
+    {
+      "access_count": 9,
+      "bypasses": 6,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 6,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 7,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 8,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "bypass-no-admit",
+          "hinted": true,
+          "hit": false,
+          "index": 9,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 9,
+      "policy": "no-admit",
+      "trace": "hint-churn"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "G",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 8,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "lru",
+      "trace": "plain-loop"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "G",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 8,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "no-admit",
+      "trace": "plain-loop"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "G",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 7,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "lru",
+      "trace": "plain-loop"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "G",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 7,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "no-admit",
+      "trace": "plain-loop"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E",
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F",
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 6,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "G",
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "lru",
+      "trace": "plain-loop"
+    },
+    {
+      "access_count": 10,
+      "bypasses": 0,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 3,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "D",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "returned_sha256": "96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "E",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "returned_sha256": "b7c30af04cbc5be8a5c7120c3f15e25c6823404a1da36b9baf30591679cb4736"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 6,
+          "page": "F",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "returned_sha256": "0b7f44b7e52fa47c779d80d51089eef1bbc3ad80cae12ecea1ab7ca9c05fc91a"
+        },
+        {
+          "evicted": "C",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 7,
+          "page": "G",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "D",
+            "E",
+            "F",
+            "G"
+          ],
+          "returned_sha256": "b239f9080df645384b4c531c5940c2773206864ed3b8931c9483b5fb904c39bf"
+        },
+        {
+          "evicted": "D",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 8,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "E",
+            "F",
+            "G",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "E",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 9,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "F",
+            "G",
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": "F",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 10,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "G",
+            "A",
+            "B",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        }
+      ],
+      "evictions": 6,
+      "fills": 10,
+      "final_lru_to_mru": [
+        "G",
+        "A",
+        "B",
+        "C"
+      ],
+      "hinted_hits": 0,
+      "hits": 0,
+      "misses": 10,
+      "policy": "no-admit",
+      "trace": "plain-loop"
+    },
+    {
+      "access_count": 5,
+      "bypasses": 0,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 3,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        }
+      ],
+      "evictions": 2,
+      "fills": 4,
+      "final_lru_to_mru": [
+        "C",
+        "B"
+      ],
+      "hinted_hits": 1,
+      "hits": 1,
+      "misses": 4,
+      "policy": "lru",
+      "trace": "tagged-hit"
+    },
+    {
+      "access_count": 5,
+      "bypasses": 0,
+      "capacity": 2,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 3,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": "B",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": "A",
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 5,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "C",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        }
+      ],
+      "evictions": 2,
+      "fills": 4,
+      "final_lru_to_mru": [
+        "C",
+        "B"
+      ],
+      "hinted_hits": 1,
+      "hits": 1,
+      "misses": 4,
+      "policy": "no-admit",
+      "trace": "tagged-hit"
+    },
+    {
+      "access_count": 5,
+      "bypasses": 0,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 3,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 5,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "C",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "C",
+        "B"
+      ],
+      "hinted_hits": 1,
+      "hits": 2,
+      "misses": 3,
+      "policy": "lru",
+      "trace": "tagged-hit"
+    },
+    {
+      "access_count": 5,
+      "bypasses": 0,
+      "capacity": 3,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 3,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 5,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "C",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "C",
+        "B"
+      ],
+      "hinted_hits": 1,
+      "hits": 2,
+      "misses": 3,
+      "policy": "no-admit",
+      "trace": "tagged-hit"
+    },
+    {
+      "access_count": 5,
+      "bypasses": 0,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 3,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 5,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "C",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "C",
+        "B"
+      ],
+      "hinted_hits": 1,
+      "hits": 2,
+      "misses": 3,
+      "policy": "lru",
+      "trace": "tagged-hit"
+    },
+    {
+      "access_count": 5,
+      "bypasses": 0,
+      "capacity": 4,
+      "events": [
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 1,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 2,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": true,
+          "hit": true,
+          "index": 3,
+          "page": "A",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A"
+          ],
+          "returned_sha256": "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+        },
+        {
+          "evicted": null,
+          "fill": true,
+          "hint_decision": "admit",
+          "hinted": false,
+          "hit": false,
+          "index": 4,
+          "page": "C",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "B",
+            "A",
+            "C"
+          ],
+          "returned_sha256": "27d926a6708d6769d97d065e7a5a860ab496eab272c03d1cebc55ec71b954fa2"
+        },
+        {
+          "evicted": null,
+          "fill": false,
+          "hint_decision": "promote-hit",
+          "hinted": false,
+          "hit": true,
+          "index": 5,
+          "page": "B",
+          "read_status": "served",
+          "resident_lru_to_mru": [
+            "A",
+            "C",
+            "B"
+          ],
+          "returned_sha256": "c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8"
+        }
+      ],
+      "evictions": 0,
+      "fills": 3,
+      "final_lru_to_mru": [
+        "A",
+        "C",
+        "B"
+      ],
+      "hinted_hits": 1,
+      "hits": 2,
+      "misses": 3,
+      "policy": "no-admit",
+      "trace": "tagged-hit"
+    }
+  ],
+  "source_policy": "citation-only; synthetic page bytes and cache records only",
+  "trace_order": [
+    "scan-reuse",
+    "hint-churn",
+    "plain-loop",
+    "tagged-hit"
+  ]
+}

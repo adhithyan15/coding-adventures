@@ -1,0 +1,238 @@
+-- AUD02 -- WSOLA Time-Stretching & Phase-Locked Phase Vocoder (`audio-time-pitch`).
+--
+-- Warrant specification for rust/audio-time-pitch.
+-- Compatible with warrant-grammar and warrant-oracle.
+-- Covers bounded resource limits (CWE-400 / CWE-407), finite/range input
+-- validation (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369 / CWE-789),
+-- and iterative execution (CWE-674).
+
+warrant audio_time_pitch
+  error TimePitchError = NON_FINITE | SUBNORMAL | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | INVALID_PARAM | LIMIT_EXCEEDED | CHECKED_OVERFLOW | SHAPE_MISMATCH
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_channels(channels: Int) -> Bool = channels >= 1 and channels <= 16
+  model valid_ratio_milli(ratio_milli: Int) -> Bool = ratio_milli >= 250 and ratio_milli <= 4000
+  model valid_pitch_milli(semitones_milli: Int) -> Bool = semitones_milli >= 0 - 24000 and semitones_milli <= 24000
+  model valid_frame_size(frame_size: Int) -> Bool = frame_size >= 64 and frame_size <= 8192
+  model valid_search_window(window: Int) -> Bool = window >= 0 and window <= 1024
+  model valid_input_frames(frames: Int) -> Bool = frames >= 0 and frames <= 1048576
+  model clamp_sample_model(s: Int) -> Int = if s > 1000000 then 1000000 else (if s < 0 - 1000000 then 0 - 1000000 else s)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, TimePitchError>
+  op validate_channels(channels: Int) -> Result<Int, TimePitchError>
+  op validate_time_ratio_milli(ratio_milli: Int) -> Result<Int, TimePitchError>
+  op validate_pitch_milli(semitones_milli: Int) -> Result<Int, TimePitchError>
+  op validate_frame_size(frame_size: Int) -> Result<Int, TimePitchError>
+  op validate_search_window(window: Int) -> Result<Int, TimePitchError>
+  op validate_input_frames(frames: Int) -> Result<Int, TimePitchError>
+  op checked_output_frames(input_frames: Nat, ratio_milli: Nat) -> Result<Nat, TimePitchError>
+  op charge_work_budget(remaining: Nat, cost: Nat) -> Result<Nat, TimePitchError>
+  op clamp_sample_micro(sample_micro: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_channels:
+    channels public
+  labels validate_time_ratio_milli:
+    ratio_milli public
+  labels validate_pitch_milli:
+    semitones_milli public
+  labels validate_frame_size:
+    frame_size public
+  labels validate_search_window:
+    window public
+  labels validate_input_frames:
+    frames public
+  labels checked_output_frames:
+    input_frames public
+    ratio_milli public
+  labels charge_work_budget:
+    remaining public
+    cost public
+  labels clamp_sample_micro:
+    sample_micro public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with TimePitchError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_channels.channels:
+    hostile
+    rejects channels == 0 with TimePitchError.ZERO_DIMENSION
+    rejects channels > 16 with TimePitchError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_time_ratio_milli.ratio_milli:
+    hostile
+    rejects ratio_milli == 0 with TimePitchError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_pitch_milli.semitones_milli:
+    hostile
+    rejects semitones_milli > 24000 or semitones_milli < 0 - 24000 with TimePitchError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_frame_size.frame_size:
+    hostile
+    rejects frame_size == 0 with TimePitchError.ZERO_DIMENSION
+    rejects frame_size > 8192 with TimePitchError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_search_window.window:
+    hostile
+    rejects window < 0 with TimePitchError.OUT_OF_RANGE
+    rejects window > 1024 with TimePitchError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_input_frames.frames:
+    hostile
+    rejects frames < 0 with TimePitchError.OUT_OF_RANGE
+    rejects frames > 1048576 with TimePitchError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input checked_output_frames.input_frames:
+    hostile
+    ensures no_panic, terminates
+  input checked_output_frames.ratio_milli:
+    hostile
+    rejects ratio_milli == 0 with TimePitchError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input charge_work_budget.remaining:
+    hostile
+    ensures no_panic, terminates
+  input charge_work_budget.cost:
+    hostile
+    ensures no_panic, terminates
+
+  input clamp_sample_micro.sample_micro:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_channels:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_time_ratio_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_pitch_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_frame_size:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_search_window:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_input_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound checked_output_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound charge_work_budget:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_sample_micro:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(TimePitchError.ZERO_DIVISION)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(TimePitchError.OUT_OF_RANGE)
+  example rate_below_min_rejected:
+    validate_sample_rate(7999) == Err(TimePitchError.OUT_OF_RANGE)
+  example channels_2_ok:
+    validate_channels(2) == Ok(2)
+  example channels_zero_rejected:
+    validate_channels(0) == Err(TimePitchError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17) == Err(TimePitchError.LIMIT_EXCEEDED)
+  example ratio_2x_ok:
+    validate_time_ratio_milli(2000) == Ok(2000)
+  example ratio_zero_rejected:
+    validate_time_ratio_milli(0) == Err(TimePitchError.ZERO_DIVISION)
+  example ratio_below_min_rejected:
+    validate_time_ratio_milli(249) == Err(TimePitchError.OUT_OF_RANGE)
+  example ratio_over_max_rejected:
+    validate_time_ratio_milli(4001) == Err(TimePitchError.OUT_OF_RANGE)
+  example pitch_plus_12_ok:
+    validate_pitch_milli(12000) == Ok(12000)
+  example pitch_minus_24_ok:
+    validate_pitch_milli(0 - 24000) == Ok(0 - 24000)
+  example pitch_over_24_rejected:
+    validate_pitch_milli(24001) == Err(TimePitchError.OUT_OF_RANGE)
+  example frame_size_1024_ok:
+    validate_frame_size(1024) == Ok(1024)
+  example frame_size_zero_rejected:
+    validate_frame_size(0) == Err(TimePitchError.ZERO_DIMENSION)
+  example frame_size_over_8192_rejected:
+    validate_frame_size(8193) == Err(TimePitchError.LIMIT_EXCEEDED)
+  example search_window_256_ok:
+    validate_search_window(256) == Ok(256)
+  example search_window_over_1024_rejected:
+    validate_search_window(1025) == Err(TimePitchError.LIMIT_EXCEEDED)
+  example input_frames_max_ok:
+    validate_input_frames(1048576) == Ok(1048576)
+  example input_frames_over_max_rejected:
+    validate_input_frames(1048577) == Err(TimePitchError.LIMIT_EXCEEDED)
+  example output_frames_2x_ok:
+    checked_output_frames(48000, 2000) == Ok(96000)
+  example output_frames_zero_ratio_rejected:
+    checked_output_frames(48000, 0) == Err(TimePitchError.ZERO_DIVISION)
+  example output_frames_over_cap_rejected:
+    checked_output_frames(1048576, 4001) == Err(TimePitchError.OUT_OF_RANGE)
+  example budget_charge_ok:
+    charge_work_budget(1000, 250) == Ok(750)
+  example budget_charge_exhausted:
+    charge_work_budget(100, 101) == Err(TimePitchError.LIMIT_EXCEEDED)
+  example clamp_pos_overflow:
+    clamp_sample_micro(2000000) == 1000000
+  example clamp_neg_overflow:
+    clamp_sample_micro(0 - 2000000) == 0 - 1000000
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim sample_always_bounded:
+    forall s: Int. clamp_sample_micro(s) == clamp_sample_model(s)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0
+  claim work_budget_bounded_charge:
+    forall r: Nat | r <= 268435456, c: Nat | c <= 268435456. (if c > r then charge_work_budget(r, c) == Err(TimePitchError.LIMIT_EXCEEDED) else charge_work_budget(r, c) == Ok(r - c))

@@ -31,6 +31,7 @@ use chief_of_staff_process_supervisor::DurableHostLaunchBindings;
 use chief_of_staff_process_supervisor::{
     HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError, MonotonicClock,
     ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource,
+    ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -570,6 +571,19 @@ impl HostDataPlaneDispatcher for ScriptedDataPlane {
     }
 }
 
+/// Start a host and keep asking until it is launched or refused. `start` only
+/// hands the package to a preparation thread; the reconciler makes the launch
+/// with later calls, and this stands in for it (issue 22681).
+fn launch(supervisor: &mut ProcessHostSupervisor, registration: &HostRegistration) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    supervisor.start(registration).unwrap();
+    while supervisor.is_preparing(registration.host_name()) {
+        assert!(Instant::now() < deadline, "the package was never prepared");
+        thread::sleep(Duration::from_millis(2));
+        supervisor.start(registration).unwrap();
+    }
+}
+
 fn await_phase(
     supervisor: &mut ProcessHostSupervisor,
     registration: &HostRegistration,
@@ -609,11 +623,12 @@ fn real_level_one_host_runs_one_authenticated_turn_and_terminates_cleanly() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration);
     let expected = [
         DataPlaneOperation::Receive,
         DataPlaneOperation::ListModelTools,
@@ -670,11 +685,12 @@ fn a_failed_tool_execution_reaches_the_model_and_the_host_keeps_running() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration);
     let expected = [
         DataPlaneOperation::Receive,
         DataPlaneOperation::ListModelTools,
@@ -733,11 +749,12 @@ fn an_unavailable_data_plane_during_tool_execution_stays_terminal() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration);
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         match supervisor.inspect(&registration) {
@@ -985,6 +1002,7 @@ ollama_models = [
         launch_bindings,
         Arc::new(generate_identity_keypair()),
         clock,
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher)
@@ -994,7 +1012,7 @@ ollama_models = [
         DurableReceiver::open(backend.as_ref(), output_channel, report_sink, sink_receiver)
             .unwrap();
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration);
     let deadline = Instant::now() + Duration::from_secs(10);
     let report = loop {
         let observation = supervisor.inspect(&registration).unwrap();

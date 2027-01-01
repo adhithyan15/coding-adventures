@@ -156,9 +156,22 @@ recorded rather than glossed:
 | Language | Confidence | Why |
 |---|---|---|
 | Go | **High**, with gaps | The analyzer walks `go/ast`. Hand-written assembly (`.s`), `//go:cgo_import_dynamic`, and direct `syscall`/`x/sys` calls are outside its view. |
-| Rust | **Unassessed** | No analyzer exists in this repo. `build.rs` and procedural macros execute arbitrary code *at build time*, before any manifest is meaningful. |
+| Rust | **Best-effort, lexical** | `ca-capability-analyzer` ([VER08a](VER08a-rust-capability-analyzer.md)) reads one package's source: it does not expand macros, resolve types or analyze dependencies, and it does not enforce a capability's `target`. `build.rs` and procedural macros execute arbitrary code *at build time*, before any manifest is meaningful. |
 | Python, JS, Ruby | **Best-effort** | `getattr`, `eval`, `__import__`, `globalThis[x]`, dynamic `import()` are idiom, not escape hatches. Banning them rejects the ecosystem. |
 | Any language with native extensions | **None for the native part** | A C extension calls `open(2)` directly. No source analysis sees it. |
+
+Which Chief of Staff crates run the Rust analyzer in their build (#22142):
+`chief-of-staff-agent-manifest`, `-broker-callbacks`, `-broker-protocol`,
+`-channel-epoch-activation`, `-cli-core`, `-daemon-authority-provisioning`,
+`-daemon-config`, `-daemon-service-files`, `-host-control-protocol`,
+`-secure-host-channel`, `-service-reconciler` and `-skill-parser`. The other
+Chief of Staff crates do not run it yet, so nothing checks their manifests
+against their source. This build-time check is not the sign-time gate.
+
+That build step has two blind spots. The analyzer skips the crate's root
+`tests/`, `benches/` and `examples/` folders. And a PASS does not cover
+dependencies: authority reached through one only produces a warning, and the
+step still succeeds (VER08a G-1).
 
 Two problems compound this and are not solvable by better parsing: the analyzer
 must cover the **whole third-party dependency closure**, not just the agent's
@@ -176,8 +189,9 @@ feature: a clear rejection at sign time instead of an opaque `EPERM` at runtime.
 
 Every agent is launched with no network, no filesystem, no subprocess
 execution, no FFI or dynamic loading, and no environment inheritance, except
-what S-I6 grants explicitly. The deny-all does **not** cover randomness or the
-clock: every agent has both, whatever its manifest says (S-P1a).
+what S-I6 grants explicitly. The deny-all does **not** cover randomness, the
+clock or threads: every agent has all three, whatever its manifest says
+(S-P1a).
 
 The design makes this cheap: because capabilities are exercised by asking the
 broker, the sandbox never has to express "allow reading this path" in OS terms.
@@ -503,8 +517,8 @@ anywhere without these preconditions.
 ### S-I6 — capabilities are brokered by default; direct grants are opt-in and bounded
 
 A declared capability defaults to **brokered**: denied at the OS level,
-available only by asking. (`rand` and `time` are the recorded exception: they
-are **ambient**, S-P1a.) A capability may be promoted to a **direct grant**
+available only by asking. (`rand`, `time` and `thread` are the recorded
+exception: they are **ambient**, S-P1a.) A capability may be promoted to a **direct grant**
 only where the OS can enforce it narrowly and a measurement justifies it —
 brokering per-read over a large data directory is the motivating case.
 
@@ -936,7 +950,7 @@ rounded up.
 |---|---|---|---|
 | **OpenBSD** | `pledge`, `unveil`, `fd_inheritance` | none | 5.9 / 6.4 |
 | **FreeBSD** | Capsicum `capability_mode`, `cap_rights`, `fd_rights`; jail `rctl`, `vnet_firewall` | none | **11+** |
-| **Linux** | `seccomp` (process, brokered resolver; clock and entropy are ambient, S-P1a), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
+| **Linux** | `seccomp` (process, brokered resolver; clock, entropy and threads are ambient, S-P1a), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
 | **Linux, privileged mode only** | `mount_namespace`, `cgroup_bpf.sock_addr` | `CAP_BPF`/`CAP_NET_ADMIN`, cgroup delegation | — |
 | **macOS** | `seatbelt.profile`, `posix_spawn.file_actions`, env allowlist | none | 10.5+ |
 | **Windows** | AppContainer ACL and network capability, `restricted_token`, `job_object`, `process_mitigation.dll_policy`, `handle_inheritance` | none for AppContainer | 8+ |
@@ -1021,19 +1035,20 @@ CAPABILITIES`, `EOPNOTSUPP` from `landlock_create_ruleset`, and `EINVAL` from
 `seccomp` are launch failures under S-P3, never warnings. An unchecked return
 leaves the process entirely unsandboxed while the plan reports success.
 
-### S-P1a — randomness and the clock are ambient in the base sandbox
+### S-P1a — randomness, the clock and threads are ambient in the base sandbox
 
-**Recorded exception (#22161).** `rand:read`, `time:read` and `time:sleep` are
-not enforced per capability. They are lowered to `ambient` on every platform,
-Portable included, under the primitives `<os>.base.ambient_entropy` and
-`<os>.base.ambient_clock`. Every agent has them, with or without the
-capability:
+**Recorded exception (#22161, #22549).** `rand:read`, `time:read`,
+`time:sleep`, `thread:spawn` and `thread:message` are not enforced per
+capability. They are lowered to `ambient` on every platform, Portable
+included, under the primitives `<os>.base.ambient_entropy`,
+`<os>.base.ambient_clock` and `<os>.base.ambient_threads`. Every agent has
+them, with or without the capability:
 
 | Platform | What the base grants every agent |
 |---|---|
-| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`; Landlock grants read of `/dev/urandom` |
-| macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock or `getentropy` |
-| Windows, FreeBSD, OpenBSD | AppContainer, Capsicum capability mode and `pledge("stdio")` all leave randomness and the clock available |
+| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and no `CLONE_NEW*` bit, and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
+| macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock, `getentropy` or thread creation |
+| Windows, FreeBSD, OpenBSD | AppContainer (and a job that limits processes, not threads), Capsicum capability mode and `pledge("stdio")` all leave randomness, the clock and threads available |
 
 An earlier draft of the lowering labelled these `brokered` ("the broker serves
 entropy", "the broker answers them"). That was false: no applier denied them,
@@ -1049,25 +1064,35 @@ so no broker was ever in the path.
   CPU instructions such as `rdtsc` and `rdrand` are outside any syscall
   filter.
 
-**What the label means.** A manifest that declares `rand:read` or `time:*`
-is accurate, and it launches: `launch_preconditions` accepts an `ambient`
+- Rust std and most language runtimes create threads, so withholding thread
+  creation from agents that declare none is not practical. No primitive could
+  scope a thread to a declared role either: a role is a name inside the
+  agent's own address space.
+
+Threads were first lowered to `unsupported`. Since the Linux base allowed
+`clone(CLONE_THREAD)` to every agent regardless, that refused only the
+manifest that *declared* a thread role, and left one that declared none no
+more confined (#22549).
+
+**What the label means.** A manifest that declares `rand:read`, `time:*` or
+`thread:*` is accurate, and it launches: `launch_preconditions` accepts an `ambient`
 rule. The rule restricts nothing and grants nothing the agent did not already
 have. A summary counts it in `ambient_rules`, never as brokered or native
 enforcement.
 
-**The D21 consequence.** D21 gives `rand` and `time` capabilities so that a
+**The D21 consequence.** D21 gives `rand`, `time` and `thread` capabilities so that a
 simulated host can control every source of nondeterminism. The kernel sandbox
-does not deliver that. **The absence of a `rand` or `time` capability does not
-make an agent deterministic or replayable**, and no consumer may infer it from
+does not deliver that. **The absence of a `rand`, `time` or `thread`
+capability does not make an agent deterministic, replayable or
+single-threaded**, and no consumer may infer it from
 a manifest or from a sandbox plan. If determinism is ever required it needs a
 separate mechanism: for example, code reaching clocks and entropy only through
 its generated capability interface, with brokered implementations behind it
 (#22142), backed by build-time checks against direct use.
 
-The same caution applies to scheduling: the Linux base allows
-`clone(CLONE_THREAD)` to every agent. `thread:*` is still `unsupported`, so a
-manifest that *declares* a thread role cannot launch, but an agent that
-declares none is not thereby single-threaded.
+`ambient` here describes the D18S agent sandbox only. A stricter boundary may
+still enforce one of these classes: the VER08b runtime gate denies `clone`
+unless a thread role is declared and its caller accepts the coarse mapping.
 
 **The rule that keeps this honest.** A capability class other than `fs` may be
 labelled `brokered` only if the base filter gives every agent no syscall and no
@@ -1075,8 +1100,11 @@ file path that performs it. `fs` is the exception: the base already lets every
 agent read the runtime library trees and a few fixed device files
 (`LIBRARY_DIRECTORIES` and `BASE_FILES` on Linux), so an `fs:read` grant inside
 those paths adds nothing beyond the base. On Linux and macOS a test pins the
-base grants of entropy and clock to the classes labelled `ambient`. The
-Windows applier has no such test yet.
+base grants to the classes labelled `ambient` (Linux: entropy, clock and
+threads, by running the seccomp program; macOS: by reading the profile). For
+Windows, FreeBSD and OpenBSD a test pins the modelled `BasePolicy` primitive
+list and the labels, and on Windows that the applier accepts an ambient rule;
+none of those tests observes what the OS itself permits.
 
 ### S-P2 — advisory coverage is not a grant
 
@@ -1234,6 +1262,8 @@ through S-I3 before two weeks are spent on Windows.
      - `rand` and `time` grants are `ambient`: the base grants them to every
        agent, so no rule restricts them (S-P1a, #22161). P2.1 first labelled
        them brokered, which no applier made true.
+     - `thread` grants are `ambient` for the same reason (S-P1a, #22549).
+       They were first `unsupported`, while the Linux base allowed threads.
    - What stays `Direct` is exact-path filesystem rules: Landlock, Seatbelt
      literals, AppContainer ACLs, Capsicum and unveil. The Linux applier must
      probe the Landlock ABI and refuse the launch when the kernel cannot
@@ -1387,8 +1417,13 @@ through S-I3 before two weeks are spent on Windows.
      memory, signals, futexes, time, reading and writing its descriptors,
      opening files (which Landlock then decides), and exiting.
    - Argument filters:
-     - `clone` only with `CLONE_THREAD`, so threads are allowed but processes
-       are not;
+     - `clone` only with `CLONE_THREAD` and none of the namespace flags
+       `CLONE_NEWNS`, `CLONE_NEWCGROUP`, `CLONE_NEWUTS`, `CLONE_NEWIPC`,
+       `CLONE_NEWUSER`, `CLONE_NEWPID` and `CLONE_NEWNET`, so threads are
+       allowed but processes and new namespaces are not. The kernel's own
+       refusals are not relied on: it rejects only the user and PID flags
+       beside `CLONE_THREAD`, and the rest only for a caller without
+       `CAP_SYS_ADMIN` (#22726);
      - `clone3` returns `ENOSYS`, so libc falls back to `clone`;
      - `ioctl` never with `TIOCSTI` or `TIOCLINUX`;
      - `prctl` only to get or set a thread name;
@@ -1590,6 +1625,13 @@ through S-I3 before two weeks are spent on Windows.
          host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
+     - The request budget does not bound the CPU a host can cost: heartbeats
+       are not requests, and a refusal is still a decryption and an
+       encryption. Since issue 22506 every frame is also charged to a frame
+       budget (256 at once, 128 a second), and the host's pump waits, rather
+       than refusing, until it has a token. D18R (**Frame budget**) describes
+       it. It supersedes the 64-records-per-`refresh` bound above, which went
+       when the pump took over from `refresh`.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
      `chief-of-staff-broker-roots`. No brokered `fs:*` operation exists
      yet; when one does, it must go through this crate.
@@ -1787,7 +1829,11 @@ through S-I3 before two weeks are spent on Windows.
        that agent's write channels. There is at most one live broker per
        agent. The order matters: the old broker is killed *and reaped*
        (P2.6b's kill-before-reap) before the abandon. A slow old broker
-       must not commit after its reservation was abandoned.
+       must not commit after its reservation was abandoned. The abandon runs
+       on the new broker's relay thread, off the control-plane lock (issue
+       22681); until that thread finishes, no other broker is launched for the
+       agent or for a channel it may write, so it cannot clear a newer
+       broker's reservation (D18R).
      - The daemon still mints message ids and timestamps, so timestamps
        share one origin. That makes the receiver's duplicate-id check (a
        message id must not come back at another sequence) the broker's own
@@ -2006,13 +2052,17 @@ through S-I3 before two weeks are spent on Windows.
         - The broker is verified and launched on its relay's thread, off the
           daemon's control-plane lock (issue 22659), and the supervisor does
           not wait for it or for its Ready (issue 22645): the host's process
-          is spawned at once and is offered its secure channel only after
+          is spawned without waiting for the broker and is offered its secure channel only after
           Ready has passed (D18R). The host's end ends the
           broker; the broker's end, or a violation, ends the host. Both are
           killed and reaped.
-        - At most one live broker per agent: a relaunch waits until the old
-          relay thread has joined. Only then are pending reservations
-          abandoned.
+        - At most one live broker per agent, and per writable channel: a
+          relaunch waits until the old relay thread has joined. Only then does
+          the new relay thread abandon pending reservations (issue 22681).
+        - The agent package is verified on a preparation thread, off the lock
+          (issue 22681). The host is spawned by a later `start`, under the
+          lock, after the bindings are read (D18R). The host's own
+          verification against the registered digest is unchanged.
         - The relay thread answers the host itself, through a shared host
           link (the secure channel and the writer behind one lock). So a
           channel operation does not wait for the next refresh.
@@ -2207,6 +2257,51 @@ through S-I3 before two weeks are spent on Windows.
         holds the supervisor: another host's requests and heartbeats are
         served meanwhile (tested with a dispatcher that blocks until
         released).
+
+        **Tool deadlines (#22545).** A tool handler is synchronous and
+        cannot be stopped from outside, so a hung one used to hold its
+        host's dispatch worker for ever. The daemon, the application
+        boundary that may own threads, enforces each tool's timeout:
+        - **Deadline.** Every model-tool call, smart-home and agent tools
+          alike, carries `deadline_at = requested_at + timeout_seconds *
+          1000` (saturating, Unix ms). A definition with no
+          `timeout_seconds` gets 60 s, which is above every timeout declared
+          by a tool the daemon offers (the longest is `net.fetch`'s 45 s).
+          Handlers see it as `ToolExecutionContext::deadline_at`, and
+          `net.fetch` takes the earlier of it and its own 45 s (D18V V-R5).
+        - **Bounded pool.** The call runs on one of a fixed number of tool
+          workers, shared by all hosts: `[data_plane] tool_workers`, 16 by
+          default, 1 to 256. The dispatch worker waits for it no longer than
+          the timeout.
+        - **Abandoned results.** A call still running at its deadline is
+          answered `ToolTimeout` (`details.reason = "deadline_exceeded"`).
+          The handler keeps running and what it returns is dropped, never
+          delivered. Its worker rejoins the pool when it returns.
+        - **Refusal when full.** With every worker busy, a new call is
+          refused at once and never run: `ToolConflict`
+          (`details.reason = "tool_workers_busy"`), the kind already used
+          when a bounded resource such as the lease table is full. Not
+          `ToolTimeout`, which would leave open whether the call happened.
+          Nothing is queued and no thread is added.
+        - **Panics.** A handler that panics gives the host an internal
+          failure for that call, and the worker survives. (The host is no
+          longer ended for it: the panic is no longer on its dispatch
+          worker.)
+
+        **Residuals, recorded.**
+        - `ToolTimeout` does not mean nothing happened. A call with side
+          effects may complete after it, and records its handler writes
+          itself (the smart-home authorization audit) then show the late
+          outcome.
+        - `CancellationToken` is a plain copied flag that nothing outside
+          the handler can set, so a timed-out handler is not asked to stop.
+        - The system DNS lookup in `net.fetch` cannot be interrupted. The
+          caller gets its answer on time, but a hung resolver keeps one tool
+          worker occupied until the operating system gives up.
+        - The pool has no per-host share. One host whose calls hang can fill
+          it, after which every host's tool calls are refused until a
+          handler returns. The same holds for handlers queued on one lock,
+          such as the smart-home controller's.
 7. **macOS Seatbelt** (Tier A). macOS has none of the three things the
    Linux applier (steps 4 and 5) is built on:
    - there is no `execveat`, so every exec is by path;
@@ -2555,7 +2650,10 @@ through S-I3 before two weeks are spent on Windows.
    **Reading its own image.** An LPAC token cannot read a file merely
    because ALL APPLICATION PACKAGES may. The applier adds one ACE to the
    agent's image: its AppContainer SID may read and execute it. The ACE
-   stays, since it grants that agent only what every launch of it needs.
+   is removed once the agent has exited (issue 22162; it used to stay, one
+   per agent id, on a broker binary that every agent's broker shares).
+   Removal names one SID, so it leaves the entries of brokers still
+   running from that image, whose SIDs differ.
    It is added by reading the list, adding to it and writing it back
    through a handle reopened from the held one, never by path. That
    read-modify-write is serialized within the supervisor, so two agents
@@ -2649,16 +2747,102 @@ through S-I3 before two weeks are spent on Windows.
    means the child's drop has ended its job and seen the exit, or a
    spawn failed after the ACEs were added. If the process has not exited
    within the drop's ten seconds, the ACEs are removed anyway: removing
-   access early only denies more. The image keeps its ACE (above).
+   access early only denies more. The image's ACE is removed with them.
+
+   *The grant ledger (issue 22162).* A supervisor that dies while the
+   agent runs cannot remove anything, and a removal can fail. The SID is
+   the same on the next launch, so a later run could read a file its plan
+   no longer grants. A file's list cannot be searched for by SID across a
+   disk, so the applied grants are recorded:
+   - **Where.** One record per AppContainer name, in storage the
+     supervisor injects (`GrantLedgerStore`); the applier opens no file for
+     it. The daemon uses its state storage: namespace
+     `chief-of-staff/windows-grants`, key the container's name. It builds
+     the store itself (`StorageGrantLedger`) and gives the launcher only
+     that, which reaches no other namespace.
+   - **Format.** UTF-8 text: the line `chief-of-staff-grants 1`, one drive
+     path per line (sorted, no repeats, both checked on reading), then
+     `end <number of paths>`; at most 64 KiB. A path is `X:\` and names: no
+     `.` or `..` component, no `/`, no other `:` (so no alternate data
+     stream).
+   - **Network drives.** A drive letter may name a share, so the letter's
+     type is asked (`GetDriveTypeW`) before the ledger's code opens a path. A
+     remote drive, or one of unknown type, is not opened and counts as a
+     removal that failed. This checks only the letter (residuals).
+   - **Order.** A path is saved before its ACE is added, and leaves the
+     record only once the file there is opened and the SID has no entry on
+     it, read back.
+   - **One writer.** Every save is conditional on the revision last read or
+     written (`if_revision`, or `if_absent` for a first record). A record
+     someone else changed or removed is read again, reported, and never
+     written over; the launch is refused. The condition is atomic only within
+     one process, so **one daemon per state directory is assumed**: the daemon
+     takes no single-instance lock, and a second daemon on the same directory
+     can lose a recorded path.
+   - **Reconcile at preparation.** After claiming the agent, and before
+     granting anything, the applier removes the SID's explicit allow
+     entries from every recorded path and every path the plan grants (the
+     image included), so the SID then holds exactly what this launch adds,
+     with exactly those rights.
+   - **A corrupt record**, one of another version, or one over 64 KiB,
+     refuses the launch and is left as it is. It is never read as empty.
+     The operator recovers it (below).
+   - **A removal that fails** keeps its path in the record.
+     `ConfinedChild::release` returns the failure; a drop cannot, so the
+     next preparation retries, and refuses the launch (`Revoke`) while it
+     still fails: an agent never starts with more than its plan. The
+     broker launcher releases every broker it ends, and the supervisor
+     reports a failure (`BrokerRevoke`); a refused launch is `BrokerLedger`
+     or `BrokerStaleAccess`, and `LaunchError::Confinement` names the
+     container, and the path or namespace.
+   - **A path with nothing at it** (the file, a directory or the drive is
+     missing) does not block, and is kept; recorded paths whose file was
+     renamed away cannot be swept until it returns to the same path;
+     file-identity tracking is a follow-up. So the record grows by one path
+     for each distinct path left empty, such as one per broker image version,
+     until it is over 64 KiB and the launch is refused (recovery below).
+   - A recorded path no longer held is opened for its access list alone,
+     with a reparse point not followed. Only this SID's entries are ever
+     removed, so a record that was tampered with can only take access away.
+
+   *Recovering a ledger record.* Needed when a launch is refused for the
+   ledger (corrupt, too many paths, or unreadable):
+   1. Stop the daemon.
+   2. Find the record. It is under the daemon's state directory, in the
+      storage namespace `chief-of-staff/windows-grants`, key the container's
+      name (`chief-of-staff-broker.<32 hex>`, named in the refusal). The
+      file storage hex-encodes both: the file is
+      `<state dir>\63686965662d6f662d73746166662f77696e646f77732d6772616e7473\<hex of the container name's bytes>`.
+   3. Read it (a short binary header, then the text above) and keep a copy.
+   4. Remove that one file, and no other.
+   5. **Check by hand the access list of every file it named**
+      (`icacls <path>`), and remove any entry for the container's SID. A
+      removed record is read as "nothing recorded", so nothing else will.
+      If the record was too damaged to read, check the broker image and
+      every file any agent was granted.
+   6. Start the daemon.
 
    *Residuals.*
-   - A supervisor that dies while the agent runs leaves the ACE, and so
-     does a removal that fails. The entry admits only that agent's SID,
-     which only that agent's own later runs hold, one at a time. But any
-     such run can read the file, even one whose plan no longer grants
-     it, until a run that does grant it ends and removes the entry. A
-     record of applied grants, swept at the next preparation, would
-     close this; it is not built.
+   - A granted file, or a broker image, renamed or moved after its
+     supervisor died keeps its ACE: the record names paths, not file
+     identities. Its old path is kept; recorded paths whose file was renamed
+     away cannot be swept until it returns to the same path; file-identity
+     tracking is a follow-up.
+   - A path is dropped when what is there now has no entry. So if a file is
+     replaced at the same path, or the path is redirected through a junction,
+     the path leaves the record, and the original file, if it still exists
+     elsewhere, keeps its ACE.
+   - The drive-type check covers only the drive letter: an intermediate
+     symlink or junction to a share is still followed, and planned grant
+     files are opened before the check.
+   - The conditional write is atomic only within one process: the file
+     storage does not make its `if_revision` check and rename one step across
+     processes, and the daemon has no single-instance lock. One daemon per
+     state directory is assumed; a second daemon on the same directory can
+     lose a recorded path.
+   - An agent that is never prepared again keeps what a crash left, until
+     a sweep at daemon start exists. So do image ACEs added before the
+     ledger, on agents not launched since.
    - The list is serialized only within this process. A second
      supervisor, or someone editing the list at the same moment, could
      restore an entry just removed, or drop one. The daemon is the only
@@ -2690,7 +2874,8 @@ through S-I3 before two weeks are spent on Windows.
    - *One agent, two instances.* Two launches of one `agent_id` would share
      a SID, and processes of one AppContainer can open each other; either
      could also write into the profile the other's spawn registers. So a
-     supervisor runs one instance of an agent at a time (above). Before 8b
+     supervisor runs one instance of an agent at a time (above), claimed
+     at preparation, since preparation removes the SID's entries. Before 8b
      a broker runs under a SID of its own (P2.8b-1: a `chief-of-staff-broker.`
      container over the agent's digest). The claim is per agent id, but
      the supervisor's busy check is per pipeline and agent. So a second
@@ -2707,8 +2892,8 @@ through S-I3 before two weeks are spent on Windows.
      shared-SID window above, caught then only by the folder check (the
      profile's registry key is not re-checked). The daemon is the only
      supervisor.
-   - *Old image ACEs.* An agent's image keeps the ACE for its SID after
-     the agent is gone; reinstalling the agent reuses it.
+   - *Old image ACEs.* Removed at release, and by the ledger at the next
+     preparation after a crash (above).
    - *Grants.* Until 8c no `Direct` grant could run, and a plan with one
      was refused (`Unsupported`). From 8c a read grant runs (above), and
      every other `Direct` rule is still refused.

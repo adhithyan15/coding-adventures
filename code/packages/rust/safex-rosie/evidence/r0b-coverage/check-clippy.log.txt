@@ -1,0 +1,20 @@
+    Checking memchr v2.8.3
+    Checking aho-corasick v1.1.5
+    Checking regex-syntax v0.8.11
+    Checking regex-automata v0.4.18
+    Checking zmij v1.0.23
+    Checking serde_core v1.0.229
+    Checking itoa v1.0.19
+    Checking graph v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/graph)
+    Checking directed-graph v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/directed-graph)
+    Checking serde_json v1.0.154
+    Checking regex v1.13.1
+    Checking grammar-tools v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/grammar-tools)
+    Checking state-machine v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/state-machine)
+   Compiling safex-vm v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/safex-vm)
+    Checking lexer v0.8.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/lexer)
+    Checking parser v0.4.5 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/parser)
+    Checking coding_adventures_zeroize v0.1.1 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/zeroize)
+    Checking coding_adventures_sha256 v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/sha256)
+    Checking safex-rosie v0.1.0 (/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/safex-rosie)
+    Finished `dev` profile [unoptimized] target(s) in 20.55s

@@ -1,0 +1,18 @@
+# The one uv release CI installs, with the SHA-256 of each wheel we can run on.
+# pip refuses any file whose hash is not listed here (--require-hashes).
+# Hashes come from https://pypi.org/pypi/uv/0.13.7/json. To move to a new
+# version, replace every line below and the `version:` at each call site
+# (code/scripts/toolchain_pins.py keeps those equal to mise.toml).
+uv==0.13.7 \
+    --hash=sha256:2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 \
+    --hash=sha256:a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a \
+    --hash=sha256:08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d \
+    --hash=sha256:fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda \
+    --hash=sha256:f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f \
+    --hash=sha256:2835e2ab397d0db86323b9975dce75ecd76aa9cfa0d6a2aea84734aae7f8c9b3
+# In order: manylinux_2_17_x86_64.manylinux2014_x86_64,
+#   manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64,
+#   manylinux_2_28_aarch64,
+#   macosx_10_12_x86_64,
+#   macosx_11_0_arm64,
+#   win_amd64

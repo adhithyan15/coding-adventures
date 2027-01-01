@@ -1,0 +1,12 @@
+- Security review fixes (VER04h section 9, checks 8-16):
+  - B1: duplicate claim ids are rejected, the claim count must equal the derived count, and every claim is compared by exact id.
+  - B2: `--check` validates `exhaustive.status`, requires a ranked `proof.label`, and rejects unchecked assumptions under a `pass` verdict; rungs E3/E4 are judged per operation and E5 requires ranked labels.
+  - B3: the effect certificate is parsed strictly; constructs naming `unsafe`/`ffi` (any case) are unsafe-bearing; `src/**/*.rs` is scanned for `unsafe` and a certificate without a matching exception fails.
+  - B4 (partial): passing obligations must cite a certificate and carry `obligation_sha256`; claims carry `proof.certificate_kind` (`trivial-miter` / `miter`) and `--check` requires the mark. Recomputing the digest from source is WD-009.
+  - B5: test and bench manifests carry and are checked against `source_sha256`.
+  - B6: the spec path must be `code/specs/<package>.warrant` (relative, no `..`), identical in both manifests, and every manifest must name the spec's module.
+  - B7: duplicate ids (within or across manifests), ids colliding with attestation ids or `unverified::`, and duplicate JSON keys are rejected.
+  - B8: the no-unsafe contradiction check uses structured fields instead of the `reason` text.
+  - B8: `--check` fails on `unverified::` ids unless `--allow-unverified` is given.
+  - B9: manifests, sources and reports are capped at 16 MiB, certificate files at 64 MiB.
+  - New error variants `EvidenceCheckError::{DuplicateId, TrivialCertificateUnmarked}`; `ProofEvidence` gains `certificate_kind`.

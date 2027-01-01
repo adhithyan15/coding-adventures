@@ -1,0 +1,23 @@
+{
+  "scope": "Additive pure Part-to-identifier stream bridge; original core/provenance retained",
+  "stream_source_sha256": "4e3a0f5e5c93b7dead2df9ba4dd1a6515c21519cd88645e2a5c0eaced9adb8a2",
+  "private_motivation": {
+    "receipt": "router-training-application-v5/native-input-qualification-v1/QUALIFICATION.json",
+    "sha256": "3affea6f6e18c61a718ec1dd182e1c5647142b5a32362de69e1db9ae55c7aeba",
+    "TRAIN_rows": 83651,
+    "old_DEV": 896,
+    "fresh_DEV": 1024,
+    "model_calls": 0,
+    "gradients": 0,
+    "TEST_granted": false,
+    "scope_limit": "Private adapter source is separate; this new public source adds strict suppression controls and is not that numerical/application qualification."
+  },
+  "portable_controls": {
+    "site_free_tests": 13,
+    "line_and_branch_percent": 100
+  },
+  "native_default": false,
+  "object_store_SDK": false,
+  "model_promotion": false,
+  "full_application_qualified": false
+}

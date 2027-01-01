@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./support/expect.ts";
 import { SCRIPTS, verifiedLetterFont } from "../src/scriptdata";
 import {
   DUCTUS,

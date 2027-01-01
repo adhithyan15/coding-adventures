@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SQL CSV Source v1 Conformance Cases",
+  "type": "object",
+  "required": ["version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 25,
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "operation", "description"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": ["coerce", "schema", "scan", "snapshot", "query", "error"]
+          },
+          "operation": {
+            "enum": ["coerce", "schema", "scan", "snapshot", "query"]
+          },
+          "description": { "type": "string", "minLength": 1 },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "tableNotFound",
+              "invalidTableName",
+              "malformedCsv",
+              "invalidHeader",
+              "budgetExceeded"
+            ]
+          },
+          "input": { "type": "string" },
+          "table": { "type": "string" },
+          "tables": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "tables_before": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "tables_after": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "sql": { "type": "string" },
+          "expected": {},
+          "expected_before": { "type": "array" },
+          "expected_after": { "type": "array" },
+          "expected_columns": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "expected_rows": { "type": "array" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

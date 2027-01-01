@@ -803,7 +803,10 @@ fn the_proposal_is_unsigned_and_never_discharges_anything() {
     let p = proposal();
     // Twelve ids through ING05 K1b; A5 (#22228) proposed the thirteenth,
     // `tcb.hw-proof.boundary-check-correct`, the trust id behind receipts/boundary.txt.
-    assert_eq!(p.ids.len(), 13);
+    // ING05 B9 (#21584) proposed the fourteenth, `gate.reset.recovery-removal-met`.
+    assert_eq!(p.ids.len(), 14);
+    assert_eq!(p.ids["gate.reset.recovery-removal-met"].bucket, "a");
+    assert!(p.ids["gate.reset.recovery-removal-met"].floor);
     assert!(p.ids.contains_key("gate.isa-model.rust-not-warrant"));
     assert_eq!(p.ids["tcb.hw-proof.boundary-check-correct"].bucket, "c");
     assert!(!p.ids["tcb.hw-proof.boundary-check-correct"].floor);

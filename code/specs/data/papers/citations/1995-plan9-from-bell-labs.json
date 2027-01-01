@@ -1,0 +1,51 @@
+{
+  "citation_id": "paper_plan9_from_bell_labs_1995",
+  "full_text_included": false,
+  "rights_status": "citation-only",
+  "publication_records": [
+    {
+      "title": "Plan 9 from Bell Labs",
+      "authors": ["Rob Pike", "Dave Presotto", "Sean Dorward", "Bob Flandrena", "Ken Thompson", "Howard Trickey", "Phil Winterbottom"],
+      "venue": "Computing Systems",
+      "volume": 8,
+      "issue": 3,
+      "date": "Summer 1995",
+      "pages": "221-254",
+      "doi": null,
+      "relevant_sections": [
+        {"section": "10", "title": "Implementation of Name Spaces", "pages": "238-239", "pdf_sheet": 18, "topic": "ordered union-directory lookup"}
+      ],
+      "verified_copy": "https://www.usenix.org/publications/compsystems/1995/sum_pike.pdf",
+      "verified_copy_identity": {
+        "bytes": 2048548,
+        "sha256": "2b5552075f8b9368dd0a3110d3b12d7356aabd61a15f7bdc6ea209988318a29e"
+      },
+      "distribution_variant": {
+        "url": "https://9p.io/sys/doc/9.pdf",
+        "bytes": 130218,
+        "sha256": "d8e8a8bf760d1dae75131174a97ce25afa025df7d4af2776bef4cbf2ec8dd4c1"
+      },
+      "notice": "Citation metadata only. The source is not included in the CAS or experiment output."
+    },
+    {
+      "title": "The Use of Name Spaces in Plan 9",
+      "authors": ["Rob Pike", "Dave Presotto", "Ken Thompson", "Howard Trickey", "Phil Winterbottom"],
+      "venue": "5th ACM SIGOPS European Workshop",
+      "date": "21-23 September 1992",
+      "location": "Mont Saint-Michel, France",
+      "doi": null,
+      "reprint": {"venue": "Operating Systems Review", "volume": 27, "issue": 2, "date": "April 1993", "pages": "72-76", "doi": "10.1145/155848.155861"},
+      "verified_copy": "https://9p.io/sys/doc/names.pdf",
+      "verified_copy_identity": {"bytes": 55548, "sha256": "c71bda55269a19c7520eece8327a61317c7b9d3edd941025ea89b1c220c8dfe4"},
+      "relevance": "Earlier project version and prior art for namespace construction."
+    },
+    {
+      "title": "Mount namespaces",
+      "authors": ["Linux man-pages project"],
+      "venue": "Linux man-pages",
+      "date": "current online manual",
+      "url": "https://man7.org/linux/man-pages/man7/mount_namespaces.7.html",
+      "relevance": "Modern conceptual comparison only; not part of the synthetic experiment."
+    }
+  ]
+}

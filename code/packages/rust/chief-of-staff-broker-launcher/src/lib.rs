@@ -19,7 +19,8 @@
 //!                                        22659) nor the broker (issue 22645);
 //!                                        the process arrives in a BrokerSlot
 //!   BrokerChild                          the running broker, on any OS: its id,
-//!                                        whether it has exited, and its end
+//!                                        whether it has exited, and its end,
+//!                                        which reports a failed revoke
 //!   start_relay(broker, ..)              one thread: relay each channel request,
 //!                                        answer each callback with the daemon's
 //!                                        CallbackServer, deliver the response
@@ -68,6 +69,13 @@ use chief_of_staff_host_control_protocol::{
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use storage_core::StorageBackend;
 
+mod confinement;
+mod grants;
+
+pub use chief_of_staff_windows_sandbox::{GrantLedgerStore, SaveError, StoredRecord};
+pub use confinement::{BrokerReleaseError, ConfinementFailure, ConfinementKind};
+pub use grants::{StorageGrantLedger, GRANT_LEDGER_NAMESPACE};
+
 /// A binary verified against its pinned digest (Linux, macOS and Windows).
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub use chief_of_staff_spawn_isolation::{ReadGate, VerifiedExecutable, VerifyError};
@@ -94,19 +102,44 @@ pub use chief_of_staff_spawn_isolation::{ReadGate, VerifiedExecutable, VerifyErr
 pub struct BrokerProgram {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     broker: VerifiedExecutable,
+    /// Where the applier records the access entries it adds (issue 22162).
+    #[cfg(windows)]
+    grants: Ledger,
     #[cfg(target_os = "macos")]
     shim: VerifiedExecutable,
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     never: std::convert::Infallible,
 }
 
+/// The injected ledger, which a `Debug` program names and does not show.
+#[cfg(windows)]
+struct Ledger(Arc<dyn GrantLedgerStore>);
+
+#[cfg(windows)]
+impl std::fmt::Debug for Ledger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GrantLedgerStore")
+    }
+}
+
 impl BrokerProgram {
-    /// The broker alone: neither the Linux nor the Windows applier needs a
-    /// shim. On Windows the applier refuses a path that is not the file's
-    /// final path at each launch, as it re-verifies the digest there.
-    #[cfg(any(target_os = "linux", windows))]
+    /// The broker alone: the Linux applier needs no shim.
+    #[cfg(target_os = "linux")]
     pub fn new(broker: VerifiedExecutable) -> Self {
         Self { broker }
+    }
+
+    /// The broker, and the ledger its access grants are recorded in: no
+    /// shim. The applier refuses a path that is not the file's final path at
+    /// each launch, as it re-verifies the digest there.
+    ///
+    /// `grants` must be durable and the same from one daemon run to the
+    /// next, or an entry a crash leaves behind is never found again. In
+    /// production it is a [`StorageGrantLedger`], built by the daemon.
+    #[cfg(windows)]
+    pub fn new(broker: VerifiedExecutable, grants: Arc<dyn GrantLedgerStore>) -> Self {
+        let grants = Ledger(grants);
+        Self { broker, grants }
     }
 
     /// The broker and the shim that confines it, checked now as every
@@ -127,10 +160,10 @@ impl BrokerProgram {
                 .descriptor()
                 .and_then(|file| file.metadata())
                 .map(|metadata| (metadata.dev(), metadata.ino()))
-                .map_err(|_| LaunchError::Confinement)
+                .map_err(confinement::refused)
         };
         if broker.digest() == shim.digest() || identity(&broker)? == identity(&shim)? {
-            return Err(LaunchError::Confinement);
+            return Err(confinement::refused("the shim is the broker"));
         }
         let program = Self { broker, shim };
         prepare_confinement(&program)?;
@@ -142,8 +175,9 @@ impl BrokerProgram {
 // Errors
 // ---------------------------------------------------------------------------
 
-/// Why a broker did not launch. Payload-blind: no path or key appears.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why a broker did not launch. No key or file content appears; only a
+/// [`ConfinementFailure`] names paths.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LaunchError {
     /// Two declarations for one key, or a channel declared in both
     /// directions.
@@ -166,11 +200,14 @@ pub enum LaunchError {
     /// directory reached without links (P2.6d-3).
     SecretDirectory,
     /// The broker's confinement could not be prepared or applied (P2.6d-3).
-    Confinement,
+    Confinement(ConfinementFailure),
 }
 
 impl std::fmt::Display for LaunchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Self::Confinement(failure) = self {
+            return write!(f, "the broker's sandbox could not be set up: {failure}");
+        }
         f.write_str(match self {
             Self::DuplicateKey => "broker key declared twice",
             Self::MissingKey => "a bound channel has no broker key",
@@ -181,7 +218,7 @@ impl std::fmt::Display for LaunchError {
             Self::Storage => "storage failed during broker launch",
             Self::Unsupported => "verified broker launch is not supported on this platform",
             Self::SecretDirectory => "a directory holding secrets is not owner-only",
-            Self::Confinement => "the broker's sandbox could not be set up",
+            Self::Confinement(_) => unreachable!("written above"),
         })
     }
 }
@@ -465,20 +502,26 @@ impl BrokerChild {
     /// Kill the broker and anything it left behind, then reap it.
     ///
     /// On Unix: kill its session's group, then the child itself, then
-    /// wait. On Windows, dropping the `ConfinedChild` ends its job and
-    /// waits up to ten seconds for the exit; a broker that has not exited
-    /// by then keeps its container's one-instance claim for good, so its
-    /// agent's next broker is refused rather than run beside it.
-    pub fn end(self) {
+    /// wait. On Windows, releasing the `ConfinedChild` ends its job, waits
+    /// up to ten seconds for the exit and takes back its access entries; a
+    /// broker that has not exited by then keeps its container's
+    /// one-instance claim for good, so its agent's next broker is refused
+    /// rather than run beside it.
+    ///
+    /// An error says an access entry could not be taken back (only Windows
+    /// adds any). The broker is ended all the same, and the ledger still
+    /// names the file, so the next launch tries again.
+    pub fn end(self) -> Result<(), BrokerReleaseError> {
         #[cfg(unix)]
         {
             let mut child = self.process;
             let _ = chief_of_staff_spawn_isolation::kill_session(&child);
             let _ = child.kill();
             let _ = child.wait();
+            Ok(())
         }
         #[cfg(windows)]
-        drop(self.process);
+        return confinement::release(self.process);
         #[cfg(not(any(unix, windows)))]
         match self.never {}
     }
@@ -511,8 +554,8 @@ impl PendingBroker {
 
     /// Kill and reap a broker that will not be used after all, and close
     /// its pipes.
-    pub fn discard(self) {
-        self.broker.discard();
+    pub fn discard(self) -> Result<(), BrokerReleaseError> {
+        self.broker.discard()
     }
 
     /// Send Bootstrap and wait, on this thread, up to `ready_timeout` for a
@@ -536,7 +579,9 @@ impl PendingBroker {
                 accept_ready(frame, backend, &binding, &slots)
             });
         if let Err(error) = ready {
-            broker.discard();
+            // Why the launch failed is the error to report. A revoke that
+            // fails here stays in the ledger, and the next launch says so.
+            let _ = broker.discard();
             return Err(error);
         }
         Ok(broker)
@@ -576,10 +621,11 @@ impl LaunchedBroker {
 
     /// Kill and reap a broker that will not be used after all, and close
     /// its pipes.
-    pub fn discard(self) {
+    pub fn discard(self) -> Result<(), BrokerReleaseError> {
         let (child, io) = self.into_parts();
-        child.end();
+        let ended = child.end();
         io.close();
+        ended
     }
 
     /// Split into the process and the relay's I/O.
@@ -770,7 +816,7 @@ pub fn spawn(
         .env_clear();
     confinement
         .apply_inheriting(&mut command, descriptors)
-        .map_err(|_| LaunchError::Confinement)?;
+        .map_err(confinement::refused)?;
     // Under the spawn lock, as every supervisor spawn is (D18S P2.8b-1).
     let spawned = chief_of_staff_spawn_isolation::spawn(&mut command);
     // The command holds the parked key descriptors; dropping it closes
@@ -806,12 +852,17 @@ pub fn spawn(
     let slotted = keys.slots_for(binding)?;
     // Prepared from the verified handle, which it re-verifies; the
     // container is the broker's, over the agent's id.
+    let agent = binding.agent_id().as_bytes();
     let confinement = WindowsConfinement::prepare_verified_broker(
         &broker_plan()?,
         &program.broker,
-        binding.agent_id().as_bytes(),
+        agent,
+        Arc::clone(&program.grants.0),
     )
-    .map_err(|_| LaunchError::Confinement)?;
+    .map_err(|error| {
+        let container = chief_of_staff_windows_sandbox::broker_container_name(agent);
+        confinement::windows_refused(container, &error)
+    })?;
     // Each opened under the owner-only policy, sharing read only; the
     // broker checks that policy again on the handle it inherits.
     let handles = slotted
@@ -849,12 +900,14 @@ fn pending(
     binding: &HostPipelineBinding,
     slots: Vec<KeySlot>,
 ) -> Result<PendingBroker, LaunchError> {
+    // In each failure here, why the launch failed is the error to report; a
+    // revoke that fails too is found again by the next launch.
     let (Some(stdin), Some(stdout)) = pipes else {
-        child.end();
+        let _ = child.end();
         return Err(LaunchError::Spawn);
     };
     let Ok((frames, reader)) = spawn_reader(stdout) else {
-        child.end();
+        let _ = child.end();
         return Err(LaunchError::Spawn);
     };
     let broker = LaunchedBroker {
@@ -867,7 +920,7 @@ fn pending(
         binding: binding.clone(),
         slots: slots.clone(),
     }) else {
-        broker.discard();
+        let _ = broker.discard();
         return Err(LaunchError::Spawn);
     };
     Ok(PendingBroker {
@@ -893,7 +946,7 @@ pub fn broker_plan() -> Result<capability_os_sandbox::SandboxPlan, LaunchError> 
         r#"{"version":1,"package":"rust/chief-of-staff-agent-broker","capabilities":[],"justification":"A per-agent channel broker holds its keys on inherited descriptors and talks to its supervisor over its pipes. It needs nothing else."}"#,
         os,
     )
-    .map_err(|_| LaunchError::Confinement)
+    .map_err(confinement::refused)
 }
 
 /// The confinement each launch applies. The two platforms differ only in
@@ -908,7 +961,7 @@ fn prepare_confinement(
         &broker_plan()?,
         &program.broker,
     )
-    .map_err(|_| LaunchError::Confinement)
+    .map_err(confinement::refused)
 }
 
 #[cfg(target_os = "macos")]
@@ -920,7 +973,7 @@ fn prepare_confinement(
         &program.broker,
         &program.shim,
     )
-    .map_err(|_| LaunchError::Confinement)
+    .map_err(confinement::refused)
 }
 
 /// Elsewhere there is no verified launch yet, and no [`BrokerProgram`] can
@@ -977,7 +1030,7 @@ impl<F: Fn() -> Option<HostPipelineBinding>> BindingResolver for PinnedBindingRe
 }
 
 /// Why a relay ended. Every one ends the broker, and with it the agent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelayEnd {
     /// The broker made a callback an honest broker never makes.
     Violation(Violation),
@@ -1047,7 +1100,7 @@ impl BrokerRelay {
     /// awaited. A relay over an already launched broker answers `Ok` at
     /// once. Never blocks.
     pub fn readiness(&self) -> Option<Result<(), LaunchError>> {
-        self.readiness.get().copied()
+        self.readiness.get().cloned()
     }
 
     /// Why the relay ended, once it has.
@@ -1113,7 +1166,9 @@ pub fn start_relay(
     match spawn_relay(source, true, backend, metadata, resolver, sink, config) {
         Ok(relay) => Ok((child, relay)),
         Err(error) => {
-            child.end();
+            // The thread's failure is what is returned; the ledger keeps a
+            // revoke that failed.
+            let _ = child.end();
             Err(error)
         }
     }
@@ -1194,16 +1249,19 @@ impl BrokerSlot {
     /// Kill and reap the broker, if it has started, and refuse it if it has
     /// not. Returns whether one was ever started here: if not, its relay has
     /// nothing to commit and need not be waited for.
-    pub fn end(&self) -> bool {
+    ///
+    /// An error means one was started, is now ended, and left an access
+    /// entry behind ([`BrokerChild::end`]).
+    pub fn end(&self) -> Result<bool, BrokerReleaseError> {
         let (child, started) = {
             let mut state = self.state();
             state.cancelled = true;
             (state.child.take(), state.started)
         };
         if let Some(child) = child {
-            child.end();
+            child.end()?;
         }
-        started
+        Ok(started)
     }
 }
 
@@ -1255,7 +1313,9 @@ pub fn start_relay_launching(
         let (child, io) = broker.into_parts();
         // Ended while it was starting: kill it before it is told anything.
         if let Some(child) = filled.fill(child) {
-            child.end();
+            // The slot was ended, so no one waits for this verdict. The
+            // ledger keeps a revoke that failed.
+            let _ = child.end();
             io.close();
             return Err(LaunchError::Spawn);
         }
@@ -1347,7 +1407,7 @@ fn spawn_relay(
                 Err(error) => {
                     // As below: the verdict, then refuse requests, then
                     // report.
-                    let _ = verdict.set(Err(error));
+                    let _ = verdict.set(Err(error.clone()));
                     drop(requests);
                     let _ = report.send(RelayEnd::Launch(error));
                     return;
@@ -1367,7 +1427,7 @@ fn spawn_relay(
                     let mut sink = sink;
                     let opened = opening
                         .map_or(Ok(()), |opening| open(opening, &*backend, &writer, &frames));
-                    let _ = verdict.set(opened);
+                    let _ = verdict.set(opened.clone());
                     let end = match opened {
                         Ok(()) => relay_loop(
                             &server,

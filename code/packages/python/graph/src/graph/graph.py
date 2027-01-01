@@ -24,10 +24,12 @@ We support two internal representations, selectable at construction time:
     Best for SPARSE graphs (most real-world graphs).
 
   ADJACENCY_MATRIX:
-    A V×V float matrix where matrix[i][j] = weight (0.0 means no edge).
-    Nodes are mapped to integer indices for row/column addressing.
+    A V×V weight matrix and a parallel presence matrix. The latter
+    distinguishes a missing edge from a present zero-weight edge. Nodes are
+    mapped to integer indices for row/column addressing.
 
         matrix[idx[u]][idx[v]] = weight  (symmetric for undirected)
+        present[idx[u]][idx[v]] = True   (symmetric for undirected)
 
     Space: O(V²)  — allocates a slot for every possible edge.
     Edge lookup: O(1)  — single array read.
@@ -58,8 +60,9 @@ PropertyValue: TypeAlias = str | int | float | bool | None  # noqa: UP040
 PropertyBag: TypeAlias = dict[str, PropertyValue]  # noqa: UP040
 
 
-def _edge_key[T](u: T, v: T) -> tuple[T, T]:
-    return (u, v) if repr(u) <= repr(v) else (v, u)
+def _edge_key[T](u: T, v: T) -> frozenset[T]:
+    """Return an orientation-independent key, including for equal reprs."""
+    return frozenset((u, v))
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +104,7 @@ class Graph[T]:
         self._repr = repr
         self._graph_properties: PropertyBag = {}
         self._node_properties: dict[T, PropertyBag] = {}
-        self._edge_properties: dict[tuple[T, T], PropertyBag] = {}
+        self._edge_properties: dict[frozenset[T], PropertyBag] = {}
 
         if repr is GraphRepr.ADJACENCY_LIST:
             # adj[u][v] = weight for every edge {u, v}.
@@ -113,8 +116,9 @@ class Graph[T]:
             self._node_list: list[T] = []
             # node → row/col index in _matrix.
             self._node_idx: dict[T, int] = {}
-            # V×V matrix; 0.0 means no edge.
+            # V×V edge weights; presence is separate because zero is valid.
             self._matrix: list[list[float]] = []
+            self._present: list[list[bool]] = []
 
     # ------------------------------------------------------------------
     # Node operations
@@ -132,10 +136,13 @@ class Graph[T]:
                 self._node_list.append(node)
                 self._node_idx[node] = idx
                 self._node_properties[node] = {}
-                # Add a new row and column of zeros.
+                # Add an empty row and column to both parallel matrices.
                 for row in self._matrix:
                     row.append(0.0)
                 self._matrix.append([0.0] * (idx + 1))
+                for presence_row in self._present:
+                    presence_row.append(False)
+                self._present.append([False] * (idx + 1))
         if properties is not None:
             self._node_properties[node].update(properties)
 
@@ -169,6 +176,9 @@ class Graph[T]:
             # Remove the column from every remaining row.
             for row in self._matrix:
                 row.pop(idx)
+            self._present.pop(idx)
+            for presence_row in self._present:
+                presence_row.pop(idx)
 
     def has_node(self, node: T) -> bool:
         """Return True if node is in the graph."""
@@ -209,6 +219,8 @@ class Graph[T]:
             i, j = self._node_idx[u], self._node_idx[v]
             self._matrix[i][j] = weight
             self._matrix[j][i] = weight
+            self._present[i][j] = True
+            self._present[j][i] = True
         merged = dict(properties or {})
         merged["weight"] = weight
         self._edge_properties.setdefault(_edge_key(u, v), {}).update(merged)
@@ -222,14 +234,17 @@ class Graph[T]:
             if u not in self._adj or v not in self._adj[u]:
                 raise KeyError((u, v))
             del self._adj[u][v]
-            del self._adj[v][u]
+            if u != v:
+                del self._adj[v][u]
             self._edge_properties.pop(_edge_key(u, v), None)
         else:
             if u not in self._node_idx or v not in self._node_idx:
                 raise KeyError((u, v))
             i, j = self._node_idx[u], self._node_idx[v]
-            if self._matrix[i][j] == 0.0:
+            if not self._present[i][j]:
                 raise KeyError((u, v))
+            self._present[i][j] = False
+            self._present[j][i] = False
             self._matrix[i][j] = 0.0
             self._matrix[j][i] = 0.0
             self._edge_properties.pop(_edge_key(u, v), None)
@@ -241,7 +256,7 @@ class Graph[T]:
         if u not in self._node_idx or v not in self._node_idx:
             return False
         i, j = self._node_idx[u], self._node_idx[v]
-        return self._matrix[i][j] != 0.0
+        return self._present[i][j]
 
     def edges(self) -> frozenset[tuple[T, T, float]]:
         """Return all edges as a frozenset of (u, v, weight) triples.
@@ -253,18 +268,30 @@ class Graph[T]:
         result: set[tuple[T, T, float]] = set()
 
         if self._repr is GraphRepr.ADJACENCY_LIST:
+            node_order = {node: index for index, node in enumerate(self._adj)}
+            seen: set[frozenset[T]] = set()
             for u, neighbours in self._adj.items():
                 for v, w in neighbours.items():
-                    # Canonical ordering: use repr() to get a consistent sort key.
-                    a, b = (u, v) if repr(u) <= repr(v) else (v, u)
+                    key = _edge_key(u, v)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    repr_u, repr_v = repr(u), repr(v)
+                    if repr_u < repr_v or (
+                        repr_u == repr_v and node_order[u] <= node_order[v]
+                    ):
+                        a, b = u, v
+                    else:
+                        a, b = v, u
                     result.add((a, b, w))
         else:
             n = len(self._node_list)
             for i in range(n):
-                for j in range(i + 1, n):
-                    w = self._matrix[i][j]
-                    if w != 0.0:
-                        result.add((self._node_list[i], self._node_list[j], w))
+                for j in range(i, n):
+                    if self._present[i][j]:
+                        u, v = self._node_list[i], self._node_list[j]
+                        a, b = (u, v) if repr(u) <= repr(v) else (v, u)
+                        result.add((a, b, self._matrix[i][j]))
 
         return frozenset(result)
 
@@ -280,10 +307,9 @@ class Graph[T]:
         if u not in self._node_idx or v not in self._node_idx:
             raise KeyError((u, v))
         i, j = self._node_idx[u], self._node_idx[v]
-        w = self._matrix[i][j]
-        if w == 0.0:
+        if not self._present[i][j]:
             raise KeyError((u, v))
-        return w
+        return self._matrix[i][j]
 
     # ------------------------------------------------------------------
     # Property bags
@@ -370,7 +396,9 @@ class Graph[T]:
             raise KeyError(node)
         idx = self._node_idx[node]
         return frozenset(
-            self._node_list[j] for j, w in enumerate(self._matrix[idx]) if w != 0.0
+            self._node_list[j]
+            for j, present in enumerate(self._present[idx])
+            if present
         )
 
     def neighbors_weighted(self, node: T) -> dict[T, float]:
@@ -386,7 +414,9 @@ class Graph[T]:
             raise KeyError(node)
         idx = self._node_idx[node]
         return {
-            self._node_list[j]: w for j, w in enumerate(self._matrix[idx]) if w != 0.0
+            self._node_list[j]: self._matrix[idx][j]
+            for j, present in enumerate(self._present[idx])
+            if present
         }
 
     def degree(self, node: T) -> int:
@@ -409,6 +439,8 @@ class Graph[T]:
         i, j = self._node_idx[u], self._node_idx[v]
         self._matrix[i][j] = weight
         self._matrix[j][i] = weight
+        self._present[i][j] = True
+        self._present[j][i] = True
 
     # ------------------------------------------------------------------
     # Python dunder methods
