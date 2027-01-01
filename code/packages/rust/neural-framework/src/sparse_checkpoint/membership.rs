@@ -183,8 +183,8 @@ impl<S: RecordSource> MembershipScan<S> {
 
     /// Visit at most one through 128 descriptors. Return true when complete.
     ///
-    /// A bad quantum can be corrected. A failed record read closes the scan
-    /// and prevents the publication of any intermediate membership bits.
+    /// A bad quantum can be corrected. A failed record read closes the scan.
+    /// If the source unwinds, the panic propagates and the scan stays closed.
     pub fn advance(&mut self, quantum: usize) -> Result<bool, MembershipError> {
         if self.failed {
             return Err(MembershipError::Failed);
@@ -201,13 +201,12 @@ impl<S: RecordSource> MembershipScan<S> {
             let address = if level == 0 {
                 RecordAddress::Page(digest)
             } else {
-                let node = match read_node(&mut self.source, digest, level) {
-                    Ok(node) => node,
-                    Err(error) => {
-                        self.failed = true;
-                        return Err(MembershipError::Record(error));
-                    }
-                };
+                // The source can unwind after this descriptor was popped. Keep
+                // the scan closed unless validation of this node returns.
+                self.failed = true;
+                let node =
+                    read_node(&mut self.source, digest, level).map_err(MembershipError::Record)?;
+                self.failed = false;
                 let (children, _) = node[CHILDREN_OFFSET..].as_chunks::<32>();
                 for &child in children.iter().rev() {
                     if child != EMPTY {

@@ -26,7 +26,8 @@ The scan may revisit shared subtrees and retains a bounded candidate bitset
 and pending stack regardless of checkpoint occupancy.
 
 A bad quantum refuses before reading and can be retried. A node or source
-failure closes the scan. Finishing early or after failure returns a typed error
+failure closes the scan. A source panic propagates. A caller that catches the
+unwind still observes a closed scan. Finishing early or after failure returns a typed error
 without publishing bits. The scan makes its report available only after
 completion and never refreshes the authoritative root. Its report
 does not authorize deletion. Pin acquisition, freshness, physical candidate

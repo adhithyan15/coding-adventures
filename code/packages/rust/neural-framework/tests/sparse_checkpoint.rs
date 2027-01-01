@@ -892,3 +892,35 @@ fn membership_visits_the_full_frontier_with_five_distinct_roots() {
         .sum();
     assert_eq!(source.reads.len(), expected_reads);
 }
+
+#[test]
+fn membership_remains_failed_if_the_caller_catches_a_source_panic() {
+    struct PanickingSource(Memory);
+
+    impl RecordSource for PanickingSource {
+        fn read_record(
+            &mut self,
+            address: RecordAddress,
+            into: &mut [u8],
+        ) -> io::Result<Option<u64>> {
+            if matches!(address, RecordAddress::Node(_)) {
+                panic!("injected source panic");
+            }
+            self.0.read_record(address, into)
+        }
+    }
+
+    let source = fixture();
+    let root = index_root(&source);
+    let reader = SparseCheckpoint::open(PanickingSource(source.clone()), profile()).unwrap();
+    let mut scan = reader
+        .begin_membership(&[], &[RecordAddress::Node(root)])
+        .unwrap();
+    reset_reads(&source);
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan.advance(1)));
+    assert!(result.is_err());
+    assert!(matches!(scan.advance(1), Err(MembershipError::Failed)));
+    assert!(matches!(scan.finish(), Err(MembershipError::Failed)));
+    assert!(source.0.borrow().reads.is_empty());
+}
