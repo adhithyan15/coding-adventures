@@ -91,6 +91,22 @@ const int maxCorpusBytes = 1048576;
 /// Maximum nesting depth permitted in decoded JSON inputs.
 const int maxJsonDepth = 16;
 
+/// Maximum total visited values and map keys permitted in decoded JSON inputs.
+const int maxJsonVisitedValues = 100000;
+
+/// UTF-16 surrogate code-unit bounds for Unicode scalar validation.
+const int highSurrogateMin = 0xD800;
+const int highSurrogateMax = 0xDBFF;
+const int lowSurrogateMin = 0xDC00;
+const int lowSurrogateMax = 0xDFFF;
+
+/// UTF-8 scalar byte-width thresholds.
+const int utf8OneByteMax = 0x7F;
+const int utf8TwoByteMax = 0x7FF;
+const int utf8TwoByteWidth = 2;
+const int utf8ThreeByteWidth = 3;
+const int utf8FourByteWidth = 4;
+
 /// Canonical text prefixes and delimiters.
 const String directiveVersionPrefix = '.version ';
 const String directiveDataPrefix = '.data ';

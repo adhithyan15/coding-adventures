@@ -423,6 +423,79 @@ void main() {
           ),
         ),
       );
+
+      // 10-way depth-14 shared-reference DAG (10^14 virtual leaves, depth <= 16)
+      // must trip maxJsonVisitedValues immediately instead of hanging.
+      Object dagNode = 'x';
+      for (var i = 0; i < 14; i++) {
+        dagNode = List<Object?>.filled(10, dagNode);
+      }
+      expect(
+        () => decodeCoreProgramJson(dagNode),
+        throwsA(
+          isA<CompilerIrException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            equals(CompilerIrErrorCode.budgetExceeded),
+          ),
+        ),
+      );
+
+      // Oversized cumulative UTF-8 string bytes (2-byte, 3-byte, 4-byte scalars).
+      final hugeAscii = <String, Object?>{
+        'version': 1,
+        'entry': 'a' * (maxCorpusBytes + 1),
+        'data': const <Object?>[],
+        'instructions': const <Object?>[],
+      };
+      expect(
+        () => decodeCoreProgramJson(hugeAscii),
+        throwsA(
+          isA<CompilerIrException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            equals(CompilerIrErrorCode.budgetExceeded),
+          ),
+        ),
+      );
+      expect(
+        () => decodeCoreProgramJson(<String, Object?>{
+          'version': 1,
+          'entry': '\u00E9\u20AC\u{1F600}',
+          'data': const <Object?>[],
+          'instructions': const <Object?>[],
+        }),
+        throwsA(
+          isA<CompilerIrException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            equals(CompilerIrErrorCode.invalidIdentifier),
+          ),
+        ),
+      );
+
+      // Lone UTF-16 surrogates (high at end, high + non-low, lone low) rejected.
+      for (final bad in <String>[
+        String.fromCharCode(0xD800),
+        '${String.fromCharCode(0xD800)}x',
+        String.fromCharCode(0xDC00),
+      ]) {
+        expect(
+          () => decodeCoreProgramJson(<String, Object?>{
+            'version': 1,
+            'entry': bad,
+            'data': const <Object?>[],
+            'instructions': const <Object?>[],
+          }),
+          throwsA(
+            isA<CompilerIrException>().having(
+              (e) => e.errorCode,
+              'errorCode',
+              equals(CompilerIrErrorCode.invalidCorpus),
+            ),
+          ),
+        );
+      }
     });
 
     test('Class 4 (CWE-209): All 12 error variants are payload-blind', () {

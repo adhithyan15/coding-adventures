@@ -237,7 +237,7 @@ IrOperand _parseOperand(String token, IrOperandRole role) {
 /// Enforces byte, ASCII/LF, line, declaration, instruction, and operand budgets
 /// before parsing, and requires exact byte equality with [printCoreProfile].
 IrProgram parseCoreProfile(String text) {
-  if (text.length > maxTextBytes || utf8.encode(text).length > maxTextBytes) {
+  if (text.length > maxTextBytes) {
     throw const CompilerIrException.budgetExceeded();
   }
   var lineCount = 0;
@@ -412,17 +412,65 @@ IrProgram parseCoreProfile(String text) {
   return program;
 }
 
-void _checkJsonDepth(Object? value, int depth) {
+final class _JsonTreeBudget {
+  int visitedValues = 0;
+  int stringBytes = 0;
+
+  void visitNode() {
+    visitedValues++;
+    if (visitedValues > maxJsonVisitedValues) {
+      throw const CompilerIrException.budgetExceeded();
+    }
+  }
+
+  void accountString(String value) {
+    for (var i = 0; i < value.length; i++) {
+      final cu = value.codeUnitAt(i);
+      if (cu <= utf8OneByteMax) {
+        stringBytes += 1;
+      } else if (cu <= utf8TwoByteMax) {
+        stringBytes += utf8TwoByteWidth;
+      } else if (cu >= highSurrogateMin && cu <= highSurrogateMax) {
+        if (i + 1 >= value.length) {
+          throw const CompilerIrException.invalidCorpus();
+        }
+        final next = value.codeUnitAt(i + 1);
+        if (next < lowSurrogateMin || next > lowSurrogateMax) {
+          throw const CompilerIrException.invalidCorpus();
+        }
+        i++;
+        stringBytes += utf8FourByteWidth;
+      } else if (cu >= lowSurrogateMin && cu <= lowSurrogateMax) {
+        throw const CompilerIrException.invalidCorpus();
+      } else {
+        stringBytes += utf8ThreeByteWidth;
+      }
+      if (stringBytes > maxCorpusBytes) {
+        throw const CompilerIrException.budgetExceeded();
+      }
+    }
+  }
+}
+
+void _validateJsonTree(Object? value, int depth, _JsonTreeBudget budget) {
   if (depth > maxJsonDepth) {
     throw const CompilerIrException.budgetExceeded();
   }
-  if (value is Map) {
+  budget.visitNode();
+  if (value is String) {
+    budget.accountString(value);
+  } else if (value is Map) {
     for (final entry in value.entries) {
-      _checkJsonDepth(entry.value, depth + 1);
+      budget.visitNode();
+      final key = entry.key;
+      if (key is String) {
+        budget.accountString(key);
+      }
+      _validateJsonTree(entry.value, depth + 1, budget);
     }
   } else if (value is List) {
     for (final item in value) {
-      _checkJsonDepth(item, depth + 1);
+      _validateJsonTree(item, depth + 1, budget);
     }
   }
 }
@@ -499,7 +547,7 @@ IrOperand _decodeOperandJson(Object? raw) {
 /// Enforces exact closed keys, depth limit ([maxJsonDepth]), strict types
 /// (rejecting booleans/doubles/wrong types), and full [validateCoreProfile].
 IrProgram decodeCoreProgramJson(Object? raw) {
-  _checkJsonDepth(raw, 1);
+  _validateJsonTree(raw, 1, _JsonTreeBudget());
   final map = _requireClosedObject(raw, programJsonKeys);
   final version = _requireInt(map['version']);
   final entryLabel = _requireString(map['entry']);
