@@ -42,7 +42,10 @@ Use the real Go gate evaluator and a validated normal Go plan for the graph
 negative and direct-input positives; use small model fixtures only as
 additional controls. Confirm the true OCaml package BUILD remains selected
 on a graph edit while the shared Python step is off. Check independent
-optional-port gate outcomes. Run the workflow's Python contract modules,
+optional-port gate outcomes. Direct Go builder-source changes intentionally
+select every job through the existing gating-machinery fail-open rule; the
+optional-port negative applies to graph-only and direct OCaml inputs, not to
+that safety exception. Run the workflow's Python contract modules,
 Go selector tests and coverage, source boundary and conformance corpus
 validators, CI-S20 and doc-shard checks, and the relevant build-tool BUILD
 gate where possible. Record exact source trees, package counts, selected
