@@ -123,16 +123,26 @@ def limits_flags(body: Reader) -> int:
     return flags
 
 
-def problems(data: bytes) -> list[str]:
+def problems(data: bytes, *, sensor: bool = False) -> list[str]:
     """Every reason the module is not a workload module; empty if it is."""
     try:
-        return _problems(data)
+        return _problems(data, sensor=sensor)
     except (ValueError, UnicodeDecodeError) as e:
         return [f"malformed module: {e}"]
 
 
-def _problems(data: bytes) -> list[str]:
+def _problems(data: bytes, *, sensor: bool) -> list[str]:
     r = Reader(data)
+    allowed = IMPORTS
+    if sensor:
+        allowed = {
+            "sensor_open": ((), (I32,)),
+            "sensor_write": ((I32, I32, I32), (I32,)),
+            "sensor_read_u8": ((I32,), (I32,)),
+            "sensor_close": ((), (I32,)),
+            "sleep_ms": ((I32,), ()),
+        }
+    pending = set(allowed)
     if r.take(4) != b"\0asm" or r.take(4) != b"\x01\0\0\0":
         return ["not a WebAssembly version 1 module"]
     found: list[str] = []
@@ -174,11 +184,14 @@ def _problems(data: bytes) -> list[str]:
                 index = body.uleb()
                 imported_functions += 1
                 sig = types[index] if index < len(types) else None
-                if module != "bvm" or name not in IMPORTS:
+                if sensor and name not in pending:
+                    found.append(f"unexpected or duplicate sensor import {name}")
+                pending.discard(name)
+                if module != "bvm" or name not in allowed:
                     found.append(f"import {module}.{name} is not a bvm effect")
-                elif sig != IMPORTS[name]:
+                elif sig != allowed[name]:
                     found.append(
-                        f"import bvm.{name} has type {sig}, not {IMPORTS[name]}"
+                        f"import bvm.{name} has type {sig}, not {allowed[name]}"
                     )
         elif sid == 3:
             function_types = [body.uleb() for _ in range(body.uleb())]
@@ -213,6 +226,8 @@ def _problems(data: bytes) -> list[str]:
             must_end = sid in (6, 9, 11)  # an empty one: just its count
         if must_end and not body.done():
             raise ValueError(f"bytes left over in the {SECTION_NAMES[sid]} section")
+    if sensor and pending:
+        found.append(f"missing sensor imports {sorted(pending)}")
     if memories > 1:
         found.append(f"{memories} memories")
     workload = exports.get("workload")
@@ -225,7 +240,7 @@ def _problems(data: bytes) -> list[str]:
             if 0 <= local < len(function_types) and function_types[local] < len(types)
             else None
         )
-        if sig not in WORKLOAD_TYPES:
+        if sig not in WORKLOAD_TYPES or (sensor and sig != ((), (I32,))):
             found.append(f'"workload" has type {sig}, not [] -> [] or [] -> [i32]')
     for name, (kind, _) in exports.items():
         if name not in ("workload", "memory") or (name == "memory" and kind != 2):

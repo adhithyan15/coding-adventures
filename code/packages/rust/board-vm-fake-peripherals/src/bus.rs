@@ -40,6 +40,7 @@
 
 use crate::analog::AnalogSource;
 use crate::bme280::Bme280;
+use crate::bmp388::Bmp388;
 use crate::button::Button;
 use crate::clock::Timebase;
 use crate::fault::{Count, Extreme, FaultKind, FaultPlan, Fired, Selector, TimedFault, MAX_RULES};
@@ -232,6 +233,7 @@ pub trait PeripheralBus {
 #[allow(clippy::large_enum_variant)]
 pub enum Part<'p> {
     Bme280(Bme280),
+    Bmp388(Bmp388),
     Lsm6dsox(Lsm6dsox),
     Scripted(ScriptedPart<'p>),
     /// Any other model, owned by the caller.
@@ -242,6 +244,7 @@ impl Part<'_> {
     fn target(&mut self) -> &mut dyn I2cTarget {
         match self {
             Self::Bme280(part) => part,
+            Self::Bmp388(part) => part,
             Self::Lsm6dsox(part) => part,
             Self::Scripted(part) => part,
             Self::Custom(part) => &mut **part,

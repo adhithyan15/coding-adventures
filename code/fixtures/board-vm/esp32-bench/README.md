@@ -547,3 +547,69 @@ placement. Declare `extra_features` when comparing this image with the
 stack build so the feature difference appears in the output. This build
 measures the untimed path. Qualification also needs the same-image fallback
 control, measured timed peaks and stack high-water marks required by BVM25.
+
+The sealed boot field `translate_cycles` measures one successful
+translation and image check after admission. Reset the board between
+independent samples. The steady-state call counter starts after loading the
+module and its fast image.
+
+For the ESP32 owned GPIO comparison, set `BVM_BENCH_ESP32_GPIO=owned` for
+each engine. The image claims GPIO2 and GPIO4 before timing and still
+changes direction and pull during the corresponding hooks. In the fast
+embedded build the fixture moves the generated dispatch tables and
+ownership helpers into RAM and records the relocated sections.
+
+### Live fast-form profiling
+
+Opt in with `BVM_BENCH_EXTRA_FEATURES=live-fast`. The live fixture translates
+after successful program admission, records the resulting cycle count and
+reports whether each edit ran on the fast path. The host records the
+upload-to-trace interval separately from assembly and validates the complete
+trace seal, ordered effects, return and instruction count. An unsupported
+module can still run with the admitted stack path.
+
+The Uno edit fixture requires an explicit recorder size of at most 80
+events, with `small-endpoint` providing the measured endpoint size.
+It uses a 4 KiB switched stack with painted stack and heap guards. This
+configuration is intended for short edits and carries a distinct recorder
+capacity from the 528-event embedded timing suite.
+
+### BMP388 sensor workload
+
+The [sensor fixture](interp/sensor/README.md) describes the virtual oracle,
+supported hardware image builds and the `bench.py --sensor` modes.
+
+### External GPIO trace check
+
+Export raw digital CSV with timestamps, or scalar VCD with its timescale.
+Select a capture window containing one complete trial on a GPIO output,
+including a sample at the initial pin level before the first write.
+The [Saleae export instructions](https://www.saleae.com/support/logic-software/saving-and-exporting-data/binary-and-csv-export-formats-2025-update)
+describe the raw digital CSV format.
+
+```sh
+python3 verify_logic_analyzer.py digital.csv pulse.collect.txt \
+  --channel 'Channel 0' --pin 2 --trial 0 --start 0.15 --stop 1.70 \
+  --tolerance-us 1 --clock-ppm 100
+```
+
+Use the tolerance and clock-rate allowance recorded for your acquisition.
+The numbers in the command illustrate a capture window and measurement
+budget. The verifier reads a successful checksum-verified device trial,
+checks the selected GPIO transition sequence and looks for a common
+offset and clock rate that place all analyzer edges inside the measured
+GPIO-write hook windows, with the supplied tolerance. The JSON report
+includes interval and pulse-width bounds. Repeated samples and writes
+that keep the current level contribute no edges. Unexpected edges in
+the selected window fail the comparison. The selected window should
+exclude direction-change transitions outside the write sequence.
+
+This verifier covers one GPIO channel for the existing BVM20 fixtures.
+BVM24 bus and release qualification uses its sync markers, decoded bus
+transactions and wider evidence contract.
+
+Export LaTeX status macros separately from the raw files with
+`python3 analyze.py --peripheral-tex peripheral-results.tex`. Pass
+`--sensor <sealed-trace>` for each physical BMP388 collection and
+`--logic <receipt.json>` for each successful pulse alignment. With no
+supplied evidence both statuses are “Not measured”.

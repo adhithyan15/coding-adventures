@@ -6,16 +6,16 @@ bench toggle: 42 code bytes, 23 instructions, loop yes
     fast: 18 words (0.43 per byte, 2 prologue), 2 passes, 1 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench mix: 98 code bytes, 50 instructions, loop yes
-    fast: 42 words (0.43 per byte, 8 prologue), 2 passes, 4 constants, keepable true
+    fast: 43 words (0.44 per byte, 10 prologue), 2 passes, 5 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench pulse: 49 code bytes, 26 instructions, loop yes
-    fast: 21 words (0.43 per byte, 0 prologue), 2 passes, 0 constants, keepable true
+    fast: 24 words (0.49 per byte, 8 prologue), 2 passes, 4 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench edit: 42 code bytes, 23 instructions, loop yes
     fast: 16 words (0.38 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 board-vm-host 27f90a45: 26 code bytes, 14 instructions, loop yes
-    fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
+    fast: 17 words (0.65 per byte, 6 prologue), 1 passes, 3 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 1; jumps that did not fit: none
 board-vm-host 4c731da0: 13 code bytes, 8 instructions, loop no
     stack interpreter: NoLoop
@@ -169,16 +169,16 @@ bench toggle: 42 code bytes, 23 instructions, loop yes
     fast: 18 words (0.43 per byte, 2 prologue), 2 passes, 1 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench mix: 98 code bytes, 50 instructions, loop yes
-    fast: 42 words (0.43 per byte, 8 prologue), 2 passes, 4 constants, keepable true
+    fast: 43 words (0.44 per byte, 10 prologue), 2 passes, 5 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench pulse: 49 code bytes, 26 instructions, loop yes
-    fast: 21 words (0.43 per byte, 0 prologue), 2 passes, 0 constants, keepable true
+    fast: 24 words (0.49 per byte, 8 prologue), 2 passes, 4 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench edit: 42 code bytes, 23 instructions, loop yes
     fast: 16 words (0.38 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 board-vm-host 27f90a45: 26 code bytes, 14 instructions, loop yes
-    fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
+    fast: 17 words (0.65 per byte, 6 prologue), 1 passes, 3 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 1; jumps that did not fit: none
 board-vm-host 4c731da0: 13 code bytes, 8 instructions, loop no
     stack interpreter: NoLoop

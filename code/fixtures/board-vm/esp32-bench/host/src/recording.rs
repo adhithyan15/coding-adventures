@@ -5,6 +5,8 @@
 //! workload on the real `board-vm-runtime` with this HAL gives the trace the
 //! device runs and the oracle are compared against.
 
+mod sensor;
+
 use std::fmt::Write as _;
 
 use board_vm_client::RunValue;
@@ -130,6 +132,15 @@ pub fn run_value_code(values: &[RunValue]) -> (u8, u32) {
 /// instructions executed).
 pub fn run_reference(module: &[u8]) -> Result<Reference, String> {
     let parsed = parse_module(module).map_err(|e| format!("{e:?}"))?;
+    if !parsed.const_pool.is_empty()
+        && module == crate::workloads::sensor_loop().map_err(|e| format!("{e:?}"))?
+    {
+        return sensor::run(
+            &parsed,
+            Default::default(),
+            board_vm_fake_peripherals::FaultPlan::new(),
+        );
+    }
     let mut runtime: Runtime<RecordingHal, 32, 16> = Runtime::new(RecordingHal::default());
     let report = runtime
         .run_code(parsed.code, VM_BUDGET)

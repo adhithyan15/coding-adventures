@@ -4,7 +4,7 @@
 #   board     esp32 | uno_r4 | pico
 #   mode      live | embedded | native | handwritten | hosted
 #   workload  mix | toggle | pulse | edit<N>   ("any" for live: one live
-#             image serves every workload)
+#             image serves every workload). sensor_loop is a separate I2C run.
 #
 # Environment:
 #   BVM_ESP32_TOOLS        espup Xtensa toolchain + Arduino ESP32 core
@@ -14,6 +14,8 @@
 #   BVM_ARDUINO_CLI        arduino-cli binary (default arduino-cli) [esp32, uno_r4]
 #   BVM_BENCH_HOST         the bvm-bench host binary
 #   BVM_BENCH_EXTRA_FEATURES
+#   BVM_BENCH_LIVE_TRACE_MAX   optional live recorder limit (default 528)
+#   BVM_BENCH_ESP32_GPIO      "owned" selects the common preclaimed GPIO port
 #                          embedded-fast for an ESP32/Pico embedded image;
 #                          extra firmware features for live or W0
 #   BVM_BENCH_HOSTED_DIR   hosted only: C sources that run the workload
@@ -64,6 +66,13 @@ case "$mode" in live | embedded | native | handwritten | w0 | hosted) ;; *) echo
 # the original image. Reject a variable left exported for another mode.
 extra=${BVM_BENCH_EXTRA_FEATURES:-}
 embedded_fast=0
+sensor=0
+if [[ "$workload" == sensor_loop ]]; then
+    case "$mode" in
+    embedded | handwritten | hosted) sensor=1 ;;
+    *) echo "sensor_loop requires embedded, handwritten, or hosted mode" >&2; exit 2 ;;
+    esac
+fi
 if [[ -n "$extra" ]]; then
     case "$mode" in
     live | w0) ;;
@@ -95,6 +104,39 @@ if [[ -n "$extra" ]]; then
     extra=$(tr ',' '\n' <<<"$extra" | sort -u | paste -sd, -)
 fi
 extra_features=${extra:-none}
+owned_gpio=0
+if [[ -n "${BVM_BENCH_ESP32_GPIO:-}" ]]; then
+    if [[ "$board" != esp32 || "$BVM_BENCH_ESP32_GPIO" != owned || "$sensor" == 1 ]]; then
+        echo "BVM_BENCH_ESP32_GPIO=owned applies only to ESP32 GPIO workloads" >&2
+        exit 2
+    fi
+    owned_gpio=1
+fi
+live_fast=0
+trace_max=528
+if [[ ",$extra," == *,live-fast,* ]]; then
+    if [[ "$mode" != live ]]; then
+        echo "live-fast applies only to live images" >&2
+        exit 2
+    fi
+    live_fast=1
+fi
+if [[ -n "${BVM_BENCH_LIVE_TRACE_MAX:-}" ]]; then
+    if [[ "$mode" != live || ! "$BVM_BENCH_LIVE_TRACE_MAX" =~ ^[1-9][0-9]{0,2}$ ]] ||
+       (( BVM_BENCH_LIVE_TRACE_MAX < 16 || BVM_BENCH_LIVE_TRACE_MAX > 528 )); then
+        echo "BVM_BENCH_LIVE_TRACE_MAX must be 16..528 for a live-only build" >&2
+        exit 2
+    fi
+    trace_max=$BVM_BENCH_LIVE_TRACE_MAX
+fi
+uno_live_guard=0
+if [[ "$board" == uno_r4 && "$live_fast" == 1 ]]; then
+    if (( trace_max > 80 )); then
+        echo "Uno R4 live-fast requires an explicit edit recorder limit of 80 events or fewer" >&2
+        exit 2
+    fi
+    uno_live_guard=1
+fi
 host="${BVM_BENCH_HOST:?build the host tool and set BVM_BENCH_HOST}"
 cli="${BVM_ARDUINO_CLI:-arduino-cli}"
 # The mode the core is compiled as (core_mode) and the name the image's
@@ -197,6 +239,12 @@ cat > "$stage/bench_config.h" <<CFG
 $([[ "$mode" == hosted ]] && echo '#define BVM_BENCH_HOSTED 1')
 $([[ "$w0" == 1 ]] && echo '#define BVM_BENCH_W0 1')
 $([[ "$embedded_fast" == 1 ]] && echo '#define BVM_BENCH_EMBEDDED_FAST 1')
+$([[ "$sensor" == 1 ]] && echo '#define BVM_BENCH_SENSOR 1')
+$([[ "$sensor" == 1 && "$board" == pico ]] && echo '#define BVM_BENCH_SENSOR_PICO 1')
+$([[ "$live_fast" == 1 ]] && echo '#define BVM_BENCH_LIVE_FAST 1')
+$([[ "$uno_live_guard" == 1 ]] && echo '#define BVM_BENCH_UNO_LIVE_GUARD 1')
+$([[ "$owned_gpio" == 1 ]] && echo '#define BVM_BENCH_ESP32_OWNED_GPIO 1')
+$([[ "$trace_max" != 528 ]] && echo "#define BENCH_TRACE_MAX ${trace_max}u")
 #endif
 CFG
 if [[ "$w0" == 1 ]]; then
@@ -211,6 +259,7 @@ esac
 firmware_features="$core_mode"
 if [[ "$w0" == 1 ]]; then firmware_features="live,w0"; fi
 firmware_features="$firmware_features${extra:+,$extra}"
+if [[ "$sensor" == 1 ]]; then firmware_features="$firmware_features,sensor"; fi
 if [[ "$mode" == embedded ]]; then
     export BVM_BENCH_EMBEDDED_MODULE="$emit/$workload.bvm"
 fi
@@ -272,6 +321,9 @@ esp32)
         privatize "$bin/xtensa-esp-elf-nm" "$bin/xtensa-esp-elf-objcopy" \
             "$target/xtensa-esp32-none-elf/release/libboard_vm_esp32_bench_firmware.a" \
             "$out/libbvm_bench_private.a"
+        if [[ "$embedded_fast" == 1 && "$owned_gpio" == 1 ]]; then
+            python3 "$here/place_esp32_fast.py" "$bin/xtensa-esp-elf" "$out/libbvm_bench_private.a"
+        fi
         ldflags="$out/libbvm_bench_private.a"
     fi
     # GCC 14: rewrite the tools, sketch, build and home prefixes.
@@ -297,6 +349,7 @@ uno_r4)
     # GCC 7.2 has no -ffile-prefix-map. The one path this core puts in the
     # image is its -DPROJECT_NAME="<build path>/<sketch>", which arduino_main
     # keeps; the core's recipe applies these flags after it, so redefine it.
+    if [[ "$uno_live_guard" == 1 ]]; then ldflags="$ldflags -Wl,--wrap=_sbrk"; fi
     arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags" \
         '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'"$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/arm-none-eabi-size"
@@ -308,6 +361,7 @@ pico)
     features="$core_mode"
     if [[ "$w0" == 1 ]]; then features="w0"; fi
     features="$features${extra:+,$extra}"
+    if [[ "$sensor" == 1 ]]; then features="$features,sensor"; fi
     BVM_BENCH_STAGE="$stage" BVM_ARM_GCC_BIN="$bin" CARGO_TARGET_DIR="$target" \
         cargo +1.100.0 build --locked --offline --manifest-path "$here/boards/pico/Cargo.toml" \
         --target thumbv6m-none-eabi --release --features "$features" >&2
@@ -343,9 +397,13 @@ done
 {
     echo "board=$board mode=$mode_name workload=$workload"
     echo "extra_features=$extra_features"
+    echo "trace_max=$trace_max trace_bytes=$((trace_max * 12))"
+    if [[ "$board" == esp32 ]]; then
+        if [[ "$owned_gpio" == 1 ]]; then echo "gpio_port=owned"; else echo "gpio_port=arduino"; fi
+    fi
     echo "engine=bvm20-$mode_name"
     rust_flags=""
-    if [[ "$core_mode" == live || "$mode" == embedded ]]; then rust_flags=",rust:opt-level=s+lto"; fi
+    if [[ "$core_mode" == live || "$mode" == embedded ]]; then rust_flags=",rust:opt-level=${CARGO_PROFILE_RELEASE_OPT_LEVEL:-s}+lto"; fi
     echo "opt_flags=c:-Os$rust_flags"
     case "$board" in
     esp32)

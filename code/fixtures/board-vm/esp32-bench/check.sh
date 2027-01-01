@@ -28,6 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../interp/micropython/test_workloads.py
   python3 ../test_publish_copy.py
   python3 ../test_analyze.py
+  python3 ../test_verify_logic_analyzer.py
   python3 ../test_w0_summary.py
   python3 ../test_extra_features.py
   python3 ../test_fast_size.py

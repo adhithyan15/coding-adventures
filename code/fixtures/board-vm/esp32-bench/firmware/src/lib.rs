@@ -25,6 +25,11 @@ use core::panic::PanicInfo;
 use board_vm_ir::FeatureSet;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Value};
 
+#[cfg(feature = "sensor")]
+use board_vm_ir::Feature;
+#[cfg(feature = "sensor")]
+use board_vm_runtime::{BusKind, BusLines};
+
 #[cfg(all(feature = "live", feature = "embedded"))]
 compile_error!("enable exactly one of `live` and `embedded`");
 
@@ -97,7 +102,62 @@ mod board {
     pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
         board_vm_pico::pico_device_descriptor(&board_vm_pico::PICO, 0);
 
+    // Preserve the first matching descriptor and all four mode flags. The
+    // compact table carries no board names or other cold descriptor data.
+    #[cfg(any(feature = "embedded-fast", feature = "live-fast"))]
+    const fn mode_bit(mode: GpioMode) -> u8 {
+        match mode {
+            GpioMode::Input => 1,
+            GpioMode::Output => 2,
+            GpioMode::InputPullup => 4,
+            GpioMode::InputPulldown => 8,
+        }
+    }
+
+    #[cfg(any(feature = "embedded-fast", feature = "live-fast"))]
+    const fn pin_rights() -> [u8; PIN_COUNT as usize] {
+        let mut rights = [0; PIN_COUNT as usize];
+        let modes = [
+            GpioMode::Input,
+            GpioMode::Output,
+            GpioMode::InputPullup,
+            GpioMode::InputPulldown,
+        ];
+        let mut row = 0;
+        while row < board_vm_pico::PICO_DIGITAL_PINS.len() {
+            let desc = &board_vm_pico::PICO_DIGITAL_PINS[row];
+            let pin = desc.gpio as usize;
+            if rights[pin] == 0 {
+                rights[pin] = 16;
+                let mut index = 0;
+                while index < modes.len() {
+                    if desc.supports_mode(modes[index]) {
+                        rights[pin] |= mode_bit(modes[index]);
+                    }
+                    index += 1;
+                }
+            }
+            row += 1;
+        }
+        rights
+    }
+
+    #[cfg(any(feature = "embedded-fast", feature = "live-fast"))]
+    #[cfg_attr(target_arch = "arm", link_section = ".data.board_vm_pin_rights")]
+    static RIGHTS: [u8; PIN_COUNT as usize] = pin_rights();
+
+    #[cfg(any(feature = "embedded-fast", feature = "live-fast"))]
+    #[inline(always)]
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match RIGHTS.get(usize::from(pin)).copied() {
+            None | Some(0) => Err(HalError::InvalidPin),
+            Some(bits) if bits & mode_bit(mode) != 0 => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+
     /// The Pico pin table's answer for opening `pin` in `mode`.
+    #[cfg(not(any(feature = "embedded-fast", feature = "live-fast")))]
     pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
         match board_vm_pico::digital_pin(pin) {
             None => Err(HalError::InvalidPin),
@@ -154,6 +214,45 @@ extern "C" {
 /// pins.
 struct BenchHal;
 
+#[cfg(feature = "sensor")]
+mod sensor {
+    use super::HalError;
+
+    #[cfg(feature = "board-esp32")]
+    pub(super) const PINS: [u16; 2] = [21, 22];
+    #[cfg(feature = "board-pico")]
+    pub(super) const PINS: [u16; 2] = [0, 1];
+    // The logical bus zero of the shared workload is the Qwiic connector.
+    #[cfg(feature = "board-uno-r4")]
+    pub(super) const PINS: [u16; 2] = [
+        board_vm_uno_r4::UNO_R4_QWIIC_I2C_BUS.sda_pin as u16,
+        board_vm_uno_r4::UNO_R4_QWIIC_I2C_BUS.scl_pin as u16,
+    ];
+
+    extern "C" {
+        pub(super) fn bvm_sensor_open() -> i32;
+        pub(super) fn bvm_sensor_write(address: u8, bytes: *const u8, len: u8) -> i32;
+        pub(super) fn bvm_sensor_read_u8(address: u8) -> i32;
+        pub(super) fn bvm_sensor_close() -> i32;
+    }
+
+    pub(super) fn status(code: i32) -> Result<(), HalError> {
+        if code < 0 {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn address(token: u32, address: u16) -> Result<u8, HalError> {
+        if token == 0 && address == 0x76 {
+            Ok(address as u8)
+        } else {
+            Err(HalError::InvalidPin)
+        }
+    }
+}
+
 /// The pins the bench policy lets a program use, released by the fault-stop
 /// hook.
 const BENCH_PINS: [u16; 2] = [2, 4];
@@ -167,7 +266,10 @@ fn hook_result(code: i32) -> Result<(), HalError> {
 }
 
 impl BoardHal for BenchHal {
+    #[cfg(not(feature = "sensor"))]
     const FEATURES: FeatureSet = FeatureSet::blink_mvp();
+    #[cfg(feature = "sensor")]
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp().with(Feature::I2c);
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         board::check_gpio_open(pin, mode)?;
@@ -231,8 +333,58 @@ impl BoardHal for BenchHal {
         Ok(())
     }
 
+    #[cfg(not(feature = "sensor"))]
     fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
+    }
+
+    #[cfg(feature = "sensor")]
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
+        if kind == BusKind::I2c && bus == 0 {
+            BusLines::new(&sensor::PINS)
+        } else {
+            BusLines::NONE
+        }
+    }
+
+    #[cfg(feature = "sensor")]
+    fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
+        if bus != 0 {
+            return Err(HalError::InvalidPin);
+        }
+        sensor::status(unsafe { sensor::bvm_sensor_open() })?;
+        Ok(0)
+    }
+
+    #[cfg(feature = "sensor")]
+    fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
+        self.i2c_write(token, address, &[byte])
+    }
+
+    #[cfg(feature = "sensor")]
+    fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
+        let address = sensor::address(token, address)?;
+        if !(1..=2).contains(&bytes.len()) {
+            return Err(HalError::UnsupportedMode);
+        }
+        sensor::status(unsafe {
+            sensor::bvm_sensor_write(address, bytes.as_ptr(), bytes.len() as u8)
+        })
+    }
+
+    #[cfg(feature = "sensor")]
+    fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
+        let address = sensor::address(token, address)?;
+        u8::try_from(unsafe { sensor::bvm_sensor_read_u8(address) })
+            .map_err(|_| HalError::BoardFault)
+    }
+
+    #[cfg(feature = "sensor")]
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        if token != 0 {
+            return Err(HalError::InvalidPin);
+        }
+        sensor::status(unsafe { sensor::bvm_sensor_close() })
     }
 
     fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
@@ -254,10 +406,15 @@ impl BoardHal for BenchHal {
         for pin in BENCH_PINS {
             all_released &= hook_result(unsafe { bvm_hook_gpio_close(pin) }).is_ok();
         }
+        #[cfg(feature = "sensor")]
+        {
+            all_released &= sensor::status(unsafe { sensor::bvm_sensor_close() }).is_ok();
+        }
         all_released
     }
 
     /// No buses: nothing for a bus to hold.
+    #[cfg(not(feature = "sensor"))]
     fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
         board_vm_runtime::BusLines::NONE
     }
@@ -321,9 +478,28 @@ mod embedded {
     #[cfg(feature = "embedded-fast")]
     static mut CACHE: [u32; 2048] = [0; 2048];
     #[cfg(feature = "embedded-fast")]
-    static mut FORM: FastForm<'static> = FastForm::new(unsafe { &mut *(&raw mut CACHE) });
+    static mut FORM: FastForm<'static> = {
+        let cache_ptr = &raw mut CACHE;
+        // The fast form owns this static cache for the firmware's lifetime.
+        FastForm::new(unsafe { &mut *cache_ptr })
+    };
     #[cfg(feature = "embedded-fast")]
     static mut WORKSPACE: Workspace = Workspace::new();
+
+    #[cfg(feature = "embedded-fast")]
+    static mut TRANSLATION_CYCLES: u32 = 0;
+
+    #[cfg(feature = "embedded-fast")]
+    extern "C" {
+        fn port_cycles() -> u32;
+    }
+
+    /// Boot report reads this after a successful immutable admission.
+    #[cfg(feature = "embedded-fast")]
+    #[no_mangle]
+    pub unsafe extern "C" fn bench_embedded_translation_cycles() -> u32 {
+        (&raw const TRANSLATION_CYCLES).read()
+    }
 
     /// Parse and validate the compiled-in module once, at boot, the way a
     /// shipped embedded image would. Returns the module length, or -1.
@@ -354,14 +530,14 @@ mod embedded {
                 capabilities: BenchHal::FEATURES,
                 port: Port::for_max_stack(MAX_STACK as u8, BenchHal::PIN_COUNT),
             };
-            let form = &mut *(&raw mut FORM);
-            let workspace = &mut *(&raw mut WORKSPACE);
+            let form_ptr = &raw mut FORM;
+            let workspace_ptr = &raw mut WORKSPACE;
             // A successful trial postpones release until its clock stops, so
             // only a checked image that supports keeping the stack can run.
-            if !form
-                .translate(request, workspace)
-                .is_ok_and(|info| info.keepable)
-            {
+            let start = port_cycles();
+            let translation = (*form_ptr).translate_static(request, module, &mut *workspace_ptr);
+            (&raw mut TRANSLATION_CYCLES).write(port_cycles().wrapping_sub(start));
+            if !translation.is_ok_and(|info| info.keepable) {
                 return -1;
             }
         }
@@ -383,6 +559,19 @@ mod embedded {
     /// happened at init and the release comes after, so this measures
     /// interpretation only.
     #[no_mangle]
+    #[cfg_attr(
+        all(target_arch = "arm", feature = "board-pico", feature = "embedded-fast"),
+        link_section = ".data.board_vm_invoke"
+    )]
+    #[cfg_attr(
+        all(
+            target_arch = "xtensa",
+            feature = "board-esp32",
+            feature = "embedded-fast"
+        ),
+        link_section = ".iram1.board_vm_invoke"
+    )]
+    #[inline(never)]
     pub unsafe extern "C" fn bench_embedded_run(budget: u32, out: *mut BenchResult) {
         // Raw pointers: references to a `static mut` are refused by the
         // compiler. The C core calls in from one thread only.
@@ -402,24 +591,28 @@ mod embedded {
         let trial =
             runtime.run_admitted_module_slice(&module, &mut RunCursor::new(), budget, TRIAL_END);
         #[cfg(feature = "embedded-fast")]
-        let trial = runtime
-            .run_module_fast_slice(
-                &mut *(&raw mut FORM),
-                PROGRAM,
-                &module,
-                &mut *(&raw mut WORKSPACE),
-                &mut RunCursor::new(),
-                budget,
-                TRIAL_END,
-            )
-            .map_err(|error| match error {
-                FastRunError::Run(error) => error,
-                // Each embedded trial uses a fresh foreground cursor.
-                FastRunError::CursorInvalidated => RuntimeError {
-                    ip: 0,
-                    kind: RuntimeErrorKind::BoardFault,
-                },
-            });
+        let trial = {
+            let form_ptr = &raw mut FORM;
+            let workspace_ptr = &raw mut WORKSPACE;
+            runtime
+                .run_module_fast_slice(
+                    &mut *form_ptr,
+                    PROGRAM,
+                    &module,
+                    &mut *workspace_ptr,
+                    &mut RunCursor::new(),
+                    budget,
+                    TRIAL_END,
+                )
+                .map_err(|error| match error {
+                    FastRunError::Run(error) => error,
+                    // Each embedded trial uses a fresh foreground cursor.
+                    FastRunError::CursorInvalidated => RuntimeError {
+                        ip: 0,
+                        kind: RuntimeErrorKind::BoardFault,
+                    },
+                })
+        };
         let result = match trial {
             Ok(report) => {
                 let (kind, value) = encode_value(report.return_value);
@@ -462,8 +655,8 @@ mod embedded {
     #[cfg(feature = "embedded-fast")]
     #[no_mangle]
     pub unsafe extern "C" fn bench_embedded_ran_fast() -> u8 {
-        let runtime = &*(&raw const RUNTIME);
-        (!*(&raw const HALTED) && runtime.ran_in() == Some(RanIn::Fast)) as u8
+        let runtime_ptr = &raw const RUNTIME;
+        (!(&raw const HALTED).read() && (*runtime_ptr).ran_in() == Some(RanIn::Fast)) as u8
     }
 
     /// Release what the last trial's halt kept (handles, the stack), after
@@ -487,12 +680,24 @@ mod live {
     use board_vm_device::{
         BoardVmDevice, DeviceByteStream, DeviceStreamEndpoint, DeviceStreamPoll,
     };
+    #[cfg(feature = "live-fast")]
+    use board_vm_runtime::fast::RanIn;
 
     // Provided by the shared C bench core: the serial stream with the bench's
     // text commands taken out, and the raw write path.
     extern "C" {
         fn bench_serial_read() -> i32;
         fn bench_serial_write(bytes: *const u8, len: usize) -> i32;
+        #[cfg(feature = "live-fast")]
+        fn port_cycles() -> u32;
+    }
+
+    #[cfg(feature = "live-fast")]
+    static mut FAST_CACHE: [u32; 64] = [0; 64];
+
+    #[cfg(feature = "live-fast")]
+    fn read_cycles() -> u32 {
+        unsafe { port_cycles() }
     }
 
     struct Wire;
@@ -546,6 +751,32 @@ mod live {
     pub unsafe extern "C" fn bench_live_init(nonce: u32) {
         let state_ptr = &raw mut STATE;
         (*state_ptr).device.set_board_nonce(nonce);
+        #[cfg(feature = "live-fast")]
+        {
+            // The C setup calls this once, before the endpoint is polled.
+            let cache_ptr = &raw mut FAST_CACHE;
+            (*state_ptr)
+                .device
+                .attach_fast_cache(&mut *cache_ptr, Some(read_cycles));
+        }
+    }
+
+    #[cfg(feature = "live-fast")]
+    #[no_mangle]
+    pub unsafe extern "C" fn bench_live_fast_route() -> i32 {
+        let state_ptr = &raw const STATE;
+        match (*state_ptr).device.runtime().ran_in() {
+            Some(RanIn::Fast) => 1,
+            Some(RanIn::Stack(_)) => 0,
+            None => -1,
+        }
+    }
+
+    #[cfg(feature = "live-fast")]
+    #[no_mangle]
+    pub unsafe extern "C" fn bench_live_translation_cycles() -> u32 {
+        let state_ptr = &raw const STATE;
+        (*state_ptr).device.last_translation_cycles().unwrap_or(0)
     }
 
     /// Serve at most one complete frame. Returns 1 if a frame was served,

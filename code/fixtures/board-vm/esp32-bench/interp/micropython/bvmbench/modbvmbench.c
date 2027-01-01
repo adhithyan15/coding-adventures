@@ -142,6 +142,10 @@ static mp_obj_t bvmbench_now_ms(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(bvmbench_now_ms_obj, bvmbench_now_ms);
 
+#ifdef BVM_BENCH_SENSOR
+#include "sensor_binding.h"
+#endif
+
 /* ----- serve() ------------------------------------------------------------- */
 
 /* Copy a name into dst, refusing anything but 1..cap-1 of [a-z0-9_]. */
@@ -200,6 +204,13 @@ static const mp_rom_map_elem_t bvmbench_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_gpio_close), MP_ROM_PTR(&bvmbench_gpio_close_obj)},
     {MP_ROM_QSTR(MP_QSTR_sleep_ms), MP_ROM_PTR(&bvmbench_sleep_ms_obj)},
     {MP_ROM_QSTR(MP_QSTR_now_ms), MP_ROM_PTR(&bvmbench_now_ms_obj)},
+#ifdef BVM_BENCH_SENSOR
+    {MP_ROM_QSTR(MP_QSTR_sensor_attach), MP_ROM_PTR(&sensor_attach_obj)},
+    {MP_ROM_QSTR(MP_QSTR_open), MP_ROM_PTR(&sensor_open_obj)},
+    {MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&sensor_write_obj)},
+    {MP_ROM_QSTR(MP_QSTR_read_u8), MP_ROM_PTR(&sensor_read_obj)},
+    {MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&sensor_close_obj)},
+#endif
     {MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&bvmbench_serve_obj)},
 };
 static MP_DEFINE_CONST_DICT(bvmbench_globals, bvmbench_globals_table);

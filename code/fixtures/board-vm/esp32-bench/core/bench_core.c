@@ -38,6 +38,9 @@
 #include "bench_port.h"
 #include "bench_config.h"
 #include "bvm_native.h"
+#ifdef BVM_BENCH_SENSOR_PICO
+#include "bench_pico_i2c.h"
+#endif
 
 #if defined(BVM_BENCH_EMBEDDED_FAST) && BVM_BENCH_MODE != BVM_MODE_EMBEDDED
 #error "BVM_BENCH_EMBEDDED_FAST needs embedded mode"
@@ -62,6 +65,9 @@
 /* ----- Trace -------------------------------------------------------------- */
 
 enum { EV_OPEN = 1, EV_WRITE, EV_READ, EV_CLOSE, EV_SLEEP, EV_NOW, EV_REFUSED };
+#ifdef BVM_BENCH_SENSOR
+enum { EV_I2C_OPEN = 8, EV_I2C_WRITE, EV_I2C_READ, EV_I2C_CLOSE };
+#endif
 
 /* 12 bytes per effect; 1,100 effects fit the largest workload (toggle, 1,002)
    in 13.2 KiB, which the 32 KiB Uno R4 can spare. */
@@ -97,6 +103,42 @@ static void record(uint8_t kind, uint16_t pin, uint16_t arg, uint32_t t_in) {
    attached, so it reads HIGH). The same numbers on every board, so every
    board runs byte-identical modules and the same ejected C. */
 static int pin_allowed(uint16_t pin) { return pin == 2 || pin == 4; }
+
+#ifdef BVM_BENCH_SENSOR
+int32_t bvm_sensor_open(void) {
+  uint32_t t = port_cycles();
+  int32_t status = port_i2c_open();
+  record(status < 0 ? EV_REFUSED : EV_I2C_OPEN, 0, 0, t);
+  return status;
+}
+
+int32_t bvm_sensor_write(uint8_t address, const uint8_t *bytes, uint8_t len) {
+  uint32_t t = port_cycles();
+  if (address != 0x76 || (len != 1 && len != 2)) {
+    record(EV_REFUSED, address, len, t);
+    return -1;
+  }
+  int32_t status = port_i2c_write(address, bytes, len);
+  uint16_t payload = len == 1 ? bytes[0] : (uint16_t)((bytes[0] << 8) | bytes[1]);
+  /* High bit of the address field distinguishes two-byte writes. */
+  record(status < 0 ? EV_REFUSED : EV_I2C_WRITE, address | ((len - 1) << 7), payload, t);
+  return status;
+}
+
+int32_t bvm_sensor_read_u8(uint8_t address) {
+  uint32_t t = port_cycles();
+  int32_t byte = address == 0x76 ? port_i2c_read_u8(address) : -1;
+  record(byte < 0 ? EV_REFUSED : EV_I2C_READ, address, byte < 0 ? 0 : (uint16_t)byte, t);
+  return byte;
+}
+
+int32_t bvm_sensor_close(void) {
+  uint32_t t = port_cycles();
+  int32_t status = port_i2c_close();
+  record(status < 0 ? EV_REFUSED : EV_I2C_CLOSE, 0, 0, t);
+  return status;
+}
+#endif
 
 int32_t bvm_hook_gpio_open(uint16_t pin, uint8_t mode) {
   uint32_t t = port_cycles();
@@ -228,6 +270,13 @@ static void out_end_chunk(void) {
 }
 
 static int32_t module_len = -1; /* embedded builds: bytes compiled in */
+#ifdef BVM_BENCH_EMBEDDED_FAST
+extern uint32_t bench_embedded_translation_cycles(void);
+#endif
+#ifdef BVM_BENCH_LIVE_FAST
+extern int32_t bench_live_fast_route(void);
+extern uint32_t bench_live_translation_cycles(void);
+#endif
 
 /* The build's mode and workload names, as the boot, reset and trace chunks
    report them. Firmware builds fix both at compile time; an interpreter
@@ -270,11 +319,20 @@ static void emit_boot(void) {
   out_str(hosted);
 #endif
   out_kv("trace_max", BENCH_TRACE_MAX);
+  out_kv("trace_bytes", sizeof(events));
+#ifdef BVM_BENCH_ESP32_OWNED_GPIO
+  out_str(" gpio_port=owned");
+#endif
 #ifdef BVM_BENCH_EXTRA_FEATURES_NAME
   /* build.sh: firmware features added beyond the mode's own, or "none". */
   out_str(" extra_features=" BVM_BENCH_EXTRA_FEATURES_NAME);
 #endif
-  if (module_len >= 0) out_kv("module_len", (uint32_t)module_len);
+  if (module_len >= 0) {
+    out_kv("module_len", (uint32_t)module_len);
+#ifdef BVM_BENCH_EMBEDDED_FAST
+    out_kv("translate_cycles", bench_embedded_translation_cycles());
+#endif
+  }
   out_str(info);
   out_byte('\n');
   out_end_chunk();
@@ -307,6 +365,12 @@ static void emit_trial(uint32_t trial, uint8_t status, uint8_t kind, uint32_t va
 #ifdef BVM_BENCH_EMBEDDED_FAST
   /* run_trials emits a trace only after hearing that the VM ran fast. */
   out_str(" ran_in=fast");
+#endif
+#ifdef BVM_BENCH_LIVE_FAST
+  int32_t route = bench_live_fast_route();
+  if (route == 1) out_str(" ran_in=fast");
+  if (route == 0) out_str(" ran_in=stack");
+  out_kv("translate_cycles", bench_live_translation_cycles());
 #endif
   out_byte('\n');
   for (uint32_t i = 0; i < event_count; i++) {
@@ -604,7 +668,9 @@ static void run_trials(uint32_t n) {
     r.kind = native.kind;
     r.value = native.value;
 #endif
+#ifndef BVM_BENCH_SENSOR
     uint32_t t1 = port_cycles();
+#endif
 #if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
     /* What a halt left (the VM keeps it for exactly this call) is released
      * after the clock stops, so the timed region holds interpretation
@@ -617,6 +683,10 @@ static void run_trials(uint32_t n) {
       return;
     }
 #endif
+#endif
+#ifdef BVM_BENCH_SENSOR
+    /* Charge the bus close in all sensor arms, including VM-owned release. */
+    uint32_t t1 = port_cycles();
 #endif
     emit_trial(trial, r.status, r.kind, r.value, r.instructions, t1 - t0);
     port_delay_ms(20);

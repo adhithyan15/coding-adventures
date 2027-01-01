@@ -125,6 +125,14 @@ fn emit(dir: &Path, names: &[String]) -> Fallible<()> {
         let module = workloads::by_name(name)
             .ok_or_else(|| format!("unknown workload {name}"))?
             .map_err(|e| format!("{name}: {e:?}"))?;
+        if name == "sensor_loop" {
+            // NativeTarget::ESP32_BENCH is GPIO-only. The sensor C arm is handwritten.
+            let trace = recording::vm_trace(&module)?;
+            fs::write(dir.join("sensor_loop.bvm"), &module)?;
+            fs::write(dir.join("sensor_loop.vmtrace"), trace)?;
+            println!("{name}: module {} bytes, I2C", module.len());
+            continue;
+        }
         let mut c = String::from("#include \"bvm_native.h\"\n\n");
         let summary = eject_native_c(
             &module,

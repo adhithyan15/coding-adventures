@@ -7,9 +7,16 @@
 #include "bench_core.h"
 #include "bench_config.h"
 
+#ifdef BVM_BENCH_ESP32_OWNED_GPIO
+extern "C" void bench_claim_gpio(void);
+#endif
+
 void setup() {
   Serial.setRxBufferSize(4096);
   Serial.begin(BENCH_BAUD);
+#ifdef BVM_BENCH_ESP32_OWNED_GPIO
+  bench_claim_gpio();
+#endif
   bench_core_setup();
 }
 

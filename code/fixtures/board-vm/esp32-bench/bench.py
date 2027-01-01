@@ -22,6 +22,7 @@ BVM_ARDUINO_CLI, BVM_BENCH_HOST).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -30,6 +31,7 @@ import time
 from pathlib import Path
 
 import analyze
+import check_sensor
 
 HERE = Path(__file__).resolve().parent
 WORKLOADS = ["mix", "toggle", "pulse"]
@@ -54,7 +56,30 @@ def main() -> int:
     ap.add_argument("--trials", type=int, default=30)
     ap.add_argument("--edits", type=int, default=10)
     ap.add_argument("--skip-trials", action="store_true")
+    ap.add_argument("--sensor", action="store_true", help="run only the BMP388 sensor_loop")
+    ap.add_argument("--sensor-wasm3", action="store_true", help="also build and run the wasm3 sensor arm")
+    ap.add_argument("--sensor-mpy-image", type=Path, help="also flash a prepared BMP388 MicroPython image")
     a = ap.parse_args()
+    if a.sensor and a.skip_trials:
+        ap.error("--sensor requires trials")
+    if (a.sensor_wasm3 or a.sensor_mpy_image) and not a.sensor:
+        ap.error("sensor runtime options require --sensor")
+    if a.sensor_wasm3 and any(not os.environ.get(key) for key in ("BVM_WASM3_DIR", "BVM_WASI_SDK")):
+        ap.error("--sensor-wasm3 requires BVM_WASM3_DIR and BVM_WASI_SDK")
+    if a.sensor_mpy_image:
+        if a.board == "uno_r4":
+            ap.error("the MicroPython BMP388 adapter supports ESP32 and Pico")
+        a.sensor_mpy_image = a.sensor_mpy_image.resolve()
+        filename = "firmware.uf2" if a.board == "pico" else "firmware.bin"
+        try:
+            facts = analyze.fields((a.sensor_mpy_image / "footprint.txt").read_text())
+            with (a.sensor_mpy_image / filename).open("rb") as image:
+                digest = hashlib.file_digest(image, "sha256").hexdigest()
+            wanted = (a.sensor_mpy_image / "firmware.sha256").read_text().split()[0]
+        except (OSError, IndexError):
+            ap.error("MicroPython image is missing a footprint, firmware, or checksum")
+        if facts.get("board") != a.board or facts.get("sensor") != "bmp388" or digest != wanted:
+            ap.error("MicroPython image does not match the board, BMP388 adapter or checksum")
 
     run = Path(a.run_dir).resolve()
     # A run directory is evidence: never add to or overwrite an old one.
@@ -165,17 +190,54 @@ def steps(
                 )
         raise SystemExit(f"{what}: failed three times; see {log}")
 
-    def collect(mode: str, wl: str, n: int, dest: Path) -> None:
+    def collect(mode: str, wl: str, n: int, dest: Path, board: str | None = None,
+                port: str | None = None) -> None:
         retrying(
             f"collect {mode} {wl}",
             "collect",
-            a.board,
-            a.port,
+            board or a.board,
+            port or a.port,
             mode,
             wl,
             str(n),
             str(dest),
         )
+
+    if a.sensor:
+        meta["sensor"] = {}
+
+        def sensor_trial(mode: str, image: Path, board: str | None = None,
+                         port: str | None = None) -> None:
+            print(f"{mode} sensor_loop", flush=True)
+            (raw / f"footprint-{mode}-sensor_loop.txt").write_text(
+                (image / "footprint.txt").read_text()
+            )
+            trace = raw / f"{mode}-sensor_loop.txt"
+            collect(mode, "sensor_loop", a.trials, trace, board, port)
+            meta["sensor"][mode] = check_sensor.check(trace)
+
+        wasm = builds / "wasm3-sensor_loop"
+        if a.sensor_wasm3:
+            sh("/bin/bash", str(HERE / "interp/sensor/build_wasm3.sh"), a.board,
+               str(wasm), log=log)
+        for mode in ("embedded", "handwritten"):
+            target = builds / f"{mode}-sensor_loop"
+            build_flash(mode, "sensor_loop", target)
+            sensor_trial(mode, target)
+        if a.sensor_wasm3:
+            flash(wasm / "image")
+            sensor_trial("wasm3_interp", wasm / "image")
+        if a.sensor_mpy_image:
+            mpy = a.sensor_mpy_image
+            sh("/bin/bash", str(HERE / "interp/micropython/flash_mpy.sh"), a.board,
+               str(mpy), a.port, log=log)
+            board = f"{a.board}-mpy"
+            port = "usb:2e8a:0005" if a.board == "pico" else a.port
+            sources = HERE / "interp/sensor"
+            retrying("MicroPython sensor upload", "mpy-put", board, port,
+                     f"sensor_loop.py={sources / 'sensor_loop.py'}", f"main.py={sources / 'main.py'}")
+            sensor_trial("mpy_bytecode", mpy, board, port)
+        return
 
     if not a.skip_trials:
         # Live: one image serves every workload.

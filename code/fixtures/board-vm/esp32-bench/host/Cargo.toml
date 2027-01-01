@@ -15,6 +15,7 @@ path = "src/main.rs"
 board-vm-asm = { path = "../../../../packages/rust/board-vm-asm" }
 board-vm-client = { path = "../../../../packages/rust/board-vm-client" }
 board-vm-eject = { path = "../../../../packages/rust/board-vm-eject" }
+board-vm-fake-peripherals = { path = "../../../../packages/rust/board-vm-fake-peripherals" }
 board-vm-ir = { path = "../../../../packages/rust/board-vm-ir" }
 board-vm-protocol = { path = "../../../../packages/rust/board-vm-protocol" }
 board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }

@@ -18,10 +18,12 @@ bench = false
 # Only the VM modes link the Board VM: a native or hand-written image holds
 # no VM code at all, as on the Arduino boards.
 live = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/live"]
+live-fast = ["live", "board-vm-bench-firmware/live-fast"]
 embedded = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/embedded"]
 embedded-fast = ["embedded", "board-vm-bench-firmware/embedded-fast"]
 native = []
 handwritten = []
+sensor = ["board-vm-bench-firmware?/sensor"]
 # BVM27 W0 measurement only: stack painting, the measurement commands.
 w0 = ["live", "board-vm-bench-firmware/w0"]
 small-endpoint = ["live", "board-vm-bench-firmware/small-endpoint"]

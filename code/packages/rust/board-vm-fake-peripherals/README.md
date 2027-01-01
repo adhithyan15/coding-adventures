@@ -149,3 +149,5 @@ cargo llvm-cov -p board-vm-fake-peripherals --summary-only
 
 `proptest` is not in the workspace lock file, so the property tests draw their
 cases from the crate's own seeded `noise` function.
+
+The [BMP388 forced-mode fixture](../../../fixtures/board-vm/devices/BMP388.md) supports a clocked pressure and temperature conversion on the same fake bus.

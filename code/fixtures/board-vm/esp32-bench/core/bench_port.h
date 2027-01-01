@@ -48,6 +48,18 @@ int port_pin_mode(uint8_t pin, uint8_t mode);
 void port_pin_write(uint8_t pin, uint8_t level);
 int port_pin_read(uint8_t pin);
 
+/* The optional sensor fixture uses STOP-delimited transfers on one bus.
+ * The write length is one register pointer or a register plus one byte. */
+int32_t port_i2c_open(void);
+int32_t port_i2c_write(uint8_t address, const uint8_t *bytes, uint8_t len);
+int32_t port_i2c_read_u8(uint8_t address);
+int32_t port_i2c_close(void);
+
+int32_t bvm_sensor_open(void);
+int32_t bvm_sensor_write(uint8_t address, const uint8_t *bytes, uint8_t len);
+int32_t bvm_sensor_read_u8(uint8_t address);
+int32_t bvm_sensor_close(void);
+
 void port_delay_ms(uint16_t ms);
 uint32_t port_millis(void);
 

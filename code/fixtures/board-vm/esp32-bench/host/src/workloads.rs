@@ -15,6 +15,9 @@ use board_vm_ir::{
     FeatureSet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS,
 };
 
+mod bmp388;
+pub use bmp388::sensor_loop;
+
 pub const LED: u8 = 2;
 pub const INPUT: u8 = 4;
 pub const MODE_OUTPUT: u8 = 1;
@@ -187,6 +190,7 @@ pub fn edit(edit_number: u16) -> Result<Vec<u8>, AsmError> {
 
 pub fn by_name(name: &str) -> Option<Result<Vec<u8>, AsmError>> {
     match name {
+        "sensor_loop" => Some(sensor_loop()),
         "mix" => Some(mix()),
         "toggle" => Some(toggle()),
         "pulse" => Some(pulse()),

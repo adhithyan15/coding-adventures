@@ -11,7 +11,7 @@
 //!            v
 //!         FakeBus  -- asks --> FaultPlan   (NACK, stuck, unplug ...)
 //!        /   |   \
-//!   Bme280 Lsm6dsox Scripted       Button, AnalogSource (inputs)
+//!   Bme280 Bmp388 Lsm6dsox Scripted       Button, AnalogSource (inputs)
 //!   (I2cTarget: bytes on a wire)   Led (watches an output pin)
 //! ```
 //!
@@ -44,6 +44,7 @@
 
 mod analog;
 mod bme280;
+mod bmp388;
 mod bus;
 mod button;
 mod clock;
@@ -56,6 +57,7 @@ mod target;
 
 pub use analog::{AnalogShape, AnalogSource};
 pub use bme280::{Bme280, Bme280Calibration, Environment};
+pub use bmp388::{Bmp388, BMP388_TRIM};
 pub use bus::{
     AttachError, BusConfig, BusError, FakeBus, I2cEvent, Input, Level, Part, PeripheralBus, Phase,
     PinChange, PinDrive, PinEvent, Pull, ReleaseReason, BUSES, MAX_PARTS, PINS, PIN_LOG,

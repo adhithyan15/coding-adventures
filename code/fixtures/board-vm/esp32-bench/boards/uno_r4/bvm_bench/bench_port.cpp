@@ -10,6 +10,14 @@
 #include "bench_core.h"
 #include "bench_port.h"
 #include "bench_config.h"
+#ifdef BVM_BENCH_UNO_LIVE_GUARD
+extern "C" {
+#include "bench_uno_live_guard.h"
+}
+#endif
+#ifdef BVM_BENCH_SENSOR
+#include <Wire.h>
+#endif
 
 extern "C" {
 
@@ -31,6 +39,32 @@ int port_pin_mode(uint8_t pin, uint8_t mode) {
 }
 void port_pin_write(uint8_t pin, uint8_t level) { digitalWrite(pin, level ? HIGH : LOW); }
 int port_pin_read(uint8_t pin) { return digitalRead(pin) == HIGH; }
+
+#ifdef BVM_BENCH_SENSOR
+int32_t port_i2c_open(void) {
+  Wire1.begin(); /* Qwiic at 3.3 V, separate from Wire on A4/A5. */
+  Wire1.setWireTimeout(25000);
+  return 0;
+}
+
+int32_t port_i2c_write(uint8_t address, const uint8_t *bytes, uint8_t len) {
+  Wire1.beginTransmission(address);
+  size_t buffered = Wire1.write(bytes, len);
+  uint8_t status = Wire1.endTransmission(true);
+  return buffered == len && status == 0 ? 0 : -1;
+}
+
+int32_t port_i2c_read_u8(uint8_t address) {
+  return Wire1.requestFrom(address, size_t{1}, true) == 1 ? Wire1.read() : -1;
+}
+
+int32_t port_i2c_close(void) {
+  Wire1.end();
+  pinMode(WIRE1_SDA_PIN, INPUT);
+  pinMode(WIRE1_SCL_PIN, INPUT);
+  return 0;
+}
+#endif
 
 void port_delay_ms(uint16_t ms) { delay(ms); }
 uint32_t port_millis(void) { return millis(); }
@@ -56,6 +90,7 @@ void port_bootloader(void) {}
  * stack below the current frame is filled with a pattern; the words still
  * holding it are stack that has never been used. port_info reports the
  * smallest headroom seen, so a run's evidence says how close it came. */
+#ifndef BVM_BENCH_UNO_LIVE_GUARD
 extern "C" uint32_t __StackLimit;
 extern "C" uint32_t __StackTop;
 #define STACK_PAINT_WORD 0xA5A5A5A5u
@@ -147,5 +182,6 @@ size_t port_info(char *buf, size_t cap) {
                    (unsigned long)id->unique_id_words[3]);
   return n < 0 ? 0 : ((size_t)n < cap ? (size_t)n : cap - 1);
 }
+#endif
 
 }  // extern "C"

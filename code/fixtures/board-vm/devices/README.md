@@ -148,3 +148,5 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   vectors' values are cross-checked against the data sheet's floating-point
   formulas (0.02 degC, 5 Pa, 0.01 %RH); the 32-bit pressure form differs from
   the floating-point one by up to 3.7 Pa in these vectors.
+
+The [BMP388 compensation fixture](BMP388.md) exercises the separate benchmark sensor workload.

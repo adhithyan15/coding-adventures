@@ -55,11 +55,16 @@ dependencies = [
  "board-vm-client",
  "board-vm-device",
  "board-vm-eject",
+ "board-vm-fake-peripherals",
  "board-vm-ir",
  "board-vm-protocol",
  "board-vm-runtime",
  "serialport",
 ]
+
+[[package]]
+name = "board-vm-fake-peripherals"
+version = "0.1.0"
 
 [[package]]
 name = "board-vm-host"

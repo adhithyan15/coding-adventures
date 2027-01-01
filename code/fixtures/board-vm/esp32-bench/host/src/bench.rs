@@ -11,7 +11,7 @@ use board_vm_client::BoardVmClient;
 use board_vm_protocol::RunStatus;
 
 use crate::link::{chunk_intact, reset_and_sync, Clock, Fallible, LineSettings, Link, SerialPorts};
-use crate::recording::{run_value_code, VM_BUDGET};
+use crate::recording::{run_reference, run_value_code, Event, VM_BUDGET};
 use crate::workloads;
 
 /// What the host needs to know about the board under test: data, not code.
@@ -178,7 +178,7 @@ pub fn live_iterate(
     let mut client: BoardVmClient<Link<'_>, 512, 768, 768> = BoardVmClient::new(link);
     exchange(client.hello(0xB20_0002))?;
     let mut log =
-        String::from("edit,module_bytes,assemble_us,upload_us,run_us,total_us,trace_ok\n");
+        String::from("edit,module_bytes,assemble_us,upload_us,run_us,total_us,upload_to_trace_us,translate_cycles,ran_in,trace_ok\n");
     for e in 0..edits {
         // The edit is "saved" here: everything after is the tool's latency.
         let t0 = clock.now();
@@ -186,25 +186,92 @@ pub fn live_iterate(
         let t1 = clock.now();
         exchange(client.upload_program(1, &module))?;
         let t2 = clock.now();
-        exchange(client.run(1, 0, VM_BUDGET, 0))?;
+        let report = exchange(client.run(1, 0, VM_BUDGET, 0))?;
         let deadline = clock.now() + Duration::from_secs(60);
         let chunk = next_trace(client.transport_mut(), clock, deadline)?;
         let t3 = clock.now();
-        // The trace must arrive intact and show exactly the edited number
-        // of writes.
-        let writes = text(&chunk)
-            .lines()
-            .filter(|l| l.starts_with("2 2 "))
-            .count();
-        let ok = chunk_intact(&chunk) && writes == (10 + 2 * e) as usize;
+        // Validate after stopping the clock. The timestamps measure arrival
+        // of the trace that subsequently passes the full virtual oracle.
+        let (effects, ret, instructions) = run_reference(&module)?;
+        let trace = text(&chunk);
+        let mut lines = trace.lines();
+        let header = lines.next().unwrap_or_default();
+        let field = |key: &str| {
+            header.split_ascii_whitespace().find_map(|word| {
+                let (name, value) = word.split_once('=')?;
+                (name == key).then_some(value)
+            })
+        };
+        let recorded: Option<Vec<Event>> = lines
+            .take_while(|line| !line.starts_with("#SUM "))
+            .map(|line| {
+                let mut parts = line.split_ascii_whitespace();
+                let event = (
+                    parts.next()?.parse().ok()?,
+                    parts.next()?.parse().ok()?,
+                    parts.next()?.parse().ok()?,
+                );
+                let _: u32 = parts.next()?.parse().ok()?;
+                let _: u32 = parts.next()?.parse().ok()?;
+                parts.next().is_none().then_some(event)
+            })
+            .collect();
+        // The live protocol samples now_ms around execution. Its trace
+        // includes these observer events even though the edit never
+        // requests a clock reading. Check the raw count before projection.
+        let observed = recorded.as_ref().map(|events| {
+            events
+                .iter()
+                .copied()
+                .filter(|(kind, _, _)| *kind != 6)
+                .collect::<Vec<_>>()
+        });
+        let translate_cycles = field("translate_cycles")
+            .and_then(|value| value.parse::<u32>().ok())
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let route = match field("ran_in") {
+            Some("fast") => "fast",
+            Some("stack") => "stack",
+            _ => "",
+        };
+        let ok = chunk_intact(&chunk)
+            && field("overflow") == Some("0")
+            && field("n").and_then(|n| n.parse().ok()) == recorded.as_ref().map(Vec::len)
+            && observed.as_ref() == Some(&effects)
+            && report.status == RunStatus::Halted
+            && run_value_code(&report.returns) == ret
+            && report.instructions_executed == instructions;
+        if !ok {
+            let first_difference = observed.as_ref().and_then(|events| {
+                events
+                    .iter()
+                    .zip(&effects)
+                    .position(|(actual, expected)| actual != expected)
+            });
+            eprintln!(
+                "edit {e}: seal={} overflow={:?} traced_events={:?}/{} first_difference={:?} status={:?} return={:?}/{:?} instructions={}/{}",
+                chunk_intact(&chunk),
+                field("overflow"),
+                observed.as_ref().map(Vec::len),
+                effects.len(),
+                first_difference,
+                report.status,
+                run_value_code(&report.returns),
+                ret,
+                report.instructions_executed,
+                instructions,
+            );
+        }
         writeln!(
             log,
-            "{e},{},{},{},{},{},{ok}",
+            "{e},{},{},{},{},{},{},{translate_cycles},{route},{ok}",
             module.len(),
             (t1 - t0).as_micros(),
             (t2 - t1).as_micros(),
             (t3 - t2).as_micros(),
-            (t3 - t0).as_micros()
+            (t3 - t0).as_micros(),
+            (t3 - t1).as_micros(),
         )?;
     }
     Ok(log)

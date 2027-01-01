@@ -9,6 +9,14 @@
 #include "bench_core.h"
 #include "bench_port.h"
 #include "bench_config.h"
+#ifdef BVM_BENCH_SENSOR
+#include <Wire.h>
+#endif
+#ifdef BVM_BENCH_ESP32_OWNED_GPIO
+#include <driver/gpio.h>
+#include <esp32-hal-periman.h>
+#include <hal/gpio_ll.h>
+#endif
 
 extern "C" {
 /* Defines port_flash_hz and port_flash_mode from the SPI0 registers. */
@@ -18,6 +26,53 @@ uint32_t port_cycles(void) { return ESP.getCycleCount(); }
 uint32_t port_cpu_hz(void) { return getCpuFrequencyMhz() * 1000000u; }
 uint32_t port_core(void) { return (uint32_t)xPortGetCoreID(); }
 
+#ifdef BVM_BENCH_ESP32_OWNED_GPIO
+static bool fixture_gpio(uint8_t pin) { return pin == 2 || pin == 4; }
+
+static bool owns_gpio(uint8_t pin) {
+  return fixture_gpio(pin) && perimanGetPinBus(pin, ESP32_BUS_TYPE_GPIO) != nullptr;
+}
+
+/* Only the bench loop changes the two fixture pins after Arduino installs
+ * their GPIO matrix routes and claims. Track pulls so a timed open/close
+ * only calls the driver when they change. Direction always takes effect. */
+static gpio_pull_mode_t current_pull[2] = {GPIO_FLOATING, GPIO_FLOATING};
+
+void bench_claim_gpio(void) {
+  for (uint8_t pin : {2, 4}) {
+    pinMode(pin, INPUT);
+    if (!owns_gpio(pin)) abort();
+  }
+}
+
+int port_pin_mode(uint8_t pin, uint8_t mode) {
+  if (!owns_gpio(pin) || mode > 3) return -1;
+  static const gpio_pull_mode_t pulls[] = {
+      GPIO_FLOATING, GPIO_FLOATING, GPIO_PULLUP_ONLY, GPIO_PULLDOWN_ONLY,
+  };
+  const unsigned slot = pin == 2 ? 0 : 1;
+  gpio_dev_t *const hw = GPIO_LL_GET_HW(GPIO_PORT_0);
+  if (mode != 1) gpio_ll_output_disable(hw, pin);
+  gpio_ll_input_enable(hw, pin);
+  if (current_pull[slot] != pulls[mode]) {
+    if (gpio_set_pull_mode(static_cast<gpio_num_t>(pin), pulls[mode]) != ESP_OK) return -1;
+    current_pull[slot] = pulls[mode];
+  }
+  if (mode == 1) {
+    gpio_ll_od_disable(hw, pin);
+    gpio_ll_output_enable(hw, pin);
+  }
+  return 0;
+}
+
+void port_pin_write(uint8_t pin, uint8_t level) {
+  if (fixture_gpio(pin)) gpio_ll_set_level(GPIO_LL_GET_HW(GPIO_PORT_0), pin, level != 0);
+}
+
+int port_pin_read(uint8_t pin) {
+  return fixture_gpio(pin) ? gpio_ll_get_level(GPIO_LL_GET_HW(GPIO_PORT_0), pin) : 0;
+}
+#else
 int port_pin_mode(uint8_t pin, uint8_t mode) {
   static const uint8_t modes[4] = {INPUT, OUTPUT, INPUT_PULLUP, INPUT_PULLDOWN};
   if (mode > 3) return -1;
@@ -26,6 +81,33 @@ int port_pin_mode(uint8_t pin, uint8_t mode) {
 }
 void port_pin_write(uint8_t pin, uint8_t level) { digitalWrite(pin, level ? HIGH : LOW); }
 int port_pin_read(uint8_t pin) { return digitalRead(pin) == HIGH; }
+#endif
+
+#ifdef BVM_BENCH_SENSOR
+int32_t port_i2c_open(void) {
+  if (!Wire.begin(21, 22, 100000)) return -1;
+  Wire.setTimeOut(25);
+  return 0;
+}
+
+int32_t port_i2c_write(uint8_t address, const uint8_t *bytes, uint8_t len) {
+  Wire.beginTransmission(address);
+  size_t buffered = Wire.write(bytes, len);
+  uint8_t status = Wire.endTransmission(true);
+  return buffered == len && status == 0 ? 0 : -1;
+}
+
+int32_t port_i2c_read_u8(uint8_t address) {
+  return Wire.requestFrom(address, size_t{1}, true) == 1 ? Wire.read() : -1;
+}
+
+int32_t port_i2c_close(void) {
+  bool ended = Wire.end();
+  pinMode(21, INPUT);
+  pinMode(22, INPUT);
+  return ended ? 0 : -1;
+}
+#endif
 
 void port_delay_ms(uint16_t ms) { delay(ms); }
 uint32_t port_millis(void) { return millis(); }
