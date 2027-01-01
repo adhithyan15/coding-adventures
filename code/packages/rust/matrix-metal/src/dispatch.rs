@@ -15,6 +15,7 @@
 #![cfg(target_vendor = "apple")]
 
 use crate::buffers::BufferStore;
+use crate::{ComputeEvent, ComputeObserver, ComputePhase};
 use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
 use executor_protocol::OpTiming;
 use matrix_ir::{Op, TensorId};
@@ -30,6 +31,14 @@ pub struct DispatchCtx<'a> {
 }
 
 pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
+    run_observed(ctx, graph, None)
+}
+
+pub(crate) fn run_observed(
+    ctx: &mut DispatchCtx<'_>,
+    graph: &ComputeGraph,
+    observation: Option<(u64, &ComputeObserver)>,
+) -> Result<Vec<OpTiming>, String> {
     // ──── Up-front validation pass (mirrors matrix-cpu) ────
     const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
     for t in &graph.tensors {
@@ -108,11 +117,26 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 // each executor at registration time so this check
                 // can come back as a real one.
                 let _ = ctx.our_id;
-                exec_compute(ctx, graph, op)?;
-                timings.push(OpTiming {
-                    op_index: op_idx as u32,
-                    ns: 0,
-                });
+                let op_index = op_idx as u32;
+                if let Some((job_id, observe)) = observation {
+                    observe(ComputeEvent {
+                        job_id,
+                        op_index,
+                        phase: ComputePhase::Start,
+                    });
+                }
+                let result = exec_compute(ctx, graph, op);
+                if let Some((job_id, observe)) = observation {
+                    observe(ComputeEvent {
+                        job_id,
+                        op_index,
+                        phase: ComputePhase::Finish {
+                            succeeded: result.is_ok(),
+                        },
+                    });
+                }
+                result?;
+                timings.push(OpTiming { op_index, ns: 0 });
             }
         }
     }

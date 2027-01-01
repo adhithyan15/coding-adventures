@@ -63,6 +63,15 @@ Silicon's unified memory means the buffer is both GPU-visible and
 CPU-readable — `as_slice()` and `as_slice_mut()` work directly without
 explicit transfers.
 
+## Observe Compute boundaries
+
+Use `MetalExecutor::with_compute_observer` to receive paired host callbacks
+with the job ID and actual placed-operation index. A Finish reports the
+Compute handler's return status. Both host copies and operations that
+invoke Metal use this boundary. Consumers can time host intervals outside
+the executor. Device timing remains outside the observation contract.
+See the [Compute observation spec](../../../specs/MX04-metal-compute-observation.md).
+
 ## Platform support
 
 - **macOS / Apple Silicon / Apple Intel / iOS**: full GPU dispatch via

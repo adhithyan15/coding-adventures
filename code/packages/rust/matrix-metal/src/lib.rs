@@ -162,6 +162,24 @@ pub fn profile() -> BackendProfile {
     }
 }
 
+/// Phase of a Metal Compute handler observed during ordinary graph dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComputePhase {
+    Start,
+    Finish { succeeded: bool },
+}
+
+/// A host-side Compute boundary. Success is the handler's return status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComputeEvent {
+    pub job_id: u64,
+    pub op_index: u32,
+    pub phase: ComputePhase,
+}
+
+#[cfg(target_vendor = "apple")]
+type ComputeObserver = dyn Fn(ComputeEvent) + Send + Sync;
+
 // ─────────────────────────── MetalExecutor (Apple) ───────────────────────────
 
 #[cfg(target_vendor = "apple")]
@@ -188,6 +206,7 @@ struct State {
     /// to ExecutorId::MAX initially and updated on the first
     /// `Register` request.
     our_id: ExecutorId,
+    compute_observer: Option<Box<ComputeObserver>>,
 }
 
 #[cfg(target_vendor = "apple")]
@@ -229,6 +248,7 @@ impl MetalExecutor {
                 specialised: SpecialisedTable::new(),
                 next_buffer: 1,
                 our_id: ExecutorId(u32::MAX),
+                compute_observer: None,
             }),
         })
     }
@@ -517,6 +537,7 @@ impl MetalExecutor {
                     buffers,
                     pipelines,
                     our_id,
+                    compute_observer,
                     ..
                 } = &mut *s;
                 let mut ctx = dispatch::DispatchCtx {
@@ -526,7 +547,8 @@ impl MetalExecutor {
                     pipelines,
                     our_id: *our_id,
                 };
-                match dispatch::run(&mut ctx, &graph) {
+                let observation = compute_observer.as_deref().map(|observe| (job_id, observe));
+                match dispatch::run_observed(&mut ctx, &graph, observation) {
                     Ok(timings) => ExecutorResponse::DispatchDone { job_id, timings },
                     Err(e) => ExecutorResponse::Error {
                         code: ErrorCode::RUNTIME_ERROR,
@@ -651,6 +673,21 @@ impl MetalExecutor {
         let mut s = self.state.lock().expect("MetalExecutor mutex poisoned");
         s.our_id = id;
     }
+
+    /// Observe the host-side Compute handler during ordinary graph dispatch.
+    ///
+    /// The callback runs under the dispatch lock and must return promptly,
+    /// without panicking or calling this executor.
+    pub fn with_compute_observer(
+        mut self,
+        observe: impl Fn(ComputeEvent) + Send + Sync + 'static,
+    ) -> Self {
+        self.state
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .compute_observer = Some(Box::new(observe));
+        self
+    }
 }
 
 #[cfg(target_vendor = "apple")]
@@ -689,6 +726,14 @@ impl MetalExecutor {
     }
 
     pub fn set_our_id(&self, _id: ExecutorId) {}
+
+    /// Accept the same configuration when no Metal device is available.
+    pub fn with_compute_observer(
+        self,
+        _observe: impl Fn(ComputeEvent) + Send + Sync + 'static,
+    ) -> Self {
+        self
+    }
 
     /// **MX05 Phase 4.2 stub (non-Apple)**.  No-op — there's no
     /// specialised-kernel table without a Metal device.  Image-gpu-core
