@@ -15996,8 +15996,8 @@
         "event-loop-language-neutral-mockable-core-fixture"
       ],
       "branch": "feat/jvm-event-loop-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24547,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24547",
       "notes": "Post-#16717 high-consensus audit found the generic mockable event-loop contract in code/specs/event-loop.md has no Java, Kotlin, or Dart package root and no exact lane owner. Port injected readiness and handler behavior without native reactor/process authority; coordinate fixtures with the separate Swift and Haskell children.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/event-loop-java-kotlin-dart-lane-parity"
