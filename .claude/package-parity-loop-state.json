@@ -21437,7 +21437,8 @@
         "compiler-ir-aot-neutral-conformance"
       ],
       "branch": "feat/compiler-ir-bf03-dart-lane-parity",
-      "pr_number": null,
+      "pr_number": 24527,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24527",
       "notes": "Missing BF03 slot; consume neutral typed IR and text round-trip fixtures.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-swift-dart-bf03-validation-plan.json",
