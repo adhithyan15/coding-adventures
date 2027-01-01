@@ -1501,12 +1501,23 @@ record a zero-depth retained exit. The witness names its exact code and
 constant-pool slices, flags and maximum stack, image key, cache size and
 exit word. Execution still checks the actual depth and returned value.
 Nonempty exits, absent witnesses and mismatches follow the ordinary
-replay. Borrowed modules, including future live uploads, use ordinary
-replay. Live witness support needs an admitted slot to stay immutable
-for the whole run, with invalidation before any byte or cache write.
-An upload generation and translation epoch distinguish successive uses
-of the same storage. The device uses its existing validated stack
-entry until that integration is qualified.
+replay. Borrowed modules, including admitted live uploads, use ordinary
+replay. A device with the fast feature and an attached cache translates
+the validated program at `PROGRAM_END`. Its single program slot stays
+immutable until the next successful `PROGRAM_BEGIN`, and the device
+invalidates the previous cache before any overwrite. A fresh upload
+generation and the cache's translation epoch distinguish successive
+uses of the same storage. A translator refusal leaves the admitted
+program available to the stack interpreter.
+
+An untimed foreground RUN with a positive instruction budget can select
+the checked image. The device preserves the stack route for background
+requests, requests with a time budget, and any runtime fast refusal.
+The admission and RUN response formats are the same. A port may inject
+a cycle counter and read back the elapsed translation-and-check cycles
+for the most recent admitted upload. The measurement also records the
+time a refused translation took. It does not change the program's
+admission result.
 
 The linked image records the dispatch loop and jump-table placement.
 Ports choose their own memory regions and GPIO hardware implementation.
