@@ -22,6 +22,7 @@ HEADER = re.compile(
 )
 SUBJECT = re.compile(rb"^Pt> +")
 DIGITS = re.compile(rb"[0-9]+")
+BYTE_FEATURE_WIDTHS = (2, 3, 4, 5)
 
 
 def candidates(raw):
@@ -51,6 +52,6 @@ def byte_features(raw):
     normalized = b" " + DIGITS.sub(b"#", b" ".join(raw.lower().split())) + b" "
     return frozenset(
         normalized[i : i + width].hex()
-        for width in (2, 3, 4, 5)
+        for width in BYTE_FEATURE_WIDTHS
         for i in range(len(normalized) - width + 1)
     )

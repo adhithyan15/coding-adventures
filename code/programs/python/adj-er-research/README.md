@@ -28,6 +28,42 @@ python -m adj_er_research.train
 
 This ER experiment uses the pinned scalar NN58 Neural VM for affine forward and backward passes, loss, and every SGD update in 34 heads. Host code counts class-conditional byte n-grams, derives one scalar per head, selects samples, and chooses thresholds on DEV. Each fit checks the exported coefficients against a restored VM checkpoint. At inference the CPU evaluates the exported affine scores. A router stays resident and four independent JSON weight files page in under an LRU cap. The researchers can replace the readers while retaining the same ADJ programs and evaluation harness. [Neural VM head](src/adj_er_research/vm_head.py), [training](src/adj_er_research/train.py), [pool](src/adj_er_research/pool.py).
 
+## Trace an exported head
+
+Pass original bytes, one already-loaded router or expert head, and the candidate
+byte interval to `trace_head`. It returns the probe, affine score, threshold
+margin, and one term per distinct n-gram. Each term records every occurrence.
+Raw intervals use the full note's byte coordinates, including collapsed runs of
+digits and whitespace. The occurrence flags identify the artificial spaces at
+the fragment edges.
+
+```python
+from math import fsum
+
+from adj_er_research.affine_trace import reconstruct_score, trace_head
+from adj_er_research.schema import candidates
+
+raw = "Résumé · sample 012  034".encode("utf-8")
+fragment = list(candidates(raw))[-1]
+selected_heads = {
+    "a": {"ngrams": {"2320": 0.75}, "weight": 1.5, "bias": 0.2, "threshold": 0.1},
+    "b": {"ngrams": {"2320": 0.25}, "weight": 1.0, "bias": 0.3, "threshold": 0.2},
+}
+target = {"a": 1.0, "b": -1.0}
+traces = {label: trace_head(raw, selected_heads[label], span=fragment) for label in target}
+projected_margin = fsum(
+    factor * (reconstruct_score(traces[label]) - traces[label]["threshold"])
+    for label, factor in target.items()
+)
+```
+
+For a projected n-gram term, weight each head's term for that gram by its
+target coefficient and add them. Use `reconstruct_score` for the exact score
+reduction before subtracting the threshold. Displayed weighted terms have
+individual rounding and repeated occurrences share one feature contribution.
+The trace is an opt-in audit over caller-supplied values and leaves inference
+and paging state untouched.
+
 ## Replay and test missing evidence
 
 Each demo request emits the original UTF-8 text, `evidence.json` with source hashes and spans, the executable `case.adj`, and native proof steps. The Python bridge compiles inferred observations into `finding(field, value)` relations. The official Rust CLI derives the research hypotheses, uncertainties, and evidence requests. Each inference is over one synthetic encounter.
