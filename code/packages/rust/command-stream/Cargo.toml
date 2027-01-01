@@ -1,0 +1,19 @@
+[package]
+name = "command-stream"
+version = "0.1.0"
+edition = "2021"
+description = "Table-driven, bounded parser and encoder for binary command streams, records and TLV trees"
+license = "MIT"
+
+[features]
+default = []
+# `testing::FaultingValidator`, for the tests of whatever consumes a validator.
+testing = []
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The crate's own tests always need the fake, so `cargo test -p command-stream` can never
+# silently compile them out.
+command-stream = { path = ".", features = ["testing"] }
