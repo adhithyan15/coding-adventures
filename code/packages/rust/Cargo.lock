@@ -90,6 +90,7 @@ version = "0.37.0"
 dependencies = [
  "adj-constraint-solver",
  "adj-lang",
+ "bounded-source-file",
  "cli-builder",
  "coding_adventures_sha256",
  "logic-core",
@@ -729,6 +730,16 @@ dependencies = [
  "capability-runtime-conformance",
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
+ "pcm-audio",
+]
+
+[[package]]
+name = "audio-time-pitch"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "dsp-fft",
+ "dsp-stft",
  "pcm-audio",
 ]
 

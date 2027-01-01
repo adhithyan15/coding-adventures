@@ -109,13 +109,13 @@ pub(crate) fn unhex(text: &[u8], max: usize) -> Option<Vec<u8>> {
 /// A case result that does not fit becomes `toobig` with an empty payload:
 /// cutting a result short would hand the test a value the case never returned.
 /// Panic and launch messages are diagnostics, so those are cut and marked.
-pub(crate) fn encode(nonce: &str, kind: Kind, payload: &str) -> String {
+pub(crate) fn encode(run_marker: &str, kind: Kind, payload: &str) -> String {
     let (kind, payload) = match kind {
         Kind::Panic | Kind::Launch => (kind, cut(payload, MAX_PANIC_MESSAGE)),
         _ if payload.len() > MAX_PAYLOAD => (Kind::TooBig, String::new()),
         _ => (kind, payload.to_string()),
     };
-    format!("{MARK} {nonce} {} {}", kind.word(), hex(payload.as_bytes()))
+    format!("{MARK} {run_marker} {} {}", kind.word(), hex(payload.as_bytes()))
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -130,13 +130,13 @@ fn cut(text: &str, max: usize) -> String {
     format!("{}{MARKER}", &text[..end])
 }
 
-/// Find the one record carrying `nonce` in `output`.
+/// Find the one record carrying `run_marker` in `output`.
 ///
 /// Total on every input: no panic, and memory proportional to `output`, which
 /// the supervisor has already capped. A final line without `\n` is a truncated
 /// write and is never accepted.
-pub(crate) fn scan(nonce: &str, output: &[u8]) -> Scan {
-    let prefix = format!("{MARK} {nonce} ");
+pub(crate) fn scan(run_marker: &str, output: &[u8]) -> Scan {
+    let prefix = format!("{MARK} {run_marker} ");
     let prefix = prefix.as_bytes();
     let mut found = None;
     for line in output.split_inclusive(|&b| b == b'\n') {
