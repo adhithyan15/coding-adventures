@@ -266,7 +266,11 @@ pub fn parse_and_run_with_streams(args: &[String]) -> (String, String, ExitCode)
 /// the spec.
 fn main() -> ExitCode {
     // Not `args()`: that panics on an argument that is not UTF-8.
-    let args: Vec<String> = match utf8_args(std::env::args_os()) {
+    let converted = std::env::args_os().enumerate().map(|(position, arg)| {
+        arg.into_string()
+            .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+    });
+    let args: Vec<String> = match utf8_args(converted) {
         Ok(args) => args.into_iter().skip(1).collect(),
         // Status 1, as for every other parse error.
         Err(error) => {

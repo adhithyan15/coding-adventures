@@ -805,7 +805,12 @@ fn main() -> ExitCode {
     let spec = load_spec_from_str(SPEC).expect("internal: invalid CLI spec");
     let parser = Parser::new(spec);
     // Not `args()`: that panics on an argument that is not UTF-8.
-    let parsed = utf8_args(std::env::args_os()).and_then(|argv| parser.parse(&argv));
+    let parsed = utf8_args(
+        std::env::args_os().enumerate().map(|(position, arg)| {
+            arg.into_string()
+                .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+        }),
+    ).and_then(|argv| parser.parse(&argv));
     let result = match parsed {
         // `print!` would panic if the reader has closed the pipe (`--help | head`).
         Ok(ParserOutput::Help(h)) => {

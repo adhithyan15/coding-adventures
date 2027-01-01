@@ -24,6 +24,7 @@
 - `write_output`, `OUTPUT_OK`, `OUTPUT_FAILED`: write help or version text to a
   caller-supplied writer without panicking on a closed pipe.
 - `errors::escape_control_chars`.
-- `utf8_args`: convert `std::env::args_os()` to strings, reporting an argument
-  that is not valid Unicode as an `invalid_utf8` parse error.
+- `utf8_args`: collect caller-mapped `std::env::args_os()` arguments to
+  strings, reporting an argument that is not valid Unicode as an
+  `invalid_utf8` parse error.
 

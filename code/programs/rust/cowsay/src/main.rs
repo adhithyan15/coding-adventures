@@ -227,7 +227,11 @@ fn main() {
     let parser = Parser::new(spec);
     // Not `args()`: that panics on an argument that is not UTF-8.
     let mut render_options = PaintRenderOptions::default();
-    let parsed = utf8_args(env::args_os()).and_then(|raw| {
+    let parsed = utf8_args(env::args_os().enumerate().map(|(position, arg)| {
+        arg.into_string()
+            .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+    }))
+    .and_then(|raw| {
         let (args, options) = extract_paint_render_options(raw);
         render_options = options;
         parser.parse(&args)
