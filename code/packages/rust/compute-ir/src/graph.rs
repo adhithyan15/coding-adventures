@@ -3,6 +3,19 @@
 use crate::placement::{PlacedConstant, PlacedOp, PlacedTensor};
 use matrix_ir::TensorId;
 
+/// The first tensor extent that failed a caller-supplied byte limit.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TensorByteLimitError {
+    /// The tensor's logical byte extent was not representable as a `u64`.
+    Overflow { tensor: TensorId },
+    /// The representable extent exceeded the inclusive limit.
+    LimitExceeded {
+        tensor: TensorId,
+        required_bytes: u64,
+        max_bytes: u64,
+    },
+}
+
 /// A complete placed compute graph — what the planner produces and
 /// what executors consume.
 ///
@@ -56,6 +69,29 @@ impl ComputeGraph {
     /// Number of tensors.
     pub fn num_tensors(&self) -> usize {
         self.tensors.len()
+    }
+
+    /// Check the logical byte extent of each packet tensor against `max_bytes`.
+    ///
+    /// The first failure in `tensors` order reports the descriptor's declared
+    /// ID. The limit applies to every row, including unreferenced tensors.
+    /// This check uses [`matrix_ir::Shape::byte_size`] and reads only the tensor
+    /// table. Graph validity and the live buffer total have separate checks.
+    pub fn check_tensor_byte_limit(&self, max_bytes: u64) -> Result<(), TensorByteLimitError> {
+        for tensor in &self.tensors {
+            let required_bytes = tensor
+                .shape
+                .byte_size(tensor.dtype)
+                .ok_or(TensorByteLimitError::Overflow { tensor: tensor.id })?;
+            if required_bytes > max_bytes {
+                return Err(TensorByteLimitError::LimitExceeded {
+                    tensor: tensor.id,
+                    required_bytes,
+                    max_bytes,
+                });
+            }
+        }
+        Ok(())
     }
 }
 

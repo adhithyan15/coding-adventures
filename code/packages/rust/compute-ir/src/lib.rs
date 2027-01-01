@@ -52,7 +52,7 @@ pub use placement::{
     BufferId, ExecutorId, KernelId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
     CPU_EXECUTOR,
 };
-pub use graph::ComputeGraph;
+pub use graph::{ComputeGraph, TensorByteLimitError};
 pub use validate::ComputeIrError;
 pub use placement_score::{ExecutorFootprint, PlacementScore, PlacementScoreError, TransferScore};
 

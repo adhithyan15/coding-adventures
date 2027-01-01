@@ -153,6 +153,15 @@ the placed graph as bytes.  Format follows the same primitives as
 unions) — see spec MX03.  Encoding is deterministic; round-trip is
 exact.
 
+## Tensor byte limit
+
+Use `graph.check_tensor_byte_limit(max_bytes)` to check the byte extent of
+all declared tensors against an inclusive per-tensor limit. The first
+arithmetic overflow or excess reports the tensor ID. This check reads the
+actual packet table, including unused descriptors. Use the caller's live
+memory budget separately for the sum of simultaneously live buffers. See the
+[tensor byte limit contract](../../../specs/MX04-static-tensor-byte-limit.md).
+
 ## Security
 
 The decoder accepts untrusted bytes (a remote executor could be
