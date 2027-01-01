@@ -44,7 +44,7 @@
 use std::path::PathBuf;
 use std::process;
 
-use cli_builder::{load_spec_from_file, Parser, ParserOutput};
+use cli_builder::{load_spec_from_file, utf8_args, write_output, Parser, ParserOutput};
 use unix_tools::{get_logical_pwd, get_physical_pwd};
 
 // ---------------------------------------------------------------------------
@@ -137,9 +137,15 @@ fn main() {
     //   - Help(result)    — user passed --help
     //   - Version(result) — user passed --version
     let parser = Parser::new(spec);
-    let args: Vec<String> = std::env::args().collect();
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(
+        std::env::args_os().enumerate().map(|(position, arg)| {
+            arg.into_string()
+                .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+        }),
+    ).and_then(|args| parser.parse(&args));
 
-    let output = match parser.parse(&args) {
+    let output = match parsed {
         Ok(o) => o,
         Err(e) => {
             eprintln!("pwd: {}", e);
@@ -152,12 +158,13 @@ fn main() {
     // ensures we handle every variant.
     match output {
         ParserOutput::Help(help) => {
-            println!("{}", help.text);
-            process::exit(0);
+            // `println!` would panic if the reader has closed the pipe.
+            let text = format!("{}\n", help.text);
+            process::exit(write_output(&mut std::io::stdout(), &text).into());
         }
         ParserOutput::Version(version) => {
-            println!("{}", version.version);
-            process::exit(0);
+            let line = format!("{}\n", version.version);
+            process::exit(write_output(&mut std::io::stdout(), &line).into());
         }
         ParserOutput::Parse(result) => {
             // --- Step 4: Business logic ---
