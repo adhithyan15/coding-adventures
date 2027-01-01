@@ -147,6 +147,7 @@ jobs:
               'code/packages/typescript/parser/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
+              'code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
@@ -169,6 +170,7 @@ jobs:
               'code/packages/rust/jit-core/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
+              'code/packages/rust/nib-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
@@ -395,6 +397,7 @@ jobs:
             code/packages/typescript/parser/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/go/storage-lsm-run-store/CHANGELOG.md \
+            code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
@@ -417,6 +420,7 @@ jobs:
             code/packages/rust/jit-core/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
+            code/packages/rust/nib-iir-compiler/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
             code/packages/rust/wasm-conformance/CHANGELOG.md \
             code/packages/rust/diagram-ir/CHANGELOG.md \

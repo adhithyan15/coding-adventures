@@ -851,13 +851,20 @@ function changelogHeading(opts: GeneratorOptions): string {
   return `## ${opts.extensionVersion} - Initial release`;
 }
 
+function trimDashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "-") start += 1;
+  while (end > start && value[end - 1] === "-") end -= 1;
+  return value.slice(start, end);
+}
+
 export function changelogShardName(heading: string): string {
-  const slug = heading
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toUpperCase()
-    .slice(0, 60)
-    .replace(/-+$/g, "");
+  const slug = trimDashes(
+    trimDashes(heading.replace(/[^A-Za-z0-9]+/g, "-"))
+      .toUpperCase()
+      .slice(0, 60),
+  );
   const digest = createHash("sha256").update(heading, "utf8").digest("hex").slice(0, 8);
   return `00010-${slug || "SECTION"}-${digest}.md`;
 }

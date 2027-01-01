@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/packages/typescript/capability-ts-generator",
-      "boundary_sha256": "60e56d2bd207770838c64b7fbbd954ee866b215cd100a783ea06ec5385f2fcf8",
+      "boundary_sha256": "b2052990cdb08c70ac9d662eddc1be81f741b94f943f694fb20d53dda62f14b9",
       "candidates": [
         {
           "path": "code/packages/typescript/.env",
