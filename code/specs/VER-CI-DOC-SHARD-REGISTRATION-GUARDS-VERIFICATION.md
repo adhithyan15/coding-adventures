@@ -91,3 +91,43 @@ has eight affected packages, human-language-corpus only among 33 specials,
 force false and all optional build-tool ports false. Earlier source-bound
 Vitest evidence remains applicable to identical test and Books guard blobs.
 Exact remote CI-S19 preflight and hosted CI remain pending.
+
+## Current-main graph aggregate restack
+
+The previous guard head `8172615f3524ab6fd6720be6f6ac81aa666c73a5`
+conflicted with `main@c1929fc4d83ce06c3659d2fad00028ac75413497` in the
+Books workflow and doc-shard test. The merge preserves the seven graph globs
+and per-path floors plus main's Go intent-journal and NIB registrations. It
+also fixes a release blocker: six graph packages on main still track their
+aggregate `CHANGELOG.md`. The graph-specific tracked-aggregate refusal now
+activates for each path only when its own `CHANGELOG.d/_meta.md` is tracked.
+The existing non-graph refusal remains unconditional. The index check fails
+closed on Git errors other than an absent path. A committed Linux replay,
+`python3 code/scripts/tests/test_graph_changelog_guard.py -q`, exercises all
+seven paths before and after conversion, reintroduced aggregates, cross-path
+isolation, and Git failure; its five test methods passed. The existing
+line-continuation assertion excludes only these seven conditional paths and
+a separate source assertion checks their individual guards.
+
+On the restacked source through `0855da0b6010877f4e36e4b5b0c249a4de6e33e0`,
+the compiled doc-shard global `--check` and full Vitest suite passed
+1,048/1,048. CI-S20's complete check found no new violations (692 shard
+directories, 55 baselined repeated ranks, 5,745 baselined monoliths); its
+44 policy unit tests passed. Source registry sync was in sync and the corpus
+validated 210 cases/328 files. Ruff passed for the committed replay script.
+The normal Go planner against `origin/main@c1929fc4` discovered 6,546
+packages, with eight affected, `force=false`, and only `contracts-adj-stdlib`
+and `human-language-corpus` selected among special CI jobs; all optional
+build-tool port jobs were false. Plan JSON SHA-256 is
+`ff8123efc38f509e8cae980486353949dfd11720b09f21f7d37fab00b57e2feb`.
+
+A disposable guard-plus-Elixir tree `70c5e69aa147f82279afc1a75e635bd72ad18dde`
+passed the compiled global doc-shard check and full Vitest 1,052/1,052.
+Elixir's plan addition conflicts with the current-main Go intent-journal plan
+at the same source hunk even without this guard; the disposable resolution
+retained both. This is synthetic integration evidence for one of the seven
+pending graph migrations. The real-index replay covers all seven guard
+states, while a combined seven-head integration against this current main
+was not run. No native Windows or hosted CI result is claimed. Exact-head
+security review, remote warehouse verification, and CI-S19 queue replacement
+follow this receipt.
