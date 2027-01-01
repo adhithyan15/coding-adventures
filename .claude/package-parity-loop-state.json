@@ -19462,8 +19462,8 @@
         "brainfuck-language-neutral-interpreter-conformance"
       ],
       "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24545,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
       "notes": "One missing high-consensus core interpreter slot. Implement pure byte input/output and neutral tape/bounds behavior with Gradle tests, coverage, and BUILD."
     },
     {
@@ -19474,8 +19474,8 @@
         "brainfuck-language-neutral-interpreter-conformance"
       ],
       "branch": "feat/jvm-brainfuck-interpreter-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24545,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24545",
       "notes": "One missing high-consensus core interpreter slot. Use the same neutral fixtures, pure byte input/output, Gradle tests, coverage, and BUILD; coordinate JVM API shape with the Java port."
     },
     {
