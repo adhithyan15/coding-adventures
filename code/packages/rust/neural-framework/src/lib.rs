@@ -7,6 +7,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod shard_layout;
+
 pub mod paged_state;
 
 use coding_adventures_bounded_json::{self as json, JsonNumber, JsonValue};
