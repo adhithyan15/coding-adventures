@@ -10,3 +10,9 @@ matrix-ir         = { path = "../matrix-ir" }
 compute-ir        = { path = "../compute-ir" }
 executor-protocol = { path = "../executor-protocol" }
 matrix-profile    = { path = "../matrix-profile" }
+
+[dev-dependencies]
+matrix-cpu = { path = "../matrix-cpu" }
+
+[target.'cfg(target_vendor = "apple")'.dev-dependencies]
+matrix-metal = { path = "../matrix-metal" }

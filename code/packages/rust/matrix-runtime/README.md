@@ -30,6 +30,15 @@ The planner is a four-pass algorithm:
 4. **Lifetime annotation** — `Alloc` before first use, `Free` after
    last use.
 
+### Resident F32 affine stages
+
+`resident_f32_affine::ResidentF32AffinePlan` runs a matrix product and
+same-shape bias add on one caller-selected endpoint. Both stages share the
+intermediate buffer ID. The only readback is the final candidate after both
+matching acknowledgements. Reserve the buffers on the endpoint first and
+keep publication outside staging. See the
+[resident affine contract](../../../specs/MX04-resident-f32-affine.md).
+
 ## Worked example
 
 ```rust

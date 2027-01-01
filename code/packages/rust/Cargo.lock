@@ -10581,7 +10581,9 @@ version = "0.10.0"
 dependencies = [
  "compute-ir",
  "executor-protocol",
+ "matrix-cpu",
  "matrix-ir",
+ "matrix-metal",
  "matrix-profile",
 ]
 

@@ -43,6 +43,7 @@ mod memory_budget;
 
 mod cost;
 mod planner;
+pub mod resident_f32_affine;
 mod registry;
 mod runtime;
 
