@@ -245,3 +245,19 @@ fn alias_reads_original_rows_and_short_destination_refuses_before_writing() {
     assert_eq!(read(&cpu, short, short_bytes.len()), short_bytes);
     assert_eq!(read(&cpu, original, raw.len()), raw);
 }
+
+#[test]
+fn raw_dispatch_refuses_mismatched_rank_without_writing() {
+    let cpu = CpuExecutor::new();
+    let source = reserve(&cpu, &[0x17, 0x83]);
+    let original = [0xa5; 12];
+    let destination = reserve(&cpu, &original);
+    let result = dispatch(&cpu, DType::U8, &[2, 1], &[2, 3, 2], source, destination);
+    assert!(
+        matches!(result, Reply::Error {
+            code: ErrorCode::RUNTIME_ERROR, job_id: Some(5), ref message,
+        } if message == "incompatible broadcast shape"),
+        "{result:?}",
+    );
+    assert_eq!(read(&cpu, destination, original.len()), original);
+}

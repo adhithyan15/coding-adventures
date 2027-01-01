@@ -626,7 +626,8 @@ pub fn broadcast_bytes(
         return input[..block_bytes].repeat(block_count);
     }
 
-    if last_expanded + 1 == in_dims.len()
+    if in_dims.len() == target_dims.len()
+        && last_expanded + 1 == in_dims.len()
         && in_dims[last_expanded] == 1
         && in_dims[..last_expanded] == target_dims[..last_expanded]
     {
@@ -974,6 +975,15 @@ mod tests {
         let out = broadcast_bytes(&input, &[1, 3], &[2, 3], 4);
         let r = read_f32_vec(&out, 6);
         assert_eq!(r, vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn direct_mismatched_rank_broadcast_keeps_ordinary_layout() {
+        // Dispatch rejects this rank mismatch. It must also stay outside the
+        // evaluator's last-axis specialization if called directly.
+        let bytes = [0x17, 0x83];
+        let expected = [0x17, 0x17, 0x17, 0x83, 0x83, 0x83].repeat(2);
+        assert_eq!(broadcast_bytes(&bytes, &[2, 1], &[2, 3, 2], 1), expected);
     }
 
     #[test]
