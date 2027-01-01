@@ -90,3 +90,53 @@ has nine affected packages, only human-language-corpus among 33 specials,
 force false and all optional build-tool ports false. Source-bound Mix/model
 and guard+corpus integration tests remain valid by exact blob identity.
 Hosted CI and exact remote CI-S19 preflight remain pending.
+
+## Current-main additive registry restack
+
+The queued feature head `12c1154a02c09404e7b5effbb4640c611455458c`
+was restacked on `main@c1929fc4d83ce06c3659d2fad00028ac75413497`.
+The only merge conflict was the additive `DOC_SHARD_PLANS` hunk: current main
+added Go storage-lsm-run-intent-journal beside this feature's Elixir graph
+plan. The resolution retains both entries and main's separate Rust NIB plan.
+The Elixir graph implementation blob remains
+`b4b6a0c717403efc5babf7d2adc61f921bfd053e`, the bipartite test blob
+remains `03655a0aad685a79d2b9120484ca5fed47937d9e`, and the resolved
+doc-shard registry blob is `e5a8776340badc16c6fb45f7bb896ca3ae98ebe3`.
+The main merge commit is `cc0911cee1d97cf4bf51b649dd6b7680d51129b8`.
+
+Task-owned OTP 27.3.4 archive SHA-256
+`dfdcfc20c36dd049ae89f77d55c36a5b0630018f09c7142c073c366a5cf55e66`
+and the upstream SHA-256-verified Elixir/Mix 1.18.4 OTP-27 archive were
+used for exact-source `mix deps.get && mix test --cover`: 11 tests, zero
+failures, 86.21% total coverage (85.61% Graph.Graph). A separate copied Mix
+path-dependency consumer exercised the public facade in both representations:
+one test, zero failures. The prior finite model and solver bounds remain tied
+to byte-identical graph source and tests; no new arbitrary-size proof is
+claimed.
+
+Guard prerequisite `warehouse/doc-shard-registration-guards-main-9119` is
+now at `53f177dba2dc1fc218a9d026e90419acde125116`; corpus prerequisite
+`warehouse/corpus-comment-only-main` is at
+`62a4ae10442c7fea45c9475d327f90254108954f`. Both integrate cleanly
+with the restacked feature. Feature-first synthetic commit `5621d4aab7fb` and
+guard/corpus-first synthetic commit `459066bd0816` have the same tree
+`1b92e691fe9bbaab0a10ea112cd1bf1fd370270b`. On that exact combined
+tree, compiled global doc-shard `--check` passes, full doc-shard Vitest passes
+1,052/1,052, CI-S20 finds no new violations (693 shard directories, 55
+baselined repeated ranks, 5,745 baselined monoliths), the 44 CI-S20 units
+and five graph-guard real-index controls pass, sync-boundary is in sync,
+corpus validates 210 cases/328 files, and six focused corpus consumer tests
+pass. CI-S20 also passed on the feature-only current-main tree.
+
+The feature-only normal Go plan against current main discovers 6,546
+packages, selects nine affected with `force=false`, and selects only
+`human-language-corpus` among special jobs (JSON SHA-256
+`b23dcd8168227ad05f5d06f32fda4aa14a4f22f310843e587ebeff93f75f15a4`).
+The ancestor-valid combined-tree plan against synthetic guard-plus-corpus
+base `16c25d1bd404a9295b3b25aae26de5d70d802f26` has the same bounded
+selection (JSON SHA-256
+`9a91f209ea2d89ff2313d72e4bef37cf5bb702f03c71f1f62646aebd2ea8f0c1`).
+All optional build-tool port jobs are false in both plans. The feature-first
+plan against current main also includes prerequisite changes and is not the
+release-selection evidence. These are local Linux and synthetic integration
+results; native Windows, hosted CI, and coordinator admission remain pending.
