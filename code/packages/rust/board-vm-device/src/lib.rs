@@ -3,6 +3,12 @@
 #[cfg(test)]
 extern crate std;
 
+#[cfg(feature = "fast-form")]
+mod live_fast;
+
+#[cfg(feature = "fast-form")]
+use board_vm_runtime::fast::Port;
+
 use board_vm_ir::features::{call_feature, CALL_FEATURES};
 use board_vm_ir::{
     called_capability, decode_next, parse_module, validate, FeatureSet, CAP_ADC_READ, CAP_CAN_OPEN,
@@ -1831,6 +1837,8 @@ pub struct BoardVmDevice<
     program_len: usize,
     program_id: u16,
     upload: UploadState,
+    #[cfg(feature = "fast-form")]
+    fast: live_fast::LiveFast<'a>,
     background: Option<BackgroundRun>,
     bootloader_reboot_requested: bool,
     /// How many times a program has been validated; lets tests see that it is
@@ -1862,11 +1870,32 @@ where
             program_len: 0,
             program_id: 0,
             upload: UploadState::IDLE,
+            #[cfg(feature = "fast-form")]
+            fast: live_fast::LiveFast::new(),
             background: None,
             bootloader_reboot_requested: false,
             #[cfg(test)]
             validations: 0,
         }
+    }
+
+    /// Attach the board's cache storage to this device. The device's
+    /// static constructor already laid out the translation workspace.
+    /// Attach at boot to translate the first upload. A replacement cache
+    /// starts empty and the currently admitted program still runs in the
+    /// stack interpreter until the next successful upload.
+    #[cfg(feature = "fast-form")]
+    pub fn attach_fast_cache(&mut self, words: &'a mut [u32], read_cycles: Option<fn() -> u32>) {
+        self.fast.attach(words, read_cycles);
+    }
+
+    /// Cycle-counter difference across the most recent admitted upload's
+    /// translation and independent image check. A refused translation is
+    /// still an attempt. None means no clock or no attempt since the last
+    /// successful PROGRAM_BEGIN or cache attachment.
+    #[cfg(feature = "fast-form")]
+    pub fn last_translation_cycles(&self) -> Option<u32> {
+        self.fast.last_translation_cycles()
     }
 
     /// Set the per-boot session nonce that HELLO reports.
@@ -2205,6 +2234,8 @@ where
             return Err(BoardFault::PayloadTooLarge);
         }
         self.stop_and_reset().map_err(BoardFault::Cleanup)?;
+        #[cfg(feature = "fast-form")]
+        self.fast.invalidate();
         self.upload = UploadState {
             program_id: begin.program_id,
             expected_len: begin.total_len as usize,
@@ -2261,13 +2292,23 @@ where
         if crc32_ieee(program) != self.upload.expected_crc32 {
             return Err(BoardFault::InvalidProgram);
         }
-        // The one validation of this upload. Every later STORE_PROGRAM and RUN
-        // relies on it: what a board can run is a constant of its HAL, and
+        // The admission validation of this upload. Every later STORE_PROGRAM
+        // and RUN relies on it: what a board can run is a constant of its HAL, and
         // `program_len` is nonzero only while these bytes are the ones
         // validated here (PROGRAM_BEGIN clears it, and a chunk is refused
         // once PROGRAM_END has succeeded).
         self.validate_program(self.upload.expected_len)?;
         self.discard_background()?;
+        #[cfg(feature = "fast-form")]
+        if self.fast.is_attached() {
+            let module = parse_module(&self.program[..self.upload.expected_len])
+                .map_err(|_| BoardFault::InvalidBytecode)?;
+            self.fast.translate(
+                &module,
+                H::FEATURES,
+                Port::for_max_stack(MAX_STACK as u8, H::PIN_COUNT),
+            );
+        }
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
         self.upload.active = false;
@@ -2346,15 +2387,27 @@ where
             return write_run_report_response(report, request.request_id, payload_out, frame_out);
         }
 
-        let result = self.runtime.run_admitted_module_slice(
-            &module,
-            &mut RunCursor::new(),
-            run.instruction_budget,
-            RunEnd {
-                background: false,
-                keep,
-            },
-        );
+        let end = RunEnd {
+            background: false,
+            keep,
+        };
+        #[cfg(feature = "fast-form")]
+        let fast = if run.time_budget_ms == 0 && run.instruction_budget > 0 {
+            self.fast
+                .run(&mut self.runtime, &module, run.instruction_budget, end)
+        } else {
+            None
+        };
+        #[cfg(not(feature = "fast-form"))]
+        let fast = None;
+        let result = fast.unwrap_or_else(|| {
+            self.runtime.run_admitted_module_slice(
+                &module,
+                &mut RunCursor::new(),
+                run.instruction_budget,
+                end,
+            )
+        });
         let report = self
             .after_run(result)
             .map_err(|fault| fault.blaming_kept_handles(kept_before))?;

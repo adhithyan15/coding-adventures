@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Generic board-side protocol device core for Board VM firmware"
 
+[features]
+fast-form = ["board-vm-runtime/fast-form"]
+
 [dependencies]
 board-vm-ir = { path = "../board-vm-ir" }
 board-vm-protocol = { path = "../board-vm-protocol" }
