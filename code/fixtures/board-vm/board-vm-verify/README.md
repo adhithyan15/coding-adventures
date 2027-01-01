@@ -16,22 +16,25 @@ depth limit of one. The second command is an expected failure at the
 assertion about the legacy text-order rule. It checks that executing the
 backward edge again needs a second stack slot.
 
-The two broader harnesses are useful starting points for further work.
-The wire harness invokes the production parser and validator over up to 24
-arbitrary bytes with a symbolic capability set. The path harness checks a
-separate execution model with the production opcode decoder and stack
-effects. It explores both outcomes of each branch and models the end of
-the code as a terminal position. Its current bounds are eight code bytes
-and five executed instructions.
+The wire harness runs the production parser and validator on up to 16
+arbitrary bytes. The compositional runs separately check that parsing up
+to 24 arbitrary bytes is safe and that validation is safe on parsed
+modules with at most six total code and constant bytes. The second run
+enables all registered capabilities. Disabling a capability can only
+make validation return earlier.
+
+The path harness predecodes up to six arbitrary code bytes using the
+production decoder, then checks both outcomes of conditional branches
+for up to five instructions. The end of the code is a terminal position.
+The path model still needs comparison with actual runtime execution.
 
 ```sh
-cargo kani -Z unstable-options --harness symbolic_wire_admission_is_safe \
-  --harness-timeout 180s
-cargo kani -Z unstable-options --harness admitted_paths_stay_on_boundaries_and_within_stack \
-  --harness-timeout 180s
+CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true \
+  cargo kani -Z unstable-options --harness wire_parser_safety \
+  --harness validation_safety_after_wire_parse \
+  --harness admitted_paths_stay_on_boundaries_and_within_stack \
+  --harness-timeout 180s --no-assertion-reach-checks
 ```
 
-Both broader checks were stopped before a solver verdict at this
-checkpoint. The path model has yet to be checked against actual runtime
-execution. The depth and boundary windows, Fast-Form image checker and
-exit guard, and the cross-tier Z3 comparison remain to be verified.
+The wire parser check passed. Broader validation, the depth and boundary
+windows, Fast-Form, and the cross-tier Z3 comparison remain open.

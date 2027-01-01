@@ -16,13 +16,26 @@
       "second_iteration_stack_depth": 2
     },
     "symbolic_wire_admission_is_safe": {
-      "result": "stopped_without_verdict",
-      "max_module_bytes": 24
+      "result": "pending",
+      "max_module_bytes": 16
     },
     "admitted_paths_stay_on_boundaries_and_within_stack": {
-      "result": "stopped_without_verdict",
-      "max_code_bytes": 8,
+      "result": "pending",
+      "max_code_bytes": 6,
       "max_executed_instructions": 5
+    },
+    "wire_parser_safety": {
+      "result": "proved",
+      "max_module_bytes": 24,
+      "verification_seconds": 2.1319385,
+      "profile": {
+        "opt_level": 1,
+        "overflow_checks": true
+      }
+    },
+    "validation_safety_after_wire_parse": {
+      "result": "pending",
+      "max_code_and_constant_bytes": 6
     }
   }
 }

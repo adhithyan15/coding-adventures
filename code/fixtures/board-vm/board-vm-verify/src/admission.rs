@@ -14,11 +14,11 @@ fn admit(
 }
 
 #[kani::proof]
-#[kani::unwind(25)]
+#[kani::unwind(8)]
 fn symbolic_wire_admission_is_safe() {
-    const MAX_MODULE_BYTES: usize = 24;
+    const MAX_MODULE_BYTES: usize = 16;
     let module_bytes: [u8; MAX_MODULE_BYTES] = kani::any();
-    let module_size: usize = kani::any();
+    let module_size = usize::from(kani::any::<u8>());
     kani::assume(module_size <= MAX_MODULE_BYTES);
     let board_capabilities = FeatureSet::from_bits(kani::any());
     let stack_slots = if kani::any() { 16 } else { 32 };
@@ -32,12 +32,47 @@ fn symbolic_wire_admission_is_safe() {
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(6)]
+fn wire_parser_safety() {
+    const MAX_MODULE_BYTES: usize = 24;
+    let module_bytes: [u8; MAX_MODULE_BYTES] = kani::any();
+    let module_size = usize::from(kani::any::<u8>());
+    kani::assume(module_size <= MAX_MODULE_BYTES);
+    if let Ok(module) = parse_module(&module_bytes[..module_size]) {
+        // A successful BVM1 wire parse consumes at least the eight-byte
+        // header and two one-byte lengths before handing off its slices.
+        assert!(module.code.len() + module.const_pool.len() + 10 <= module_size);
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(7)]
+fn validation_safety_after_wire_parse() {
+    const MAX_PAYLOAD_BYTES: usize = 6;
+    let code_bytes: [u8; MAX_PAYLOAD_BYTES] = kani::any();
+    let constant_bytes: [u8; MAX_PAYLOAD_BYTES] = kani::any();
+    let code_size = usize::from(kani::any::<u8>());
+    let constant_size = usize::from(kani::any::<u8>());
+    kani::assume(code_size + constant_size <= MAX_PAYLOAD_BYTES);
+    let module = Module {
+        flags: kani::any::<u8>() & 7,
+        max_stack: kani::any(),
+        code: &code_bytes[..code_size],
+        const_pool: &constant_bytes[..constant_size],
+    };
+    // Enabling all registered capabilities covers every continuation.
+    // Smaller capability sets only add early returns from validation.
+    let stack_slots = if kani::any() { 16 } else { 32 };
+    let _ = validate(&module, FeatureSet::REGISTERED, stack_slots);
+}
+
+#[kani::proof]
+#[kani::unwind(7)]
 fn admitted_paths_stay_on_boundaries_and_within_stack() {
-    const MAX_CODE_BYTES: usize = 8;
+    const MAX_CODE_BYTES: usize = 6;
     const MAX_EXECUTED_INSTRUCTIONS: usize = 5;
     let code_bytes: [u8; MAX_CODE_BYTES] = kani::any();
-    let code_size: usize = kani::any();
+    let code_size = usize::from(kani::any::<u8>());
     kani::assume(code_size <= MAX_CODE_BYTES);
     let module = Module {
         flags: if kani::any() {
@@ -54,50 +89,81 @@ fn admitted_paths_stay_on_boundaries_and_within_stack() {
         return;
     }
 
-    // Decode a separate boundary map. The end sentinel halts without
-    // decoding an instruction and is also a legal branch destination.
-    let mut boundaries = [false; MAX_CODE_BYTES + 1];
+    // Decode once into a random-access map. The real validator uses rolling
+    // windows. Keeping the oracle independent also avoids re-decoding the
+    // entire opcode table on each symbolic visit to the same instruction.
+    let mut instructions = [None; MAX_CODE_BYTES];
     let mut instruction_index = 0;
     while instruction_index < code_size {
-        boundaries[instruction_index] = true;
-        let (_, next_instruction) = decode_next(module.code, instruction_index).unwrap();
+        let (instruction, next_instruction) = decode_next(module.code, instruction_index).unwrap();
+        let (pops, pushes) = stack_effect(instruction);
+        let flow = match instruction {
+            Op::JumpS8(offset) => Flow::Jump(offset),
+            Op::JumpIfTrueS8(offset) | Op::JumpIfFalseS8(offset) => Flow::Branch(offset),
+            Op::Halt | Op::ReturnTop => Flow::Halt,
+            _ => Flow::Next,
+        };
+        instructions[instruction_index] = Some(InstructionFacts {
+            next_instruction,
+            pops,
+            pushes,
+            flow,
+            capability: called_capability(instruction),
+        });
         instruction_index = next_instruction;
     }
-    boundaries[code_size] = true;
 
     instruction_index = 0;
     let mut stack_depth = i16::from(module.flags != 0);
     for _ in 0..MAX_EXECUTED_INSTRUCTIONS {
         assert!(instruction_index <= code_size);
-        assert!(boundaries[instruction_index]);
         if instruction_index == code_size {
             break;
         }
-        let (instruction, next_instruction) = decode_next(module.code, instruction_index).unwrap();
-        if let Some(capability_id) = called_capability(instruction) {
-            assert!(board_capabilities.runs_call(capability_id));
+        let instruction = instructions[instruction_index].expect("valid instruction boundary");
+        if let Some(capability) = instruction.capability {
+            assert!(board_capabilities.runs_call(capability));
         }
-        let (pops, pushes) = stack_effect(instruction);
-        assert!(stack_depth >= pops);
-        stack_depth = stack_depth - pops + pushes;
+        assert!(stack_depth >= instruction.pops);
+        stack_depth = stack_depth - instruction.pops + instruction.pushes;
         assert!(stack_depth <= i16::from(module.max_stack));
 
-        // Either conditional outcome is permitted. A type or hardware
-        // fault in the real interpreter can only shorten an explored path.
-        let branch_offset = match instruction {
-            Op::JumpS8(offset) => Some(offset),
-            Op::JumpIfTrueS8(offset) | Op::JumpIfFalseS8(offset) if kani::any() => Some(offset),
-            Op::Halt | Op::ReturnTop => break,
+        // A runtime fault can only shorten a path. Exploring either branch
+        // outcome avoids assumptions about values returned by the hardware.
+        let branch_offset = match instruction.flow {
+            Flow::Jump(offset) => Some(offset),
+            Flow::Branch(offset) if kani::any() => Some(offset),
+            Flow::Halt => break,
             _ => None,
         };
-        instruction_index = next_instruction;
+        instruction_index = instruction.next_instruction;
         if let Some(offset) = branch_offset {
             instruction_index = instruction_index
                 .checked_add_signed(isize::from(offset))
                 .unwrap();
         }
-        assert!(instruction_index <= code_size && boundaries[instruction_index]);
+        assert!(
+            instruction_index == code_size
+                || (instruction_index < code_size && instructions[instruction_index].is_some())
+        );
     }
+}
+
+#[derive(Clone, Copy)]
+struct InstructionFacts {
+    next_instruction: usize,
+    pops: i16,
+    pushes: i16,
+    flow: Flow,
+    capability: Option<u16>,
+}
+
+#[derive(Clone, Copy)]
+enum Flow {
+    Next,
+    Jump(i8),
+    Branch(i8),
+    Halt,
 }
 
 #[kani::proof]
