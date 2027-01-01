@@ -509,6 +509,12 @@ fn propagate_intervals(constraints: &[Predicate], ints: &HashSet<&str>) -> Propa
             };
             let mins: Vec<(&String, i128, Option<i128>)> =
                 atom.terms.iter().filter(|(_, &a)| a != 0).map(|(x, &a)| (x, a, min_of(x, a, &iv))).collect();
+            if mins.is_empty() {
+                if atom.constant > 0 {
+                    return Propagated::Contradiction;
+                }
+                continue;
+            }
             let unbounded = mins.iter().filter(|(_, _, m)| m.is_none()).count();
             if unbounded > 1 {
                 continue; // every variable has another unbounded term beside it

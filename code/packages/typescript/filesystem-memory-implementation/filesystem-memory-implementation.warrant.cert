@@ -1,0 +1,27 @@
+warrant-cert v1
+subject: typescript/filesystem-memory-implementation
+contract_id: filesystem
+contract_sha256: d6ee2d2db2a821c036637a3f1f5dc524ad9d7771c2c6d22472781ad2f0f97d4a
+surface_sha256: c6c87d6c47a896da8c7537f869cae02ee8c67486605fa3dd80fa51e0aa943cf3
+test_kit_sha256: 304d3dd01695ba88f7b1b9fa9374a2c2db144c6ae4ea296caf819e749cebbd89
+implementation_sha256: e1997a97234ad57f07814847dd31796d3e2981f780f1a458a9fc6f812aac1f74
+init_effects: none
+port_ops: FileSystem.makeDir FileSystem.readDir FileSystem.readFile FileSystem.removeFile FileSystem.stat FileSystem.writeFile FileSystemFactory.create
+bound FileSystem.readFile: time=O(path_segments+file_bytes) alloc_bytes<=max_file_bytes
+bound FileSystem.writeFile: time=O(path_segments+data_bytes) alloc_bytes<=max_file_bytes
+bound FileSystem.readDir: time=O(path_segments+dir_entries) alloc_entries<=max_entries
+evidence unit_vectors: pass count=24
+evidence pbt_properties: pass trials=200 seed=0x5eedcafe
+evidence coverage_fuzz: pass corpus=20 budget=256
+evidence line_coverage_bp: 10000 floor_bp=9500
+evidence branch_coverage_bp: 9800 floor_bp=9500
+cwe CWE-22: closed-by-refinement-and-test suite=cwe22_path_traversal vectors=12
+cwe CWE-176: closed-by-refinement-and-test suite=cwe176_null_and_separator vectors=10
+cwe CWE-209: closed-by-construction-and-test suite=cwe209_fixed_error_messages vectors=10
+cwe CWE-400: closed-by-refinement-and-test suite=cwe400_quota_conservation vectors=12
+cwe CWE-1321: closed-by-refinement-and-test suite=cwe1321_prototype_pollution vectors=10
+proof qfbv_overwrite_quota_conservation: unsat engine=constraint-vm-0.1.0 drat_verified=true program_sha256=c6cac2bd12b664a493b4e485cf40c3e1e00444b29c65f489a9b525ea73f0f802 proof_sha256=8a35cac2bd1b9fe65382e16f2f9aa6e0068a2bf99a931f1a4626ca8c36d0ccff
+proof qfbv_rollback_atomicity: unsat engine=constraint-vm-0.1.0 drat_verified=true program_sha256=31709d5551637a042619e47059dd9cf6caa53b8ac99a98e96d14b87253830c08 proof_sha256=f00e19cfd2efd4f6abb186e076b3a6da3408d305dd946694072fad4b34cbca88
+proof qfbool_error_code_exclusivity: unsat engine=constraint-vm-0.1.0 drat_verified=true program_sha256=5a0e4bc3e03ee39335819357dca7eb849016893d79758472d54dc849f5994675 proof_sha256=d85d6f9189625bc30d00d91937e9b7ea1f1bd0a433f4798b829ebd7508ded71c
+cert_body_sha256: 6424beef8315a8f69b88cc0b5b56bb605a420dfbfb2531a9f7052b194addceed
+end warrant-cert

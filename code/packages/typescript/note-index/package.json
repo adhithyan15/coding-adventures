@@ -1,0 +1,33 @@
+{
+  "name": "@coding-adventures/note-index",
+  "version": "0.1.0",
+  "description": "Markdown note indexer consuming only the capability-projected FileSystemReadView (readDir, readFile) and verified against Hyrum-shattering doubles (VER37 / VER39)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "warrant.capabilities",
+    "README.md",
+    "required_capabilities.json"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test-coverage-lines=95 --test-coverage-branches=95 tests/note-index.test.mjs"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/filesystem-contracts": "file:../filesystem-contracts"
+  },
+  "devDependencies": {
+    "@coding-adventures/filesystem-test-kit": "file:../filesystem-test-kit",
+    "typescript": "^5.9.3"
+  }
+}

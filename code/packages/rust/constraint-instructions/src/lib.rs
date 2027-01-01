@@ -308,13 +308,10 @@ fn write_predicate(f: &mut fmt::Formatter<'_>, p: &Predicate) -> fmt::Result {
         Predicate::Var(name) => write!(f, "{name}"),
         Predicate::Int(n) => write!(f, "{n}"),
         Predicate::Real(r) => {
-            // Round-trip-friendly: integer rational becomes a plain int,
-            // others become `(/ num den)`.
-            if r.den == 1 {
-                write!(f, "{}", r.num)
-            } else {
-                write!(f, "(/ {} {})", r.num, r.den)
-            }
+            // Always emit `(/ num den)` even when `den == 1`, so that
+            // `Predicate::Real(Rational::from_int(n))` never silently re-parses
+            // as `Predicate::Int(n)` and violates the exact round-trip guarantee.
+            write!(f, "(/ {} {})", r.num, r.den)
         }
         Predicate::Apply { f: name, args } => write_app(f, name, args),
         Predicate::And(parts) => write_app(f, "and", parts),
@@ -446,8 +443,15 @@ impl Program {
     ///   `Array`).  This guarantees `parse_program(&p.to_string())
     ///   == p`.
     pub fn new(instrs: Vec<ConstraintInstr>) -> Result<Self, ProgramError> {
+        let program = Self { instrs };
+        program.validate()?;
+        Ok(program)
+    }
+
+    /// Validate a complete instruction stream without copying it.
+    pub fn validate(&self) -> Result<(), ProgramError> {
         let mut depth: i64 = 0;
-        for (idx, instr) in instrs.iter().enumerate() {
+        for (idx, instr) in self.instrs.iter().enumerate() {
             match instr {
                 ConstraintInstr::PushScope => depth += 1,
                 ConstraintInstr::PopScope => {
@@ -464,7 +468,7 @@ impl Program {
             }
             check_instr_identifiers(idx, instr)?;
         }
-        Ok(Program { instrs })
+        Ok(())
     }
 
     /// Construct a `Program` *without* running validation.  For
@@ -934,6 +938,10 @@ enum Form {
     List(Vec<Form>),
 }
 
+/// Maximum s-expression parenthesis nesting depth accepted by [`parse_program`]
+/// (prevents call-stack exhaustion / CWE-674 on adversarial inputs).
+pub const MAX_PARSE_DEPTH: usize = 128;
+
 struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
@@ -957,6 +965,16 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_form(&mut self) -> Result<Form, ParseError> {
+        self.parse_form_depth(0)
+    }
+
+    fn parse_form_depth(&mut self, depth: usize) -> Result<Form, ParseError> {
+        if depth > MAX_PARSE_DEPTH {
+            return Err(ParseError::BadArgs {
+                opcode: "<sexpr>".into(),
+                detail: format!("maximum s-expression nesting depth ({MAX_PARSE_DEPTH}) exceeded"),
+            });
+        }
         match self.advance() {
             None => Err(ParseError::UnexpectedEof),
             Some(Token::Open(_)) => {
@@ -968,7 +986,7 @@ impl<'a> Parser<'a> {
                             self.advance();
                             return Ok(Form::List(items));
                         }
-                        Some(_) => items.push(self.parse_form()?),
+                        Some(_) => items.push(self.parse_form_depth(depth + 1)?),
                     }
                 }
             }
@@ -1433,7 +1451,11 @@ fn parse_predicate_list(items: Vec<Form>) -> Result<Predicate, ParseError> {
             // Both sides must be Int literals (we don't model arbitrary rational arithmetic here).
             match (a, b) {
                 (Predicate::Int(num), Predicate::Int(den)) => {
-                    Ok(Predicate::Real(Rational::new(num, den)))
+                    let r = Rational::try_new(num, den).map_err(|detail| ParseError::BadArgs {
+                        opcode: "/".into(),
+                        detail: detail.into(),
+                    })?;
+                    Ok(Predicate::Real(r))
                 }
                 _ => Err(ParseError::BadArgs {
                     opcode: "/".into(),
@@ -2117,5 +2139,42 @@ mod tests {
             ParseError::BadInt("abc".into()).to_string(),
             "bad integer literal `abc`"
         );
+    }
+
+    #[test]
+    fn round_trip_integer_valued_real_preserves_real_variant() {
+        let p = Program::new(vec![assert(Predicate::Real(Rational::from_int(7)))]).unwrap();
+        round_trip(&p);
+    }
+
+    #[test]
+    fn parse_program_returns_error_instead_of_panicking_on_zero_or_min_rational() {
+        assert!(matches!(
+            parse_program("(assert (/ 1 0))"),
+            Err(ParseError::BadArgs { opcode, .. }) if opcode == "/"
+        ));
+        let min_num = format!("(assert (/ {} 1))", i128::MIN);
+        assert!(matches!(
+            parse_program(&min_num),
+            Err(ParseError::BadArgs { opcode, .. }) if opcode == "/"
+        ));
+        let min_den = format!("(assert (/ 1 {}))", i128::MIN);
+        assert!(matches!(
+            parse_program(&min_den),
+            Err(ParseError::BadArgs { opcode, .. }) if opcode == "/"
+        ));
+    }
+
+    #[test]
+    fn parse_program_rejects_excessive_paren_depth() {
+        let mut deep = String::from("(assert ");
+        for _ in 0..300 {
+            deep.push_str("(not ");
+        }
+        deep.push_str("true");
+        for _ in 0..301 {
+            deep.push(')');
+        }
+        assert!(parse_program(&deep).is_err());
     }
 }

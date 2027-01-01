@@ -187,6 +187,30 @@ impl std::fmt::Display for Value {
     }
 }
 
+/// A `drat-check`-verified UNSAT proof artifact produced by [`Engine::check_sat_certified`].
+///
+/// Contains the exact DIMACS CNF encoding and textual DRAT proof that passed
+/// the trusted [`drat_check`] kernel in-memory. Consumers (such as `warrant.cert`
+/// compositional certificate sealers and cross-language SAT benchmark harnesses)
+/// can hash or replay both artifacts directly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsatCertificate {
+    /// Textual DIMACS CNF formula (`p cnf <vars> <clauses>\n...`).
+    pub dimacs_cnf: String,
+    /// Textual DRAT refutation verified by `drat-check`.
+    pub drat_proof: String,
+}
+
+impl UnsatCertificate {
+    /// Independently re-verify this certificate with the `drat-check` trusted
+    /// kernel under default limits, returning `(lemmas, rat_lemmas)`.
+    pub fn verify_lemma_counts(&self) -> Result<(usize, usize), String> {
+        drat_check::check(&self.dimacs_cnf, &self.drat_proof)
+            .map(|acc| (acc.lemmas, acc.rat_lemmas))
+            .map_err(|e| e.to_string())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // SolverResult
 // ---------------------------------------------------------------------------
@@ -277,17 +301,38 @@ pub struct Engine {
     assertions: Vec<Predicate>,
     /// Active logic; drives tactic selection.
     logic: Option<Logic>,
+    /// Recorded when a variable is re-declared with a conflicting sort.
+    sort_conflict: Option<String>,
 }
 
 impl Engine {
     /// Construct a fresh engine with no assertions.
     pub fn new() -> Self {
-        Engine { sort_env: SortEnv::new(), assertions: Vec::new(), logic: None }
+        Engine {
+            sort_env: SortEnv::new(),
+            assertions: Vec::new(),
+            logic: None,
+            sort_conflict: None,
+        }
     }
 
     /// Declare a variable with the given sort.
+    ///
+    /// Re-declaring a variable with the *same* sort is idempotent; re-declaring
+    /// it with a *different* sort records a sort conflict so subsequent
+    /// [`Engine::check_sat`] calls return [`SolverResult::Unknown`] instead of
+    /// silently overwriting the variable's sort.
     pub fn declare_var(&mut self, name: impl Into<String>, sort: Sort) {
-        self.sort_env.insert(name.into(), sort);
+        let name = name.into();
+        if let Some(existing) = self.sort_env.get(&name) {
+            if existing != &sort && self.sort_conflict.is_none() {
+                self.sort_conflict = Some(format!(
+                    "conflicting sort declarations for `{name}`: `{existing}` vs `{sort}`"
+                ));
+                return;
+            }
+        }
+        self.sort_env.insert(name, sort);
     }
 
     /// Set the active logic (for tactic selection and early rejection).
@@ -310,6 +355,7 @@ impl Engine {
         self.assertions.clear();
         self.sort_env.clear();
         self.logic = None;
+        self.sort_conflict = None;
     }
 
     /// Snapshot — clone for `PushScope`.
@@ -318,6 +364,7 @@ impl Engine {
             sort_env: self.sort_env.clone(),
             assertions: self.assertions.clone(),
             logic: self.logic,
+            sort_conflict: self.sort_conflict.clone(),
         }
     }
 
@@ -336,38 +383,59 @@ impl Engine {
     /// | Real, Array, Uninterpreted | any | `Unknown` |
     /// | Quantified predicates | any | `Unknown` |
     pub fn check_sat(&self) -> SolverResult {
+        self.check_sat_certified().0
+    }
+
+    /// Check whether the current assertion set is satisfiable, and when
+    /// `QF_Bool` or `QF_BV` proves `Unsat`, return the `drat-check`-verified
+    /// [`UnsatCertificate`].
+    pub fn check_sat_certified(&self) -> (SolverResult, Option<UnsatCertificate>) {
+        if let Some(conflict) = &self.sort_conflict {
+            return (SolverResult::Unknown(conflict.clone()), None);
+        }
+
         // Fast path: empty conjunction is trivially SAT.
         if self.assertions.is_empty() {
             let model = self.trivial_model();
-            return SolverResult::Sat(model);
+            return (SolverResult::Sat(model), None);
         }
 
         // Reject unsupported logics up-front.
         if let Some(logic) = self.logic {
             if !is_supported_logic(logic) {
-                return SolverResult::Unknown(format!(
-                    "logic {logic} is not yet supported (supported: QF_Bool, QF_LIA, QF_BV)"
-                ));
+                return (
+                    SolverResult::Unknown(format!(
+                        "logic {logic} is not yet supported (supported: QF_Bool, QF_LIA, QF_BV)"
+                    )),
+                    None,
+                );
             }
         }
 
         // Reject unsupported sorts.
         if let Some(bad) = self.unsupported_sort_in_env() {
-            return SolverResult::Unknown(format!(
-                "sort `{bad}` is not yet supported (supported: Bool, Int, BitVec up to {} bits)",
-                bv::MAX_BV_WIDTH
-            ));
+            return (
+                SolverResult::Unknown(format!(
+                    "sort `{bad}` is not yet supported (supported: Bool, Int, BitVec up to {} bits)",
+                    bv::MAX_BV_WIDTH
+                )),
+                None,
+            );
         }
 
         // Reject quantifiers in the assertions.
         if self.assertions.iter().any(has_quantifier) {
-            return SolverResult::Unknown(
-                "quantified predicates are not supported in v1 (degrade to runtime check)".into(),
+            return (
+                SolverResult::Unknown(
+                    "quantified predicates are not supported in v1 (degrade to runtime check)".into(),
+                ),
+                None,
             );
         }
 
-        // Classify the formula by sorts present.
-        let has_int = self.sort_env.values().any(|s| matches!(s, Sort::Int));
+        // Classify the formula by sorts present (including ground Int/BV literals).
+        let has_int = self.sort_env.values().any(|s| matches!(s, Sort::Int))
+            || self.assertions.iter().any(mentions_int_syntax);
         let has_bool = self.sort_env.values().any(|s| matches!(s, Sort::Bool));
         // Bit-vector *syntax* counts too: `(= #b01 #b01)` mentions no
         // BitVec variable but must never reach the LIA tactic.
@@ -375,29 +443,35 @@ impl Engine {
             || self.assertions.iter().any(mentions_bv_syntax);
 
         if has_bv && has_int {
-            return SolverResult::Unknown(
-                "BitVec mixed with Int is not supported (no combination of BV and LIA yet)".into(),
+            return (
+                SolverResult::Unknown(
+                    "BitVec mixed with Int is not supported (no combination of BV and LIA yet)".into(),
+                ),
+                None,
             );
         }
         if has_bv || self.logic == Some(Logic::QF_BV) {
             // Bit-vectors (and any Booleans alongside them) go to the BV
             // tactic, which also handles pure-Bool QF_BV problems.
-            bv::BvTactic::solve(&self.assertions, &self.sort_env)
+            bv::BvTactic::solve_certified(&self.assertions, &self.sort_env)
         } else if has_int {
             // LIA reads anything it cannot evaluate as `false`, so anything
             // outside its fragment must be refused before it gets there.
             for p in &self.assertions {
                 if let Some(why) = lia_fragment_violation(p, &self.sort_env) {
-                    return SolverResult::Unknown(format!("outside the LIA fragment: {why}"));
+                    return (
+                        SolverResult::Unknown(format!("outside the LIA fragment: {why}")),
+                        None,
+                    );
                 }
             }
             // LIA path.  Booleans are handled via substitution in the LIA
             // tactic — we ground Bool variables to {0, 1} and let Cooper
             // reduce them.
-            self.solve_lia(has_bool)
+            (self.solve_lia(has_bool), None)
         } else {
             // Pure boolean.
-            self.solve_sat()
+            self.solve_sat_certified()
         }
     }
 
@@ -478,14 +552,45 @@ impl Engine {
         }
     }
 
-    /// Solve a pure-Bool formula via the SAT tactic.
-    fn solve_sat(&self) -> SolverResult {
-        let bool_vars: Vec<String> = self.sort_env
+    /// Solve a pure-Bool formula via the SAT tactic after sort-checking every
+    /// assertion against `self.sort_env` (preventing undeclared variables or
+    /// non-Bool assertions from reaching `SatTactic`).
+    fn solve_sat_certified(&self) -> (SolverResult, Option<UnsatCertificate>) {
+        for p in &self.assertions {
+            if depth_of(p) > MAX_PREDICATE_DEPTH {
+                return (
+                    SolverResult::Unknown(format!(
+                        "predicate depth exceeds MAX_PREDICATE_DEPTH ({MAX_PREDICATE_DEPTH})"
+                    )),
+                    None,
+                );
+            }
+            match infer_sort(p, &self.sort_env) {
+                Ok(Sort::Bool) => {}
+                Ok(other) => {
+                    return (
+                        SolverResult::Unknown(format!(
+                            "outside the QF_Bool fragment: assertion has sort {other}, not Bool"
+                        )),
+                        None,
+                    );
+                }
+                Err(err) => {
+                    return (
+                        SolverResult::Unknown(format!("outside the QF_Bool fragment: {err}")),
+                        None,
+                    );
+                }
+            }
+        }
+        let mut bool_vars: Vec<String> = self
+            .sort_env
             .iter()
             .filter(|(_, s)| matches!(s, Sort::Bool))
             .map(|(n, _)| n.clone())
             .collect();
-        sat::SatTactic::solve(&self.assertions, &bool_vars)
+        bool_vars.sort();
+        sat::SatTactic::solve_certified(&self.assertions, &bool_vars)
     }
 }
 
@@ -521,6 +626,31 @@ fn children(p: &Predicate) -> Vec<&Predicate> {
         Predicate::Ite(a, b, c) | Predicate::Store { arr: a, idx: b, val: c } => vec![a, b, c],
         _ => vec![],
     }
+}
+
+/// Does `p` contain integer literals or arithmetic/comparison operators?
+/// Walks with an explicit stack so deeply nested predicates cannot overflow.
+fn mentions_int_syntax(p: &Predicate) -> bool {
+    let mut stack = vec![p];
+    while let Some(q) = stack.pop() {
+        match q {
+            // SMT-LIB indexed BV identifiers such as `(_ bv0 8)` or `(_ extract 3 0)`
+            // carry integer index parameters, not LIA arithmetic terms.
+            Predicate::Apply { f, args } if f == "_" => {
+                stack.extend(args.iter().filter(|a| !matches!(a, Predicate::Int(_))));
+            }
+            Predicate::Int(_)
+            | Predicate::Add(_)
+            | Predicate::Sub(..)
+            | Predicate::Mul { .. }
+            | Predicate::Le(..)
+            | Predicate::Lt(..)
+            | Predicate::Ge(..)
+            | Predicate::Gt(..) => return true,
+            _ => stack.extend(children(q)),
+        }
+    }
+    false
 }
 
 /// Does `p` contain bit-vector syntax: a `#b`/`#x` literal, an indexed
@@ -635,33 +765,16 @@ fn default_value_for_sort(sort: &Sort) -> Option<Value> {
 }
 
 /// Return `true` if `p` contains a quantifier anywhere.
+/// Walks with an explicit heap stack so over-deep trees never overflow the thread stack.
 fn has_quantifier(p: &Predicate) -> bool {
-    match p {
-        Predicate::Forall { .. } | Predicate::Exists { .. } => true,
-        Predicate::And(parts) | Predicate::Or(parts) | Predicate::Add(parts) => {
-            parts.iter().any(has_quantifier)
+    let mut stack = vec![p];
+    while let Some(q) = stack.pop() {
+        match q {
+            Predicate::Forall { .. } | Predicate::Exists { .. } => return true,
+            _ => stack.extend(children(q)),
         }
-        Predicate::Not(inner) | Predicate::Mul { term: inner, .. } => has_quantifier(inner),
-        Predicate::Implies(a, b)
-        | Predicate::Iff(a, b)
-        | Predicate::Eq(a, b)
-        | Predicate::NEq(a, b)
-        | Predicate::Sub(a, b)
-        | Predicate::Le(a, b)
-        | Predicate::Lt(a, b)
-        | Predicate::Ge(a, b)
-        | Predicate::Gt(a, b) => has_quantifier(a) || has_quantifier(b),
-        Predicate::Ite(c, t, e) => {
-            has_quantifier(c) || has_quantifier(t) || has_quantifier(e)
-        }
-        Predicate::Apply { args, .. } => args.iter().any(has_quantifier),
-        Predicate::Select { arr, idx } => has_quantifier(arr) || has_quantifier(idx),
-        Predicate::Store { arr, idx, val } => {
-            has_quantifier(arr) || has_quantifier(idx) || has_quantifier(val)
-        }
-        // Atoms
-        _ => false,
     }
+    false
 }
 
 /// Evaluate a predicate to a boolean under a model.
@@ -1123,5 +1236,38 @@ mod tests {
             Box::new(Predicate::Int(10)),
         );
         assert!(eval_bool(&p, &m));
+    }
+
+    #[test]
+    fn ground_int_assertions_validate_all_sibling_assertions_and_iterative_quantifier_walk() {
+        // 1. `(<= 1 2)` followed by ill-sorted `(= 2 false)` or undeclared var must return Unknown, never Unsat/Sat.
+        let mut e1 = Engine::new();
+        e1.assert(Predicate::Le(Box::new(Predicate::Int(1)), Box::new(Predicate::Int(2))));
+        e1.assert(Predicate::Eq(Box::new(Predicate::Int(2)), Box::new(Predicate::Bool(false))));
+        assert!(matches!(e1.check_sat(), SolverResult::Unknown(_)));
+
+        let mut e2 = Engine::new();
+        e2.assert(Predicate::Le(Box::new(Predicate::Int(2)), Box::new(Predicate::Int(1))));
+        e2.assert(Predicate::Var("undeclared_x".into()));
+        assert!(matches!(e2.check_sat(), SolverResult::Unknown(_)));
+
+        // 2. Mixed ground BV + ground Int must be rejected as mixed BV+LIA.
+        let mut e3 = Engine::new();
+        e3.assert(Predicate::Eq(
+            Box::new(Predicate::Var("#b01".into())),
+            Box::new(Predicate::Var("#b01".into())),
+        ));
+        e3.assert(Predicate::Le(Box::new(Predicate::Int(1)), Box::new(Predicate::Int(2))));
+        assert!(matches!(e3.check_sat(), SolverResult::Unknown(_)));
+
+        // 3. Over-deep programmatic tree (> MAX_PREDICATE_DEPTH) must not overflow stack in `has_quantifier`.
+        let mut deep = Predicate::Bool(true);
+        for _ in 0..2000 {
+            deep = Predicate::Not(Box::new(deep));
+        }
+        let mut e4 = Engine::new();
+        e4.assert(Predicate::Le(Box::new(Predicate::Int(1)), Box::new(Predicate::Int(2))));
+        e4.assert(deep);
+        assert!(matches!(e4.check_sat(), SolverResult::Unknown(_)));
     }
 }

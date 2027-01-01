@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "files": [
+    "src/capabilities_and_cert.ts",
+    "src/errors.ts",
+    "src/index.ts",
+    "src/ports.ts",
+    "src/refinements.ts",
+    "src/sha256.ts"
+  ]
+}

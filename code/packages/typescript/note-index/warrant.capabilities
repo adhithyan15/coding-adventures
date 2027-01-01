@@ -1,0 +1,13 @@
+-- Warrant-native capability and partial-view manifest for typescript/note-index (VER39 §2).
+--
+-- Declares that `note-index` is a pure consumer requesting ONLY the read-only
+-- projection `FileSystemReadView` (`readDir`, `readFile`) of `FileSystem`.
+-- `writeFile`, `makeDir`, `removeFile`, and `stat` are absent at both compile
+-- time and runtime.
+warrant note_index v2 profile capabilities
+  package: typescript/note-index
+  role: consumer
+  host_grants: none
+  use contract filesystem
+    view FileSystemReadView of port FileSystem
+      ops: readDir, readFile

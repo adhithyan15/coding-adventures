@@ -55,8 +55,8 @@
 use std::collections::HashMap;
 
 use constraint_core::Sort;
-use constraint_engine::{Engine, Model, SolverResult};
-use constraint_instructions::{ConstraintInstr, Program};
+use constraint_engine::{Engine, Model, SolverResult, UnsatCertificate};
+use constraint_instructions::{ConstraintInstr, Program, ProgramError};
 
 // ---------------------------------------------------------------------------
 // Config
@@ -98,7 +98,7 @@ pub enum VmError {
     NoPriorCheckSat,
     /// `PopScope` executed with no matching `PushScope`.
     UnmatchedPop,
-    /// A resource limit (instruction count, scope depth, assertion count)
+    /// A resource limit (instruction count, scope depth, assertion count, certificate bytes)
     /// was exceeded.
     LimitExceeded(String),
     /// The solver returned an error the VM can't handle.
@@ -134,6 +134,10 @@ impl std::error::Error for VmError {}
 pub struct VmOutput {
     /// Result of each `CheckSat` in execution order.
     pub sat_results: Vec<SolverResult>,
+    /// Optional `drat-check`-verified UNSAT certificate aligned 1-to-1 with
+    /// [`VmOutput::sat_results`]. A single execution retains up to 16 MiB
+    /// of DIMACS and DRAT text across all certificates.
+    pub unsat_certificates: Vec<Option<UnsatCertificate>>,
     /// Model extracted by each `GetModel` in execution order.
     pub models: Vec<Model>,
     /// Messages produced by `Echo` instructions, in order.
@@ -146,6 +150,7 @@ impl VmOutput {
     fn new() -> Self {
         VmOutput {
             sat_results: Vec::new(),
+            unsat_certificates: Vec::new(),
             models: Vec::new(),
             trace: Vec::new(),
             instructions_executed: 0,
@@ -155,6 +160,12 @@ impl VmOutput {
     /// Return the last `CheckSat` result, or `None` if none were executed.
     pub fn last_sat_result(&self) -> Option<&SolverResult> {
         self.sat_results.last()
+    }
+
+    /// Return the `drat-check`-verified UNSAT certificate from the most recent
+    /// `CheckSat`, if it returned certified `Unsat`.
+    pub fn last_unsat_certificate(&self) -> Option<&UnsatCertificate> {
+        self.unsat_certificates.last().and_then(Option::as_ref)
     }
 
     /// Return the last model extracted, or `None` if `GetModel` was never
@@ -168,22 +179,26 @@ impl VmOutput {
 // Vm
 // ---------------------------------------------------------------------------
 
+type FnSig = (Vec<Sort>, Sort);
+
 /// The Constraint-VM executor.
 ///
-/// Construct one per constraint-solving session (or per refinement-
-/// checking invocation).  Re-use across multiple programs by calling
-/// [`Vm::reset`] between runs.
+/// Construct one per constraint-solving session (or per refinement-checking
+/// invocation). Re-use across multiple programs by calling [`Vm::reset`]
+/// between runs.
 pub struct Vm {
     config: Config,
     /// Current engine (top of scope stack).
     engine: Engine,
+    /// Declared uninterpreted function signatures (kept separate from
+    /// `Engine::sort_env` so an unused `DeclareFn` never poisons `CheckSat`).
+    declared_fns: HashMap<String, FnSig>,
     /// Saved snapshots for `PushScope` / `PopScope`.
     ///
-    /// Each entry pairs the engine snapshot with the `total_assertions`
-    /// count at the time of the push, so that `PopScope` can restore both
-    /// together and the assertion limit isn't permanently consumed by
-    /// assertions made inside a (subsequently popped) scope.
-    scope_stack: Vec<(Engine, usize)>,
+    /// Each entry pairs the engine snapshot, declared-function table, and the
+    /// `total_assertions` count at the time of the push, so that `PopScope`
+    /// restores all three together.
+    scope_stack: Vec<(Engine, HashMap<String, FnSig>, usize)>,
     /// Result of the most recent `CheckSat`.
     last_check_sat: Option<SolverResult>,
     /// Total assertions submitted (across all scopes) — for the limit.
@@ -204,6 +219,7 @@ impl Vm {
         Vm {
             config,
             engine: Engine::new(),
+            declared_fns: HashMap::new(),
             scope_stack: Vec::new(),
             last_check_sat: None,
             total_assertions: 0,
@@ -211,12 +227,26 @@ impl Vm {
         }
     }
 
-    /// Reset the VM to its initial state (clear engine + scope stack).
+    /// Read an option previously configured via `SetOption`.
+    pub fn option(&self, key: &str) -> Option<&str> {
+        self.options.get(key).map(String::as_str)
+    }
+
+    /// Read the declared signature `(arg_sorts, ret_sort)` of a function
+    /// introduced via `DeclareFn`.
+    pub fn declared_fn(&self, name: &str) -> Option<&(Vec<Sort>, Sort)> {
+        self.declared_fns.get(name)
+    }
+
+    /// Reset the VM to its initial state (clear engine, function table,
+    /// options, and scope stack).
     pub fn reset(&mut self) {
         self.engine = Engine::new();
+        self.declared_fns.clear();
         self.scope_stack.clear();
         self.last_check_sat = None;
         self.total_assertions = 0;
+        self.options.clear();
     }
 
     /// Execute a [`Program`] and return its output.
@@ -225,6 +255,7 @@ impl Vm {
     /// [`Vm::reset`] before `execute` if you want a fresh run.
     pub fn execute(&mut self, program: &Program) -> Result<VmOutput, VmError> {
         let mut out = VmOutput::new();
+        let mut certificate_bytes_left = 16 * 1024 * 1024;
 
         for instr in program.instructions() {
             // Instruction count limit.
@@ -236,7 +267,7 @@ impl Vm {
             }
             out.instructions_executed += 1;
 
-            self.execute_one(instr, &mut out)?;
+            self.execute_one(instr, &mut out, &mut certificate_bytes_left)?;
         }
 
         Ok(out)
@@ -246,7 +277,12 @@ impl Vm {
     // Single-instruction dispatch
     // -------------------------------------------------------------------------
 
-    fn execute_one(&mut self, instr: &ConstraintInstr, out: &mut VmOutput) -> Result<(), VmError> {
+    fn execute_one(
+        &mut self,
+        instr: &ConstraintInstr,
+        out: &mut VmOutput,
+        certificate_bytes_left: &mut usize,
+    ) -> Result<(), VmError> {
         match instr {
             ConstraintInstr::SetLogic { logic } => {
                 self.engine.set_logic(*logic);
@@ -256,15 +292,13 @@ impl Vm {
                 self.engine.declare_var(name.clone(), sort.clone());
             }
 
-            ConstraintInstr::DeclareFn { name, .. } => {
-                // v1: uninterpreted functions are declared but the engine
-                // treats applications as `Unknown` predicates.  Record the
-                // declaration so the engine doesn't crash on Apply nodes.
-                // Full EUF support is a future LANG24 PR.
-                self.engine.declare_var(
-                    name.clone(),
-                    Sort::Uninterpreted(format!("fn:{name}")),
-                );
+            ConstraintInstr::DeclareFn { name, arg_sorts, ret_sort } => {
+                // Keep function declarations in `declared_fns` rather than
+                // polluting `Engine::sort_env` with an uninterpreted variable
+                // sort. Any assertion that actually applies `name` still
+                // degrades cleanly to `Unknown` via `infer_sort` until EUF lands.
+                self.declared_fns
+                    .insert(name.clone(), (arg_sorts.clone(), ret_sort.clone()));
             }
 
             ConstraintInstr::Assert { pred } => {
@@ -280,8 +314,15 @@ impl Vm {
             }
 
             ConstraintInstr::CheckSat => {
-                let result = self.engine.check_sat();
+                let (result, cert) = self.engine.check_sat_certified();
+                if let Some(cert) = &cert {
+                    let bytes = cert.dimacs_cnf.len() + cert.drat_proof.len();
+                    *certificate_bytes_left = certificate_bytes_left.checked_sub(bytes).ok_or_else(
+                        || VmError::LimitExceeded("certificate output byte limit exceeded".into()),
+                    )?;
+                }
                 out.sat_results.push(result.clone());
+                out.unsat_certificates.push(cert);
                 self.last_check_sat = Some(result);
             }
 
@@ -320,27 +361,29 @@ impl Vm {
                     )));
                 }
                 let snap = self.engine.snapshot();
-                // Save both the engine snapshot and the current assertion count so
-                // that PopScope can restore the limit counter.  Without this, every
-                // assertion made inside a pushed scope permanently consumes budget
-                // even after the scope is popped — leaking capacity and making the
-                // limit unreliable over many push/pop cycles.
-                self.scope_stack.push((snap, self.total_assertions));
+                self.scope_stack.push((
+                    snap,
+                    self.declared_fns.clone(),
+                    self.total_assertions,
+                ));
             }
 
             ConstraintInstr::PopScope => {
-                let (saved_engine, saved_assertions) =
+                let (saved_engine, saved_fns, saved_assertions) =
                     self.scope_stack.pop().ok_or(VmError::UnmatchedPop)?;
                 self.engine = saved_engine;
+                self.declared_fns = saved_fns;
                 self.total_assertions = saved_assertions;
                 self.last_check_sat = None; // Scope changed — prior result stale.
             }
 
             ConstraintInstr::Reset => {
                 self.engine.reset_all();
+                self.declared_fns.clear();
                 self.scope_stack.clear();
                 self.last_check_sat = None;
                 self.total_assertions = 0;
+                self.options.clear();
             }
 
             ConstraintInstr::Echo { msg } => {
@@ -375,6 +418,7 @@ impl Default for Vm {
 /// `lang-refinement-checker`).  Returns `SolverResult::Unknown` if the
 /// program never executed a `CheckSat`.
 pub fn check_sat(program: &Program) -> Result<SolverResult, VmError> {
+    program.validate().map_err(|err| VmError::EngineError(format!("invalid program: {err}")))?;
     let mut vm = Vm::new();
     let out = vm.execute(program)?;
     Ok(out
@@ -388,6 +432,7 @@ pub fn check_sat(program: &Program) -> Result<SolverResult, VmError> {
 /// Returns `None` if the program was UNSAT or never executed `CheckSat` /
 /// `GetModel`.
 pub fn get_model(program: &Program) -> Result<Option<Model>, VmError> {
+    program.validate().map_err(|err| VmError::EngineError(format!("invalid program: {err}")))?;
     let mut vm = Vm::new();
     let out = vm.execute(program)?;
     Ok(out.last_model().cloned())
@@ -504,11 +549,15 @@ impl ProgramBuilder {
         self.push(ConstraintInstr::Echo { msg: msg.into() })
     }
 
-    /// Consume the builder and return an unchecked `Program`.
-    ///
-    /// Uses `Program::new_unchecked` because the builder never introduces
-    /// invalid identifier names or unmatched pops (the builder API
-    /// doesn't expose those paths).
+    /// Validate and consume the builder, returning a [`Program`] or a
+    /// [`ProgramError`] if an identifier or scope invariant was violated.
+    pub fn try_build(self) -> Result<Program, ProgramError> {
+        Program::new(self.instrs)
+    }
+
+    /// Consume the builder. The one-shot solver helpers validate the whole
+    /// program before execution. Use [`ProgramBuilder::try_build`] when
+    /// validation is needed at construction time.
     pub fn build(self) -> Program {
         Program::new_unchecked(self.instrs)
     }
@@ -795,6 +844,159 @@ mod tests {
         let m = out.last_model().unwrap();
         let val = m.get("flag").unwrap().as_bool().unwrap();
         assert!(val);
+    }
+
+    #[test]
+    fn declare_fn_does_not_poison_unrelated_check_sat_queries() {
+        let prog = checked_program(vec![
+            ConstraintInstr::DeclareFn {
+                name: "hash_fn".into(),
+                arg_sorts: vec![Sort::Int],
+                ret_sort: Sort::Int,
+            },
+            declare_bool("ok"),
+            ConstraintInstr::Assert { pred: Predicate::Var("ok".into()) },
+            ConstraintInstr::CheckSat,
+        ]);
+        let out = Vm::new().execute(&prog).unwrap();
+        assert!(
+            out.last_sat_result().unwrap().is_sat(),
+            "unused DeclareFn must not poison CheckSat: got {:?}",
+            out.last_sat_result()
+        );
+    }
+
+    #[test]
+    fn qf_bool_handles_eq_neq_ite_and_rejects_undeclared_vars() {
+        let prog = checked_program(vec![
+            ConstraintInstr::SetLogic { logic: Logic::QF_Bool },
+            declare_bool("a"),
+            declare_bool("b"),
+            declare_bool("c"),
+            ConstraintInstr::Assert {
+                pred: Predicate::Eq(
+                    Box::new(Predicate::Var("a".into())),
+                    Box::new(Predicate::Ite(
+                        Box::new(Predicate::Var("c".into())),
+                        Box::new(Predicate::Var("b".into())),
+                        Box::new(Predicate::Not(Box::new(Predicate::Var("b".into())))),
+                    )),
+                ),
+            },
+            ConstraintInstr::Assert {
+                pred: Predicate::NEq(
+                    Box::new(Predicate::Var("a".into())),
+                    Box::new(Predicate::Var("b".into())),
+                ),
+            },
+            ConstraintInstr::CheckSat,
+            ConstraintInstr::GetModel,
+        ]);
+        let out = Vm::new().execute(&prog).unwrap();
+        assert!(
+            out.last_sat_result().unwrap().is_sat(),
+            "expected SAT for Boolean Eq/NEq/Ite, got {:?}",
+            out.last_sat_result()
+        );
+        let m = out.last_model().unwrap();
+        assert_eq!(m.get("c").unwrap().as_bool(), Some(false));
+
+        let undeclared = checked_program(vec![
+            ConstraintInstr::SetLogic { logic: Logic::QF_Bool },
+            ConstraintInstr::Assert { pred: Predicate::Var("ghost".into()) },
+            ConstraintInstr::CheckSat,
+        ]);
+        let out_u = Vm::new().execute(&undeclared).unwrap();
+        assert!(
+            out_u.last_sat_result().unwrap().is_unknown(),
+            "undeclared Bool var must not silently return Sat: got {:?}",
+            out_u.last_sat_result()
+        );
+    }
+
+    #[test]
+    fn lia_cancelling_ground_contradiction_is_unsat() {
+        // (= x (+ x 1)) cancels x to 1 <= 0 -> UNSAT even without explicit bounds on x.
+        let prog = checked_program(vec![
+            ConstraintInstr::SetLogic { logic: Logic::QF_LIA },
+            declare_int("x"),
+            ConstraintInstr::Assert {
+                pred: Predicate::Eq(
+                    Box::new(Predicate::Var("x".into())),
+                    Box::new(Predicate::Add(vec![
+                        Predicate::Var("x".into()),
+                        Predicate::Int(1),
+                    ])),
+                ),
+            },
+            ConstraintInstr::CheckSat,
+        ]);
+        let out = Vm::new().execute(&prog).unwrap();
+        assert!(
+            out.last_sat_result().unwrap().is_unsat(),
+            "(= x (+ x 1)) should be Unsat, got {:?}",
+            out.last_sat_result()
+        );
+    }
+
+    #[test]
+    fn unsat_certificates_sort_conflicts_options_and_try_build_work() {
+        // 1. QF_Bool UNSAT produces a drat-check-verified UnsatCertificate.
+        let bool_unsat = checked_program(vec![
+            ConstraintInstr::SetLogic { logic: Logic::QF_Bool },
+            declare_bool("p"),
+            ConstraintInstr::Assert { pred: Predicate::Var("p".into()) },
+            ConstraintInstr::Assert {
+                pred: Predicate::Not(Box::new(Predicate::Var("p".into()))),
+            },
+            ConstraintInstr::CheckSat,
+        ]);
+        let mut bool_vm = Vm::new();
+        let out_bool = bool_vm.execute(&bool_unsat).unwrap();
+        assert!(out_bool.last_sat_result().unwrap().is_unsat());
+        let cert_bool = out_bool
+            .last_unsat_certificate()
+            .expect("QF_Bool UNSAT must attach a verified DRAT certificate");
+        assert!(cert_bool.dimacs_cnf.starts_with("p cnf "));
+        assert!(!cert_bool.drat_proof.is_empty());
+
+        let mut limited_output = VmOutput::new();
+        let mut remaining_bytes = cert_bool.dimacs_cnf.len() + cert_bool.drat_proof.len();
+        bool_vm.execute_one(&ConstraintInstr::CheckSat, &mut limited_output, &mut remaining_bytes).unwrap();
+        assert_eq!(remaining_bytes, 0);
+        assert!(matches!(
+            bool_vm.execute_one(&ConstraintInstr::CheckSat, &mut limited_output, &mut remaining_bytes),
+            Err(VmError::LimitExceeded(_))
+        ));
+        assert_eq!(limited_output.sat_results.len(), 1);
+        assert_eq!(limited_output.unsat_certificates.len(), 1);
+
+        // 2. Conflicting re-declaration of a variable's sort yields Unknown.
+        let conflict = checked_program(vec![
+            declare_int("v"),
+            declare_bool("v"),
+            ConstraintInstr::Assert { pred: Predicate::Var("v".into()) },
+            ConstraintInstr::CheckSat,
+        ]);
+        let out_c = Vm::new().execute(&conflict).unwrap();
+        assert!(out_c.last_sat_result().unwrap().is_unknown());
+
+        // 3. SetOption is readable via Vm::option and cleared on reset().
+        let mut vm = Vm::new();
+        let opt_prog = checked_program(vec![ConstraintInstr::SetOption {
+            key: ":random-seed".into(),
+            value: constraint_instructions::OptionValue::Int(99),
+        }]);
+        vm.execute(&opt_prog).unwrap();
+        assert_eq!(vm.option(":random-seed"), Some("99"));
+        vm.reset();
+        assert_eq!(vm.option(":random-seed"), None);
+
+        // 4. ProgramBuilder::try_build catches unmatched pop_scope.
+        assert!(ProgramBuilder::new().pop_scope().try_build().is_err());
+        let invalid = ProgramBuilder::new().declare_int("not an identifier").check_sat().build();
+        assert!(matches!(check_sat(&invalid), Err(VmError::EngineError(_))));
+        assert!(matches!(get_model(&invalid), Err(VmError::EngineError(_))));
     }
 
     // ─── ProgramBuilder ───────────────────────────────────────────────────────

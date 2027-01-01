@@ -1,0 +1,5 @@
+call npm ci --prefix ../filesystem-contracts --ignore-scripts --quiet && call npm run build --prefix ../filesystem-contracts
+call npm ci --ignore-scripts --quiet
+python ../../../scripts/check_source_list.py .
+call npm run build
+call npm test

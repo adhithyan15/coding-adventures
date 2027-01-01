@@ -1,0 +1,8 @@
+call npm ci --prefix ../filesystem-contracts --ignore-scripts --quiet && call npm run build --prefix ../filesystem-contracts
+call npm ci --prefix ../filesystem-test-kit --ignore-scripts --quiet && call npm run build --prefix ../filesystem-test-kit
+call npm ci --prefix ../filesystem-memory-implementation --ignore-scripts --quiet && call npm run build --prefix ../filesystem-memory-implementation
+call npm ci --prefix ../note-index --ignore-scripts --quiet && call npm run build --prefix ../note-index
+call npm ci --ignore-scripts --quiet
+python ../../../scripts/check_source_list.py .
+call npm run build
+call npm test

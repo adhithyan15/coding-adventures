@@ -1,0 +1,32 @@
+{
+  "name": "@coding-adventures/filesystem-test-kit",
+  "version": "0.1.0",
+  "description": "Two-sided verification test kit for filesystem.warrant: upward anti-Hyrum shattering doubles and downward conformance, PBT, fuzzing, and 5-class CWE closure suite (VER37 / VER39)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "contract.warrant",
+    "README.md",
+    "required_capabilities.json"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test-coverage-lines=95 --test-coverage-branches=95 tests/test-kit.test.mjs"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/filesystem-contracts": "file:../filesystem-contracts"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

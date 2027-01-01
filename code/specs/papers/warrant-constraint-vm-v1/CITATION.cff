@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you reference this architecture, specification, or technical report, please cite it using the metadata below."
+title: "Compositional Package Verification via Capability-Projected Interface Contracts, Hyrum-Shattering Test Kits, and an Embeddable Certifying Constraint Virtual Machine"
+type: report
+version: 1.0.0
+date-released: "2027-01-01"
+license: CC-BY-4.0
+authors:
+  - family-names: Rajasekaran
+    given-names: Adhithya
+    affiliation: Independent Researcher
+keywords:
+  - formal verification
+  - SAT and SMT solving
+  - constraint virtual machine
+  - capability-projected interfaces
+  - Hyrum's Law
+  - compositional proof certificates
+  - Common Weakness Enumeration

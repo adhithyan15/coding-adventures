@@ -222,6 +222,29 @@ pub struct Rational {
 }
 
 impl Rational {
+    /// Fallibly construct a rational `num / den`.
+    ///
+    /// Returns `Err` if `den == 0` or if either operand equals `i128::MIN`
+    /// (whose magnitude `2^127` cannot be represented as a positive `i128`).
+    pub fn try_new(num: i128, den: i128) -> Result<Self, &'static str> {
+        if den == 0 {
+            return Err("division by zero");
+        }
+        if num == i128::MIN {
+            return Err("numerator must not be i128::MIN");
+        }
+        if den == i128::MIN {
+            return Err("denominator must not be i128::MIN");
+        }
+        let (mut n, mut d) = (num, den);
+        if d < 0 {
+            n = -n;
+            d = -d;
+        }
+        let g = gcd_i128(n.unsigned_abs(), d.unsigned_abs()) as i128;
+        Ok(Rational { num: n / g, den: d / g })
+    }
+
     /// Construct a rational `num / den`.  Panics if `den == 0`, or if
     /// either operand equals `i128::MIN` (whose magnitude `2^127`
     /// can't be represented as a positive `i128`, so neither sign
@@ -229,21 +252,7 @@ impl Rational {
     /// Otherwise normalises sign onto the numerator and reduces by
     /// the GCD.
     pub fn new(num: i128, den: i128) -> Self {
-        assert!(den != 0, "Rational: division by zero");
-        // `i128::MIN` cannot be safely negated (its magnitude doesn't
-        // fit in `i128`).  Caller must clamp or pre-validate inputs
-        // sourced from external predicates.
-        assert!(num != i128::MIN, "Rational: numerator must not be i128::MIN");
-        assert!(den != i128::MIN, "Rational: denominator must not be i128::MIN");
-        let (mut n, mut d) = (num, den);
-        if d < 0 {
-            n = -n;
-            d = -d;
-        }
-        // After the asserts above, both magnitudes fit in
-        // `i128::MAX as u128`, so the `as i128` cast is lossless.
-        let g = gcd_i128(n.unsigned_abs(), d.unsigned_abs()) as i128;
-        Rational { num: n / g, den: d / g }
+        Self::try_new(num, den).unwrap_or_else(|msg| panic!("Rational: {msg}"))
     }
 
     /// Return the rational `n / 1`.
@@ -498,6 +507,16 @@ impl Predicate {
                 Predicate::Eq(a, b) => Predicate::NEq(a, b),
                 Predicate::NEq(a, b) => Predicate::Eq(a, b),
                 Predicate::Bool(b) => Predicate::Bool(!b),
+                Predicate::Forall { var, sort, body } => Predicate::Exists {
+                    var,
+                    sort,
+                    body: Box::new(Predicate::not(*body).to_nnf()),
+                },
+                Predicate::Exists { var, sort, body } => Predicate::Forall {
+                    var,
+                    sort,
+                    body: Box::new(Predicate::not(*body).to_nnf()),
+                },
                 // Other unary cases keep a Not wrapper.
                 other => Predicate::Not(Box::new(other.to_nnf())),
             },
@@ -996,12 +1015,19 @@ pub fn infer_sort(p: &Predicate, env: &SortEnv) -> Result<Sort, SortError> {
             }
             Ok(Sort::Bool)
         }
-        // Arithmetic: Int + Int → Int; Real + Real → Real; mixed → error
+        // Arithmetic: Int + Int → Int; Real + Real → Real; mixed or non-numeric → error
         Predicate::Add(parts) => {
             if parts.is_empty() {
                 return Ok(Sort::Int);
             }
             let first = infer_sort(&parts[0], env)?;
+            if !matches!(first, Sort::Int | Sort::Real | Sort::BitVec(_)) {
+                return Err(SortError::Mismatch {
+                    expected: Sort::Int,
+                    got: first,
+                    op: "add",
+                });
+            }
             for sub in &parts[1..] {
                 let s = infer_sort(sub, env)?;
                 if s != first {
@@ -1024,10 +1050,24 @@ pub fn infer_sort(p: &Predicate, env: &SortEnv) -> Result<Sort, SortError> {
                     op: "sub",
                 });
             }
+            if !matches!(sa, Sort::Int | Sort::Real | Sort::BitVec(_)) {
+                return Err(SortError::Mismatch {
+                    expected: Sort::Int,
+                    got: sa,
+                    op: "sub",
+                });
+            }
             Ok(sa)
         }
         Predicate::Mul { term, .. } => {
             let s = infer_sort(term, env)?;
+            if !matches!(s, Sort::Int | Sort::Real | Sort::BitVec(_)) {
+                return Err(SortError::Mismatch {
+                    expected: Sort::Int,
+                    got: s,
+                    op: "mul",
+                });
+            }
             // The coef is i128; result is the term's sort.
             Ok(s)
         }
@@ -1082,10 +1122,14 @@ pub fn infer_sort(p: &Predicate, env: &SortEnv) -> Result<Sort, SortError> {
             Err(SortError::Indeterminate("Apply requires a function-signature env (v2)"))
         }
         // Arrays: select returns the value sort; store returns the array sort.
-        Predicate::Select { arr, .. } => {
+        Predicate::Select { arr, idx } => {
             let s = infer_sort(arr, env)?;
             match s {
-                Sort::Array { val, .. } => Ok(*val),
+                Sort::Array { idx: expected_idx, val } => {
+                    let got_idx = infer_sort(idx, env)?;
+                    expect_sort(&got_idx, &expected_idx, "select-idx")?;
+                    Ok(*val)
+                }
                 other => Err(SortError::Mismatch {
                     expected: Sort::Array {
                         idx: Box::new(Sort::Int),
@@ -1096,10 +1140,19 @@ pub fn infer_sort(p: &Predicate, env: &SortEnv) -> Result<Sort, SortError> {
                 }),
             }
         }
-        Predicate::Store { arr, .. } => {
+        Predicate::Store { arr, idx, val } => {
             let s = infer_sort(arr, env)?;
             match s {
-                Sort::Array { .. } => Ok(s),
+                Sort::Array { idx: expected_idx, val: expected_val } => {
+                    let got_idx = infer_sort(idx, env)?;
+                    expect_sort(&got_idx, &expected_idx, "store-idx")?;
+                    let got_val = infer_sort(val, env)?;
+                    expect_sort(&got_val, &expected_val, "store-val")?;
+                    Ok(Sort::Array {
+                        idx: expected_idx,
+                        val: expected_val,
+                    })
+                }
                 other => Err(SortError::Mismatch {
                     expected: Sort::Array {
                         idx: Box::new(Sort::Int),
@@ -1616,5 +1669,100 @@ mod tests {
             idx: Box::new(Predicate::Var("i".into())),
         };
         assert_eq!(infer_sort(&p, &env).unwrap(), Sort::Bool);
+    }
+
+    #[test]
+    fn infer_select_and_store_validate_index_and_value_sorts() {
+        let mut env = SortEnv::new();
+        env.insert(
+            "arr".into(),
+            Sort::Array { idx: Box::new(Sort::Int), val: Box::new(Sort::Bool) },
+        );
+        let bad_select = Predicate::Select {
+            arr: Box::new(Predicate::Var("arr".into())),
+            idx: Box::new(Predicate::Bool(true)),
+        };
+        assert!(matches!(
+            infer_sort(&bad_select, &env),
+            Err(SortError::Mismatch { op: "select-idx", .. })
+        ));
+
+        let bad_store_idx = Predicate::Store {
+            arr: Box::new(Predicate::Var("arr".into())),
+            idx: Box::new(Predicate::Bool(false)),
+            val: Box::new(Predicate::Bool(true)),
+        };
+        assert!(matches!(
+            infer_sort(&bad_store_idx, &env),
+            Err(SortError::Mismatch { op: "store-idx", .. })
+        ));
+
+        let bad_store_val = Predicate::Store {
+            arr: Box::new(Predicate::Var("arr".into())),
+            idx: Box::new(Predicate::Int(0)),
+            val: Box::new(Predicate::Int(99)),
+        };
+        assert!(matches!(
+            infer_sort(&bad_store_val, &env),
+            Err(SortError::Mismatch { op: "store-val", .. })
+        ));
+    }
+
+    #[test]
+    fn infer_mul_add_sub_reject_boolean_operands() {
+        let mut env = SortEnv::new();
+        env.insert("b".into(), Sort::Bool);
+        let bad_mul = Predicate::Mul {
+            coef: 2,
+            term: Box::new(Predicate::Var("b".into())),
+        };
+        assert!(matches!(
+            infer_sort(&bad_mul, &env),
+            Err(SortError::Mismatch { op: "mul", .. })
+        ));
+        let bad_add = Predicate::Add(vec![Predicate::Bool(true), Predicate::Bool(false)]);
+        assert!(matches!(
+            infer_sort(&bad_add, &env),
+            Err(SortError::Mismatch { op: "add", .. })
+        ));
+        let bad_sub = Predicate::Sub(
+            Box::new(Predicate::Bool(true)),
+            Box::new(Predicate::Bool(false)),
+        );
+        assert!(matches!(
+            infer_sort(&bad_sub, &env),
+            Err(SortError::Mismatch { op: "sub", .. })
+        ));
+    }
+
+    #[test]
+    fn nnf_pushes_not_through_quantifiers() {
+        let forall_p = Predicate::Not(Box::new(Predicate::Forall {
+            var: "x".into(),
+            sort: Sort::Int,
+            body: Box::new(Predicate::Lt(Box::new(vx()), Box::new(lit(0)))),
+        }));
+        assert_eq!(
+            forall_p.to_nnf(),
+            Predicate::Exists {
+                var: "x".into(),
+                sort: Sort::Int,
+                body: Box::new(Predicate::Ge(Box::new(vx()), Box::new(lit(0)))),
+            }
+        );
+
+        let exists_p = Predicate::Not(Box::new(Predicate::Exists {
+            var: "x".into(),
+            sort: Sort::Bool,
+            body: Box::new(vx()),
+        }));
+        assert_eq!(
+            exists_p.to_nnf(),
+            Predicate::Forall {
+                var: "x".into(),
+                sort: Sort::Bool,
+                body: Box::new(Predicate::Not(Box::new(vx()))),
+            }
+        );
     }
 }

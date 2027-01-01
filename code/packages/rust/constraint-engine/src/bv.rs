@@ -98,9 +98,19 @@ impl BvTactic {
     /// Decide the conjunction of `assertions` over the variables in
     /// `sort_env`, which must all be `Bool` or `BitVec`.
     pub fn solve(assertions: &[Predicate], sort_env: &SortEnv) -> SolverResult {
+        Self::solve_certified(assertions, sort_env).0
+    }
+
+    /// Decide the conjunction of `assertions` and, when the outcome is
+    /// [`SolverResult::Unsat`], also return the `drat-check`-verified DIMACS CNF
+    /// and DRAT proof certificate.
+    pub fn solve_certified(
+        assertions: &[Predicate],
+        sort_env: &SortEnv,
+    ) -> (SolverResult, Option<crate::UnsatCertificate>) {
         match Lowering::new(sort_env).and_then(|mut l| l.lower_all(assertions).map(|edges| (l, edges))) {
-            Ok((l, edges)) => l.decide(&edges, drat_check::Limits::default()),
-            Err(reason) => SolverResult::Unknown(reason),
+            Ok((l, edges)) => l.decide_certified(&edges, drat_check::Limits::default()),
+            Err(reason) => (SolverResult::Unknown(reason), None),
         }
     }
 }
@@ -189,7 +199,16 @@ impl Lowering {
     /// always passes `drat-check`'s defaults; only the test module passes a
     /// larger, documented work budget for a few wide miters, so the public
     /// tactic's limits are never raised.
+    #[cfg(test)]
     fn decide(&self, asserted: &[Edge], drat_limits: drat_check::Limits) -> SolverResult {
+        self.decide_certified(asserted, drat_limits).0
+    }
+
+    fn decide_certified(
+        &self,
+        asserted: &[Edge],
+        drat_limits: drat_check::Limits,
+    ) -> (SolverResult, Option<crate::UnsatCertificate>) {
         let mut cnf = Cnf::new(0);
         let mut t = Tseitin::new();
         for &e in asserted {
@@ -199,11 +218,14 @@ impl Lowering {
         // every UNSAT can be checked. Should the caps ever drift apart, refuse
         // before spending a solve whose UNSAT could never be certified.
         if cnf.num_vars > drat_check::DEFAULT_MAX_VARS {
-            return SolverResult::Unknown(format!(
-                "CNF has {} variables, above drat-check's limit of {}",
-                cnf.num_vars,
-                drat_check::DEFAULT_MAX_VARS
-            ));
+            return (
+                SolverResult::Unknown(format!(
+                    "CNF has {} variables, above drat-check's limit of {}",
+                    cnf.num_vars,
+                    drat_check::DEFAULT_MAX_VARS
+                )),
+                None,
+            );
         }
         let mut solver = Solver::from_cnf_with_proof(&cnf);
         solver.set_conflict_budget(Some(BV_CONFLICT_BUDGET));
@@ -225,20 +247,30 @@ impl Lowering {
                     };
                     m.insert(name.clone(), v);
                 }
-                SolverResult::Sat(m)
+                (SolverResult::Sat(m), None)
             }
             SolveResult::Unsat => {
-                let proof = solver.proof().expect("proof logging was enabled").to_drat_text();
-                match drat_check::check_with_limits(&write_dimacs(&cnf), &proof, drat_limits) {
-                    Ok(_) => SolverResult::Unsat,
-                    Err(why) => SolverResult::Unknown(format!(
-                        "UNSAT not certified: drat-check rejected the proof ({why})"
-                    )),
+                let dimacs_cnf = write_dimacs(&cnf);
+                let drat_proof = solver.proof().expect("proof logging was enabled").to_drat_text();
+                match drat_check::check_with_limits(&dimacs_cnf, &drat_proof, drat_limits) {
+                    Ok(_) => (
+                        SolverResult::Unsat,
+                        Some(crate::UnsatCertificate { dimacs_cnf, drat_proof }),
+                    ),
+                    Err(why) => (
+                        SolverResult::Unknown(format!(
+                            "UNSAT not certified: drat-check rejected the proof ({why})"
+                        )),
+                        None,
+                    ),
                 }
             }
-            SolveResult::Unknown => SolverResult::Unknown(format!(
-                "BV search budget exhausted ({BV_CONFLICT_BUDGET} conflicts / {BV_WORK_BUDGET} propagation steps)"
-            )),
+            SolveResult::Unknown => (
+                SolverResult::Unknown(format!(
+                    "BV search budget exhausted ({BV_CONFLICT_BUDGET} conflicts / {BV_WORK_BUDGET} propagation steps)"
+                )),
+                None,
+            ),
         }
     }
 

@@ -1,0 +1,32 @@
+{
+  "upload_type": "publication",
+  "publication_type": "report",
+  "title": "Compositional Package Verification via Capability-Projected Interface Contracts, Hyrum-Shattering Test Kits, and an Embeddable Certifying Constraint Virtual Machine",
+  "creators": [
+    {
+      "name": "Rajasekaran, Adhithya",
+      "affiliation": "Independent Researcher"
+    }
+  ],
+  "description": "<p>Formal verification and behavioral testing struggle to scale across real-world polyglot software ecosystems due to monolithic solver state explosion (O(K^M) across M stateful components), Hyrum's Law coupling callers to unspecified implementation accidents, single-language verifier lock-in, unverified C++ SMT solver trusted computing bases, and overbroad interface authority.</p><p>This technical report introduces an end-to-end compositional verification architecture and working vertical slice uniting four mechanisms: (1) <strong>Warrant</strong>, a language-neutral, indentation-structured behavioral specification and Interface Definition Language combining decidable value refinement predicates, append-only CWE-209-safe numbered error codes, explicit closed-world behavioral promises (where silence formally denotes UNSPECIFIED), and non-JSON capability-projection manifests (<code>warrant.capabilities</code>) that emit both compile-time narrowed partial interface views and runtime-frozen null-prototype attenuating facades; (2) <strong>two-sided generated test kits</strong> that shatter unspecified behaviors upward against callers (directory ordering, microtask-linearized async settlement, and witness diversity) while discharging property-based, fuzzing, and Common Weakness Enumeration (CWE) closure suites downward against implementations; (3) <strong>constraint-vm</strong>, an embeddable, portable constraint virtual machine evaluating bounded models. Its propositional (<code>QF_Bool</code>) and bit-vector (<code>QF_BV</code>) UNSAT proofs are verified in-memory by a zero-dependency <code>drat-check</code> kernel, and its exported DIMACS CNF obligations replay identically across five languages (Rust, TypeScript, Go, Python, and Dart). The TypeScript implementation has separate conformance and CWE test evidence; and (4) <strong>warrant.cert</strong>, a canonical non-JSON ASCII compositional certificate verified at composition boundaries in 0.0845 ms (a 376.9x speedup over full downward re-verification), decomposing whole-application verification complexity from O(K^M) to O(M * K) and enabling incremental bottom-up leaf sealing of existing codebases.</p>",
+  "access_right": "open",
+  "license": "cc-by-4.0",
+  "version": "1.0.0",
+  "publication_date": "2027-01-01",
+  "language": "eng",
+  "keywords": [
+    "formal verification",
+    "SAT solving",
+    "SMT solving",
+    "constraint virtual machine",
+    "interface definition language",
+    "object capabilities",
+    "Hyrum's Law",
+    "compositional verification",
+    "proof certificates",
+    "DRAT",
+    "Common Weakness Enumeration",
+    "polyglot software engineering"
+  ],
+  "notes": "Technical Report v1.0 (Priority Architecture, Formal Model, and End-to-End Pilot Evaluation). Manuscript licensed under CC BY 4.0; companion repository source code licensed under MIT."
+}

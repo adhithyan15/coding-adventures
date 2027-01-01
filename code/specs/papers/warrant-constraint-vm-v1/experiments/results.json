@@ -1,0 +1,339 @@
+{
+  "commit_base_sha": "4326db1feb978b5cb034d4188f37db54acee6be9",
+  "host": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+    "machine": "arm64"
+  },
+  "e1_anti_hyrum": [
+    {
+      "id": "compliant_note_index",
+      "description": "Compliant buildNoteIndex (sorts titles, awaits writes, parses ATX headings)",
+      "suiteCaught": false,
+      "firstFailure": null,
+      "mandatorySchedulesFailed": "0/6",
+      "randomSchedulesFailed": "0/64",
+      "totalSchedulesFailed": "0/70",
+      "elapsedMs": 2.079
+    },
+    {
+      "id": "hyrum_readdir_order_caller",
+      "description": "Caller omitting .sort() and assuming insertion readDir order",
+      "suiteCaught": true,
+      "firstFailure": {
+        "scheduleName": "mandatory-lex-fifo-v1",
+        "seedHex": "0x1002",
+        "dimension": "readDir=lex,async=fifo,witness=1"
+      },
+      "mandatorySchedulesFailed": "2/6",
+      "randomSchedulesFailed": "19/64",
+      "totalSchedulesFailed": "21/70",
+      "elapsedMs": 0.928
+    },
+    {
+      "id": "hyrum_unawaited_write_caller",
+      "description": "Caller firing unawaited writeFile concurrent with readFile",
+      "suiteCaught": true,
+      "firstFailure": {
+        "scheduleName": "mandatory-insertion-latest-first-v0",
+        "seedHex": "0x1004",
+        "dimension": "readDir=insertion,async=latest_first,witness=0"
+      },
+      "mandatorySchedulesFailed": "3/6",
+      "randomSchedulesFailed": "34/64",
+      "totalSchedulesFailed": "37/70",
+      "elapsedMs": 0.046
+    },
+    {
+      "id": "hyrum_fake_byte_offset_caller",
+      "description": "Caller slicing fixed byte offset [2..7] instead of parsing Markdown heading",
+      "suiteCaught": true,
+      "firstFailure": {
+        "scheduleName": "mandatory-lex-fifo-v1",
+        "seedHex": "0x1002",
+        "dimension": "readDir=lex,async=fifo,witness=1"
+      },
+      "mandatorySchedulesFailed": "4/6",
+      "randomSchedulesFailed": "45/64",
+      "totalSchedulesFailed": "49/70",
+      "elapsedMs": 0.032
+    }
+  ],
+  "e2_capability_views": {
+    "fullPortOps": [
+      "makeDir",
+      "readDir",
+      "readFile",
+      "removeFile",
+      "stat",
+      "writeFile"
+    ],
+    "views": [
+      {
+        "view": "FileSystemReadView",
+        "exposedOps": [
+          "readDir",
+          "readFile"
+        ],
+        "authorityReductionPct": 66.7,
+        "nullPrototype": true,
+        "frozen": true,
+        "ungrantedUndefined": true,
+        "runtimeAttachBlocked": true
+      },
+      {
+        "view": "FileSystemWriteSeedView",
+        "exposedOps": [
+          "makeDir",
+          "writeFile"
+        ],
+        "authorityReductionPct": 66.7,
+        "nullPrototype": true,
+        "frozen": true,
+        "ungrantedUndefined": true
+      },
+      {
+        "view": "FileSystemSeedView",
+        "exposedOps": [
+          "create"
+        ],
+        "nullPrototype": true,
+        "frozen": true
+      }
+    ],
+    "staticForbiddenCallsRejected": "5/5"
+  },
+  "e3_ts_mutants": [
+    {
+      "id": "compliant_memory_fs",
+      "targetCwe": "NONE (sealed baseline)",
+      "passed": true,
+      "killed": false,
+      "cweVerdicts": {
+        "CWE-22": "PASS",
+        "CWE-176": "PASS",
+        "CWE-209": "PASS",
+        "CWE-400": "PASS",
+        "CWE-1321": "PASS"
+      },
+      "elapsedMs": 19.372
+    },
+    {
+      "id": "mutant_m1_proto_store",
+      "targetCwe": "CWE-1321",
+      "passed": false,
+      "killed": true,
+      "cweVerdicts": {
+        "CWE-22": "PASS",
+        "CWE-176": "PASS",
+        "CWE-209": "PASS",
+        "CWE-400": "PASS",
+        "CWE-1321": "KILLED"
+      },
+      "elapsedMs": 23.021
+    },
+    {
+      "id": "mutant_m2_dotdot_collapse",
+      "targetCwe": "CWE-22",
+      "passed": false,
+      "killed": true,
+      "cweVerdicts": {
+        "CWE-22": "KILLED",
+        "CWE-176": "PASS",
+        "CWE-209": "PASS",
+        "CWE-400": "PASS",
+        "CWE-1321": "PASS"
+      },
+      "elapsedMs": 14.386
+    },
+    {
+      "id": "mutant_m3_error_path_echo",
+      "targetCwe": "CWE-209",
+      "passed": false,
+      "killed": true,
+      "cweVerdicts": {
+        "CWE-22": "KILLED",
+        "CWE-176": "PASS",
+        "CWE-209": "KILLED",
+        "CWE-400": "PASS",
+        "CWE-1321": "KILLED"
+      },
+      "elapsedMs": 9.742
+    },
+    {
+      "id": "mutant_m4_naive_overwrite_quota",
+      "targetCwe": "CWE-400",
+      "passed": false,
+      "killed": true,
+      "cweVerdicts": {
+        "CWE-22": "PASS",
+        "CWE-176": "PASS",
+        "CWE-209": "PASS",
+        "CWE-400": "KILLED",
+        "CWE-1321": "PASS"
+      },
+      "elapsedMs": 4.427
+    }
+  ],
+  "e4_certificate_cutoff": {
+    "downwardTsMedianMs": 10.88,
+    "downwardTsP99Ms": 17.261,
+    "certVerifyMedianMs": 0.0845,
+    "certVerifyP99Ms": 1.9572,
+    "certBytes": 2405,
+    "tamperControlsRejected": [
+      {
+        "control": "corrupted_body_without_reseal",
+        "rejectedWithCode": "VER39_CERT_TAMPERED"
+      },
+      {
+        "control": "modified_implementation_sha256",
+        "rejectedWithCode": "VER39_DIGEST_DRIFT"
+      },
+      {
+        "control": "stale_contract_sha256",
+        "rejectedWithCode": "VER39_DIGEST_DRIFT"
+      },
+      {
+        "control": "missing_cwe_1321_closure",
+        "rejectedWithCode": "VER39_UNCLOSED_CWE"
+      },
+      {
+        "control": "widened_consumer_delegation_ops",
+        "rejectedWithCode": "VER39_VIEW_MISMATCH"
+      }
+    ],
+    "cvmUnsatProofsMedianMs": 20.964,
+    "fullDownwardPlusCvmMedianMs": 31.844,
+    "compositionalSpeedupFactor": 376.9
+  },
+  "e5_polyglot_sat_and_cvm": [
+    {
+      "id": "qfbv_overwrite_quota_conservation",
+      "expected": "unsat",
+      "vars": 1530,
+      "clauses": 4170,
+      "cvm_release_median_ms": 11.723,
+      "drat_verify_median_ms": 7.215,
+      "drat_lemmas": 692,
+      "drat_bytes": 17573,
+      "solvers": {
+        "rust": {
+          "verdict": "unsat",
+          "median_ms": 5.894
+        },
+        "typescript": {
+          "verdict": "unsat",
+          "median_ms": 19.806
+        },
+        "go": {
+          "verdict": "unsat",
+          "median_ms": 18.206
+        },
+        "python": {
+          "verdict": "unsat",
+          "median_ms": 120.892
+        },
+        "dart": {
+          "verdict": "unsat",
+          "median_ms": 9.619
+        }
+      }
+    },
+    {
+      "id": "qfbv_rollback_atomicity",
+      "expected": "unsat",
+      "vars": 1836,
+      "clauses": 4941,
+      "cvm_release_median_ms": 8.728,
+      "drat_verify_median_ms": 1.62,
+      "drat_lemmas": 136,
+      "drat_bytes": 1360,
+      "solvers": {
+        "rust": {
+          "verdict": "unsat",
+          "median_ms": 2.326
+        },
+        "typescript": {
+          "verdict": "unsat",
+          "median_ms": 6.71
+        },
+        "go": {
+          "verdict": "unsat",
+          "median_ms": 21.702
+        },
+        "python": {
+          "verdict": "unsat",
+          "median_ms": 74.498
+        },
+        "dart": {
+          "verdict": "unsat",
+          "median_ms": 5.666
+        }
+      }
+    },
+    {
+      "id": "qfbool_error_code_exclusivity",
+      "expected": "unsat",
+      "vars": 15,
+      "clauses": 171,
+      "cvm_release_median_ms": 0.513,
+      "drat_verify_median_ms": 0.063,
+      "drat_lemmas": 6,
+      "drat_bytes": 47,
+      "solvers": {
+        "rust": {
+          "verdict": "unsat",
+          "median_ms": 0.02
+        },
+        "typescript": {
+          "verdict": "unsat",
+          "median_ms": 0.068
+        },
+        "go": {
+          "verdict": "unsat",
+          "median_ms": 0.052
+        },
+        "python": {
+          "verdict": "unsat",
+          "median_ms": 0.846
+        },
+        "dart": {
+          "verdict": "unsat",
+          "median_ms": 0.098
+        }
+      }
+    },
+    {
+      "id": "mutant_m4_naive_overwrite_quota",
+      "expected": "sat",
+      "vars": 473,
+      "clauses": 1276,
+      "cvm_release_median_ms": 0.363,
+      "drat_verify_median_ms": 0.0,
+      "drat_lemmas": 0,
+      "drat_bytes": 0,
+      "solvers": {
+        "rust": {
+          "verdict": "sat",
+          "median_ms": 0.093
+        },
+        "typescript": {
+          "verdict": "sat",
+          "median_ms": 0.258
+        },
+        "go": {
+          "verdict": "sat",
+          "median_ms": 0.882
+        },
+        "python": {
+          "verdict": "sat",
+          "median_ms": 4.159
+        },
+        "dart": {
+          "verdict": "sat",
+          "median_ms": 0.22
+        }
+      }
+    }
+  ]
+}
