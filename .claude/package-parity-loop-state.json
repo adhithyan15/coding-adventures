@@ -15410,8 +15410,8 @@
       "status": "pr-open",
       "depends_on": [],
       "branch": "feat/dart-compiler-source-map-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24538,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24538",
       "notes": "Freeze the four-stage SourceToAst, AstToIr, IrToIr, and IrToMachineCode model; forward and reverse lookup; interval boundaries and precedence; optimizer-pass composition; deterministic ordering; immutable ownership; stable errors; and resource ceilings in a versioned corpus. Reconcile the 11 canonical existing established lanes with an empty capability profile.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261021-bf03-postmerge.json#bf03-pending-source-map-fixture-refinement.json",
@@ -15442,8 +15442,8 @@
         "compiler-source-map-language-neutral-conformance"
       ],
       "branch": "feat/dart-compiler-source-map-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24538,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24538",
       "notes": "Consume the full neutral corpus with VM- and web-safe checked offsets, immutable copied outputs, empty capabilities, and no host authority.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/compiler-source-map-dart-lane-parity"
