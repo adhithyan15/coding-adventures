@@ -22,6 +22,8 @@ pub struct BufferStore {
     buffers: HashMap<BufferId, Vec<u8>>,
 }
 
+type BinaryBufferViews<'a> = ([&'a [u8]; 2], &'a mut [u8]);
+
 impl BufferStore {
     pub fn new() -> Self {
         BufferStore {
@@ -100,6 +102,29 @@ impl BufferStore {
             .get_mut(&id)
             .map(|v| v.as_mut_slice())
             .ok_or_else(|| format!("buffer {} not found", id.0))
+    }
+
+    /// Borrow a direct binary operation's three separate allocations.
+    /// A duplicate ID signals the caller to use its ordinary alias path.
+    pub(crate) fn disjoint_binary(
+        &mut self,
+        left: BufferId,
+        right: BufferId,
+        destination: BufferId,
+    ) -> Result<Option<BinaryBufferViews<'_>>, String> {
+        if left == right || left == destination || right == destination {
+            return Ok(None);
+        }
+        let [left_bytes, right_bytes, output_bytes] =
+            self.buffers.get_disjoint_mut([&left, &right, &destination]);
+        let left_bytes = left_bytes.ok_or_else(|| format!("buffer {} not found", left.0))?;
+        let right_bytes = right_bytes.ok_or_else(|| format!("buffer {} not found", right.0))?;
+        let output_bytes =
+            output_bytes.ok_or_else(|| format!("buffer {} not found", destination.0))?;
+        Ok(Some((
+            [left_bytes.as_slice(), right_bytes.as_slice()],
+            output_bytes.as_mut_slice(),
+        )))
     }
 
     /// True iff the store has an entry for `id`.

@@ -236,19 +236,24 @@ fn exec_compute(buffers: &mut BufferStore, graph: &ComputeGraph, op: &Op) -> Res
         }
 
         // ──── Elementwise binary ────
-        Op::Add { lhs, rhs, output } => bin_op(
-            buffers,
-            graph,
-            *lhs,
-            *rhs,
-            *output,
-            |dt, a, b, c, n| match dt {
-                DType::F32 => eval::binary_f32(a, b, c, n, |x, y| x + y),
-                DType::F64 => eval::binary_f64(a, b, c, n, |x, y| x + y),
-                DType::I32 => eval::binary_i32(a, b, c, n, |x, y| x.wrapping_add(y)),
-                DType::U8 => eval::binary_u8(a, b, c, |x, y| x.wrapping_add(y)),
-            },
-        ),
+        Op::Add { lhs, rhs, output } => {
+            if resident_f32_add(buffers, graph, *lhs, *rhs, *output)? {
+                return Ok(());
+            }
+            bin_op(
+                buffers,
+                graph,
+                *lhs,
+                *rhs,
+                *output,
+                |dt, a, b, c, n| match dt {
+                    DType::F32 => eval::binary_f32(a, b, c, n, |x, y| x + y),
+                    DType::F64 => eval::binary_f64(a, b, c, n, |x, y| x + y),
+                    DType::I32 => eval::binary_i32(a, b, c, n, |x, y| x.wrapping_add(y)),
+                    DType::U8 => eval::binary_u8(a, b, c, |x, y| x.wrapping_add(y)),
+                },
+            )
+        }
         Op::Sub { lhs, rhs, output } => bin_op(
             buffers,
             graph,
@@ -604,6 +609,67 @@ fn unary_op(
     let out_residency = lookup_residency(graph, out_t.id)?;
     buffers.write(out_residency.buffer, 0, &out_bytes)?;
     Ok(())
+}
+
+/// Try the allocation-free Add path without changing legacy alias behavior.
+fn resident_f32_add(
+    buffers: &mut BufferStore,
+    graph: &ComputeGraph,
+    left: TensorId,
+    right: TensorId,
+    output: TensorId,
+) -> Result<bool, String> {
+    // Keep the descriptors borrowed. Cloning Shape would allocate its axes.
+    let tensor = |id| {
+        graph
+            .tensor(id)
+            .ok_or_else(|| format!("tensor {} not in graph", id.0))
+    };
+    let left = tensor(left)?;
+    if left.dtype != DType::F32 {
+        return Ok(false);
+    }
+    let right = tensor(right)?;
+    let output = tensor(output)?;
+    if right.dtype != DType::F32
+        || output.dtype != DType::F32
+        || left.shape != right.shape
+        || left.shape != output.shape
+    {
+        return Ok(false);
+    }
+
+    let Some(([left_bytes, right_bytes], output_bytes)) = buffers.disjoint_binary(
+        left.residency.buffer,
+        right.residency.buffer,
+        output.residency.buffer,
+    )?
+    else {
+        return Ok(false);
+    };
+    let declared_bytes = left
+        .shape
+        .byte_size(DType::F32)
+        .ok_or("resident F32 Add byte extent overflows")? as usize;
+    let left_bytes = left_bytes
+        .get(..declared_bytes)
+        .ok_or("resident F32 Add left buffer is shorter than its descriptor")?;
+    let right_bytes = right_bytes
+        .get(..declared_bytes)
+        .ok_or("resident F32 Add right buffer is shorter than its descriptor")?;
+    let output_bytes = output_bytes
+        .get_mut(..declared_bytes)
+        .ok_or("resident F32 Add output buffer is shorter than its descriptor")?;
+
+    let (left_words, _) = left_bytes.as_chunks::<4>();
+    let (right_words, _) = right_bytes.as_chunks::<4>();
+    let (output_words, _) = output_bytes.as_chunks_mut::<4>();
+    for ((left_word, right_word), output_word) in left_words.iter().zip(right_words).zip(output_words)
+    {
+        *output_word =
+            (f32::from_le_bytes(*left_word) + f32::from_le_bytes(*right_word)).to_le_bytes();
+    }
+    Ok(true)
 }
 
 fn bin_op(

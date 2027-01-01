@@ -80,6 +80,10 @@ See `tests/integration.rs` for the full pipeline.
   panicking.
 - **Lifetime**: `AllocBuffer` adds, `FreeBuffer` removes.  Idempotent.
 
+A same-shape F32 Add with three distinct resident buffers borrows the
+operands and destination and writes only the declared result extent.
+This path has no Add staging allocation.
+
 ## Tests: 27 passing
 
 - 13 unit tests (BufferStore, eval helpers, dtype conversion)
