@@ -322,7 +322,7 @@ struct HasherTests {
         #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 64)
         #expect(
             Hasher.repositorySourceInputBoundaryDigest
-                == "b2052990cdb08c70ac9d662eddc1be81f741b94f943f694fb20d53dda62f14b9"
+                == "aaa72570714d676fbe30f843086a2dd208648a87fd03af3fcc7a6fd685bd7235"
         )
         #expect(
             try Hasher.canonicalRepositorySourceInputBoundaryDigest(from: checkedData)

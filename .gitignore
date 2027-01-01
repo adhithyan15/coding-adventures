@@ -177,6 +177,10 @@ build_output.txt
 /code/packages/typescript/parser/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
+/code/packages/go/storage-leveldb-read-write/CHANGELOG.md
+/code/packages/go/storage-lsm-run-store/CHANGELOG.md
+/code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md
+/code/packages/rust/dom-core/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/aarch64-backend/CHANGELOG.md
 /code/packages/rust/board-vm-client/CHANGELOG.md

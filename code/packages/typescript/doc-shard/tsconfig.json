@@ -1,0 +1,22 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "types": ["node"]
+  },
+  "files": [
+    "src/index.ts",
+    "src/backlog.ts",
+    "src/bin.ts",
+    "src/cli.ts",
+    "src/cli-builder.ts",
+    "src/doc-shard.ts",
+    "src/files.ts",
+    "src/legacy.ts",
+    "src/node-files.ts",
+    "src/operations.ts",
+    "src/plans.ts",
+    "src/report.ts"
+  ]
+}

@@ -512,8 +512,9 @@ console.log(prose, nested);
         # +1: monotonic-time-source-contracts is a standalone compiled emitter
         # with its own compiler lock; its production source adds no Node API.
         # +1: warrant-syntax inherits the shared source and output directories.
-        self.assertEqual(summary.total_projects, 552)
-        self.assertEqual(summary.shared_projects, 314)
+        # +1: doc-shard uses explicit source and output directories.
+        self.assertEqual(summary.total_projects, 553)
+        self.assertEqual(summary.shared_projects, 315)
         self.assertEqual(summary.inherited_root_dir, 140)
         self.assertEqual(summary.inherited_out_dir, 143)
         adapter_config_path = (
@@ -630,7 +631,8 @@ console.log(prose, nested);
         # -1: sql-csv-source reads tables through an injected CsvTableReader
         # instead of node:fs, so neither src nor tests use Node APIs.
         # +1: test-bootstrap's never-pass mode imports node:async_hooks.
-        self.assertEqual(summary.node_api_projects, 92)
+        # +1: doc-shard uses Node APIs at its checkout binding and file ports.
+        self.assertEqual(summary.node_api_projects, 93)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -672,7 +674,8 @@ console.log(prose, nested);
         # +1: board-vm-client owns its Node compiler types for the TCP adapter.
         # -1: see node_api_projects -- sql-csv-source no longer uses Node APIs.
         # +1: test-bootstrap owns @types/node for that import.
-        self.assertEqual(summary.node_provider_projects, 92)
+        # +1: doc-shard directly owns the Node types used in its CLI and tests.
+        self.assertEqual(summary.node_provider_projects, 93)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -773,7 +776,8 @@ console.log(prose, nested);
         # +1: disjoint-set locks its shared TypeScript compiler.
         # +1: monotonic-time-source-contracts locks its standalone compiler.
         # +1: warrant-syntax owns a pinned TypeScript compiler lock.
-        self.assertEqual(summary.locked_compilers, 567)
+        # +1: doc-shard owns a pinned compiler lock.
+        self.assertEqual(summary.locked_compilers, 568)
 
 
 if __name__ == "__main__":
