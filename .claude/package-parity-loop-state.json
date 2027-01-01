@@ -18448,10 +18448,11 @@
     {
       "id": "json-value-d20-neutral-conformance",
       "title": "Freeze D20 JSON value and serializer semantics",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-json-value-serializer-d20-parity",
+      "pr_number": 24529,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24529",
       "notes": "Post-#16798 re-audit: json-serializer is 12/15 and lacks Dart, Java, Kotlin; this existing D20 umbrella explicitly owns both json-value and json-serializer, so no duplicate serializer owner is added. Freeze value ownership, compact/pretty output, escaping, nonfinite errors, ordering, and independent neutral cases. Java/Kotlin JSON lexer/parser ping stubs are prerequisites, not parser readiness.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/json-value-d20-neutral-conformance"
@@ -18459,11 +18460,24 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
+      "id": "json-value-dart-lane-parity",
+      "title": "Port D20 JSON value and serializer to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "json-value-d20-neutral-conformance"
+      ],
+      "branch": "feat/dart-json-value-serializer-d20-parity",
+      "pr_number": 24529,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24529",
+      "notes": "Dart lane implementation of D20 json-value and json-serializer backed by coding_adventures_json_parser, advancing both identities from 13/15 to 14/15 and closing 2 Dart High-Consensus gaps."
+    },
+    {
       "id": "json-value-dart-java-kotlin-parity",
       "title": "Port D20 JSON value and serializer to Dart, Java, and Kotlin",
       "status": "pending",
       "depends_on": [
-        "json-value-d20-neutral-conformance"
+        "json-value-d20-neutral-conformance",
+        "json-value-dart-lane-parity"
       ],
       "branch": null,
       "pr_number": null,
@@ -18600,15 +18614,28 @@
     {
       "id": "dartmouth-basic-neutral-lexer-parser-conformance",
       "title": "Freeze Dartmouth BASIC lexer and parser conformance",
-      "status": "pending",
+      "status": "pr-open",
       "depends_on": [],
-      "branch": null,
-      "pr_number": null,
+      "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
+      "pr_number": 24534,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
       "notes": "Lexer and parser each lack Dart/Java/Kotlin (six slots). Pin token/AST fixtures and complete-consumption rules; JVM generic lexer keyword promotion and parser token-consumption bugs must be fixed before language wrappers.",
       "postmerge_preparation_evidence": [
         "code/specs/package-parity-audits/20261022-go-bf03-postmerge.json#owner-notes/dartmouth-basic-neutral-lexer-parser-conformance"
       ],
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
+    },
+    {
+      "id": "dartmouth-basic-dart-parser-lane-parity",
+      "title": "Port Dartmouth BASIC parser to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "dartmouth-basic-neutral-lexer-parser-conformance"
+      ],
+      "branch": "feat/dart-dartmouth-basic-parser-lane-parity",
+      "pr_number": 24534,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24534",
+      "notes": "Dart lane implementation of grammar-driven dartmouth-basic-parser backed by dartmouth-basic-lexer and coding_adventures_parser, advancing dartmouth-basic-parser from 12/15 to 13/15 and closing 1 Dart High-Consensus gap."
     },
     {
       "id": "dartmouth-basic-dart-java-kotlin-parity",
@@ -19287,6 +19314,28 @@
       "post17905_audit_note": "Saved documentary profile decisions, independent witnesses and validation preparation incorporated at the exact owner-notes entry. Historical pins are immutable; unresolved scope decisions, selection blocks and dependencies remain. No native qualification or reviewed exception credited."
     },
     {
+      "id": "sql-csv-source-neutral-conformance",
+      "title": "Freeze sql-csv-source-v1 neutral conformance corpus",
+      "status": "pr-open",
+      "depends_on": [],
+      "branch": "feat/dart-sql-csv-source-lane-parity",
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "notes": "47 literal conformance vectors covering pure CsvTableReader boundary, RFC 4180 quoted/multiline/escaped headers, empty/duplicate header and unclosed-quote rejections, ragged-row pad/truncate semantics, deterministic coercion, live snapshots, and SQL query integration."
+    },
+    {
+      "id": "sql-csv-source-dart-lane-parity",
+      "title": "Port sql-csv-source adapter to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "sql-csv-source-neutral-conformance"
+      ],
+      "branch": "feat/dart-sql-csv-source-lane-parity",
+      "pr_number": 24531,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24531",
+      "notes": "Dart lane implementation of pure CsvTableReader-injected sql-csv-source backed by coding_adventures_csv_parser and implementing coding_adventures_sql_execution_engine DataSource, advancing sql-csv-source from 13/15 to 14/15 and closing 1 Dart High-Consensus gap (leaving only Swift)."
+    },
+    {
       "id": "nib-wasm-compiler-dart-swift-dependency-plan",
       "title": "Plan Dart and Swift Nib Wasm compiler substrate chain",
       "status": "pending",
@@ -19380,11 +19429,24 @@
       "notes": "One missing high-consensus core interpreter slot. Use the same neutral fixtures, pure byte input/output, Gradle tests, coverage, and BUILD; coordinate JVM API shape with the Java port."
     },
     {
+      "id": "dart-javascript-frontend-vertical-parity",
+      "title": "Port JavaScript lexer and parser vertical to Dart",
+      "status": "pr-open",
+      "depends_on": [
+        "dart-swift-language-frontends-neutral-fixtures"
+      ],
+      "branch": "feat/dart-javascript-frontend-vertical-parity",
+      "pr_number": 24526,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24526",
+      "notes": "Dart subtranche of JavaScript frontend vertical parity. Delivers coding_adventures_javascript_lexer and coding_adventures_javascript_parser with 15 embedded editions (javascript, es1, es3, es5, es2015..es2025, plus es6 alias), F10 bare-RBRACE template-to-div transitions (#21923), combined nesting-depth defense (64) covering delimiters and prefix-operator chains (including yield), GrammarDepthExceededError mapping (#22378), token ceiling (65536), CI-S20 sharded CHANGELOG.d/, and shared neutral fixture conformance."
+    },
+    {
       "id": "dart-swift-javascript-frontend-vertical-parity",
       "title": "Port JavaScript lexer and parser verticals to Dart and Swift",
       "status": "pending",
       "depends_on": [
-        "dart-swift-language-frontends-neutral-fixtures"
+        "dart-swift-language-frontends-neutral-fixtures",
+        "dart-javascript-frontend-vertical-parity"
       ],
       "branch": null,
       "pr_number": null,

@@ -9,10 +9,11 @@
 
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+pub use stream_reactor::ConnectionPolicy;
 pub use stream_reactor::{ConnectionId, StopHandle};
 use stream_reactor::{
     StreamConnectionInfo, StreamHandlerResult, StreamMailbox, StreamReactor, StreamReactorOptions,
@@ -461,70 +462,37 @@ impl<P: TransportPlatform, S: Send + 'static> TcpRuntime<P, S> {
         F: Fn(TcpConnectionInfo, &mut S, &[u8]) -> TcpHandlerResult + Send + Sync + 'static,
         C: Fn(TcpConnectionInfo, S) + Send + Sync + 'static,
     {
-        // The listener address is only known after bind succeeds, so a small
-        // one-time cell bridges that value into the per-read handler closure.
-        let local_addr_cell = Arc::new(OnceLock::new());
-        let handler_local_addr = Arc::clone(&local_addr_cell);
-        let init_local_addr = Arc::clone(&local_addr_cell);
-        let close_local_addr = Arc::clone(&local_addr_cell);
-
+        let connection = |info: StreamConnectionInfo| TcpConnectionInfo {
+            id: info.id,
+            peer_addr: info.peer_addr,
+            local_addr: info.local_addr,
+        };
         let reactor = StreamReactor::bind_with_state(
             platform,
             address,
             options.into(),
-            move |info: StreamConnectionInfo| {
-                let local_addr = *init_local_addr
-                    .get()
-                    .expect("tcp-runtime initializes the local listener address before serving");
-                init(TcpConnectionInfo {
-                    id: info.id,
-                    peer_addr: info.peer_addr,
-                    local_addr,
-                })
-            },
+            move |info: StreamConnectionInfo| init(connection(info)),
             move |info: StreamConnectionInfo, state: &mut S, bytes: &[u8]| {
-                let local_addr = *handler_local_addr
-                    .get()
-                    .expect("tcp-runtime initializes the local listener address before serving");
-                let result = handler(
-                    TcpConnectionInfo {
-                        id: info.id,
-                        peer_addr: info.peer_addr,
-                        local_addr,
-                    },
-                    state,
-                    bytes,
-                );
+                let result = handler(connection(info), state, bytes);
                 StreamHandlerResult {
                     write: result.write,
                     close: result.close,
                     defer_read: result.defer_read,
                 }
             },
-            move |info: StreamConnectionInfo, state: S| {
-                let local_addr = *close_local_addr
-                    .get()
-                    .expect("tcp-runtime initializes the local listener address before serving");
-                on_close(
-                    TcpConnectionInfo {
-                        id: info.id,
-                        peer_addr: info.peer_addr,
-                        local_addr,
-                    },
-                    state,
-                );
-            },
+            move |info: StreamConnectionInfo, state: S| on_close(connection(info), state),
         )?;
 
         let local_addr = reactor.local_addr();
-        local_addr_cell
-            .set(local_addr)
-            .expect("local listener address should be set exactly once");
-
         Ok(Self {
             reactor,
             local_addr,
         })
+    }
+
+    /// Per-peer cap, deadlines and refusal replies; see [`ConnectionPolicy`].
+    pub fn set_connection_policy(&mut self, policy: ConnectionPolicy) {
+        self.reactor.set_connection_policy(policy);
     }
 
     pub fn set_max_connections(&mut self, max_connections: usize) {

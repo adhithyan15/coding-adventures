@@ -1,0 +1,3 @@
+# Byte-exact test data: never convert line endings.
+*.gif binary
+*.gray binary

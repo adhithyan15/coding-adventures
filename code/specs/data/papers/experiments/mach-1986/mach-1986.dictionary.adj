@@ -1,0 +1,9 @@
+% Generated from synthetic report bytes sha256:759e00220ebb80e5c106a12e9035378531c2086754e21158290e935d472ff806; no paper text is evidence.
+dictionary mach_message_copy_vocab {
+    define boundary_eager_bytes : finding
+    define boundary_cow_bytes : finding
+    define boundary_saved_bytes : finding
+    define dense_saved_bytes : finding
+    define boundary_copy_saving : hypothesis
+    define cow_saves_in_every_case : hypothesis
+}

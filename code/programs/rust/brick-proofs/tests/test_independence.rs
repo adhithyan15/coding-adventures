@@ -2,12 +2,21 @@
 //! planted text; then on the real tree.
 
 mod common;
-use brick_models::models::{ripple_adder, vga_timing};
+use brick_models::models::{
+    gpio, input_sync, port_latch, read_reg, reset_sync, ripple_adder, rom_image, vga_timing,
+};
 
 /// Every model file of every registered brick.
 fn model_files() -> Vec<(&'static str, &'static str)> {
-    ripple_adder::FILES
+    gpio::FILES
         .iter()
+        .chain(input_sync::FILES.iter())
+        .chain(port_latch::FILES.iter())
+        .chain(read_reg::FILES.iter())
+        .chain(reset_sync::FILES.iter())
+        .chain(ripple_adder::FILES.iter())
+        // rom_image lists rom_model.rs, which it imports
+        .chain(rom_image::FILES.iter())
         .chain(vga_timing::FILES.iter())
         .copied()
         .collect()
@@ -180,7 +189,12 @@ fn the_real_tree_is_independent() {
     // the real model files name no builder, and import nothing else
     for (name, text) in model_files() {
         assert!(builder_names(text).is_empty(), "{name}");
-        assert!(model_imports(text).is_empty(), "{name}");
+        let imports: Vec<String> = model_imports(text).into_iter().collect();
+        if name == "rom_image.rs" {
+            assert_eq!(imports, ["rom_model.rs"]);
+        } else {
+            assert!(imports.is_empty(), "{name}: {imports:?}");
+        }
     }
     // every model file in the directory is listed by some brick (no orphan model)
     let dir = packages_root().join("brick-models/src/models");

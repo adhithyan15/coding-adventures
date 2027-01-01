@@ -9,6 +9,11 @@ package release authorization. Type checking and bindings follow in VER-P007.
 
 ## Parser architecture and consumption contract
 
+> The [VER04za draft](VER04za-warrant-generated-parsers.md) specifies the
+> migration to a generated lexer and parser. Its comparison gate uses this
+> parser as the reference, including the budgets, ceilings and closed error
+> model below.
+
 The parser operates directly on the `&[LayoutToken]` sequence emitted by
 `layout::capture_layout`, which in turn operates on an admitted `SourceDocument`.
 

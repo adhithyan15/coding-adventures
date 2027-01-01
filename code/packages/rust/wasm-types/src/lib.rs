@@ -438,10 +438,9 @@ pub enum ValueType {
     /// mirrors that established "model what the corpus actually uses"
     /// discipline rather than adding an unused variant preemptively.
     ///
-    /// Binary encoding: `0x64 0x66` (non-null reftype prefix + the `array`
-    /// abstract heap-type byte) -- this crate's own internal choice, never
-    /// round-tripped through a real binary decoder in this pipeline (see
-    /// `ArrayRef`'s own doc comment on why that's safe).
+    /// Binary encoding: `0x64 0x6A` (non-null reftype prefix + the `array`
+    /// abstract heap-type byte, Core Specification §5.3). It was `0x64 0x66`,
+    /// which names no heap type, until the SM20a transcription test.
     NonNullArrayAny,
 
     /// `(ref null array)` / bare `arrayref` -- nullable reference to the
@@ -509,7 +508,7 @@ pub enum ValueType {
     /// reftype-constructor byte, same `0x64` `NonNullArrayAny` already
     /// uses, followed by `any`'s own single-byte abstract heap-type tag —
     /// `Anyref`'s own `0x6E` — exactly mirroring `NonNullArrayAny`'s
-    /// `[0x64, 0x66]` shape one hierarchy over).
+    /// `[0x64, 0x6A]` shape one hierarchy over).
     NonNullAnyref,
 }
 
@@ -641,7 +640,7 @@ impl ValueType {
                 bytes.extend(encode_unsigned(*idx as u64));
                 bytes
             }
-            ValueType::NonNullArrayAny => vec![0x64, 0x66],
+            ValueType::NonNullArrayAny => vec![0x64, 0x6A],
             // W38 slice 0: single-byte abstract hierarchy top -- see
             // `byte_tag()`.
             ValueType::ArrayRefAny => vec![0x6A],

@@ -1,0 +1,12 @@
+% Generated from synthetic report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533; no paper text is evidence.
+dictionary plan9_namespace_vocab {
+    define serial_abab_installs : finding
+    define retained_abab_installs : finding
+    define serial_aabb_installs : finding
+    define retained_aabb_installs : finding
+    define abab_savings : finding
+    define aabb_savings : finding
+    define retained_saves_on_abab : hypothesis
+    define retained_always_saves : hypothesis
+    define aabb_is_installation_tie : hypothesis
+}

@@ -1,0 +1,1 @@
+- Mechanical computation of unapproved exemptions (CWE-208 gate-level floor).

@@ -161,6 +161,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             env[name] = "success"
         env.update(
             EVENT_NAME="push",
+            CONTRACTS_REQUIRED="true",
             PR_SHARDED="false",
             WINDOWS_PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",
@@ -236,6 +237,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 REPOSITORY="example/repo",
                 PR_NUMBER="123",
                 EVENT_HEAD_SHA="a" * 40,
+                CONTRACTS_REQUIRED="true",
                 GH_TOKEN="test-token",
                 PATH=f"{temp}{os.pathsep}{env['PATH']}",
                 VOS_CORE_WINDOWS_REQUIRED="false",

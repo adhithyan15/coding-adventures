@@ -30,8 +30,12 @@ append" specifies:
 - the message is stored: the append succeeds;
 - otherwise, or if settling fails: `ReservationNotReleasedError` carries the
   `sequence`, the `cause` and the `release` failure, with the cause's portable
-  `code`. Once storage recovers, call `abandon_pending`. Read that sequence
-  before publishing the same payload again.
+  `code`. Once storage recovers, call
+  `abandon_pending_at(error.sequence)`. It returns `True` if that reservation
+  was still pending and is now abandoned, and `False` otherwise, leaving any
+  other reservation alone. Never recover with the unconditional
+  `abandon_pending`: it can consume another writer's newer reservation. Read
+  that sequence before publishing the same payload again.
 
 A reservation made directly with `reserve_append` is not settled for you.
 

@@ -223,6 +223,41 @@ impl fmt::Display for Value {
 // Trace type
 // ===========================================================================
 
+/// Typed guest faults for the CLR simulator (VOS-D011 follow-up #24505).
+///
+/// The simulator used to signal every guest fault with a host panic
+/// (`expect`/`panic!` on guest-controlled stack and operand state). Those
+/// paths are guest-reachable by construction: any method can underflow the
+/// stack or leave a slot uninitialised. This enum replaces the panics
+/// family by family; slice 1 covers stack presence (`StackUnderflow`,
+/// `UninitializedValue`). Later slices add decode, type-width, trap, and
+/// unknown-opcode variants. Display preserves the `PC=` convention the
+/// refusal tests match on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClrError {
+    /// An operation needed more stack slots than were present. Carries the
+    /// faulting `pc` and the operation name for diagnostics.
+    StackUnderflow { pc: usize, operation: &'static str },
+    /// An operation read a stack slot that was never initialised (the
+    /// outer `None`, distinct from a `null` reference value).
+    UninitializedValue { pc: usize, operation: &'static str },
+}
+
+impl fmt::Display for ClrError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StackUnderflow { pc, operation } => {
+                write!(f, "stack underflow in {operation} at PC={pc}")
+            }
+            Self::UninitializedValue { pc, operation } => {
+                write!(f, "uninitialized stack value in {operation} at PC={pc}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ClrError {}
+
 /// A record of one CLR instruction's execution.
 #[derive(Debug, Clone)]
 pub struct CLRTrace {
@@ -372,7 +407,11 @@ impl CLRSimulator {
     /// one-method table so `ret` halts cleanly.
     pub fn load(&mut self, bytecode: &[u8], num_locals: usize) {
         self.load_program(
-            vec![MethodCode { body: bytecode.to_vec(), num_locals, num_args: 0 }],
+            vec![MethodCode {
+                body: bytecode.to_vec(),
+                num_locals,
+                num_args: 0,
+            }],
             0,
         );
     }
@@ -395,16 +434,86 @@ impl CLRSimulator {
         self.halted = false;
     }
 
-    fn pop(&mut self) -> Option<Value> {
-        self.stack.pop().expect("Stack underflow")
+    /// Pop the top stack value, refusing rather than panicking when the
+    /// stack is empty (`StackUnderflow`) or the top slot was never
+    /// initialised (`UninitializedValue`). Peek-then-pop keeps the refusal
+    /// atomic: a refused pop leaves the stack untouched.
+    fn try_pop(&mut self, operation: &'static str) -> Result<Value, ClrError> {
+        match self.stack.last() {
+            None => Err(ClrError::StackUnderflow {
+                pc: self.pc,
+                operation,
+            }),
+            Some(None) => Err(ClrError::UninitializedValue {
+                pc: self.pc,
+                operation,
+            }),
+            Some(Some(value)) => {
+                let value = *value;
+                self.stack.pop();
+                Ok(value)
+            }
+        }
     }
 
-    fn pop_int(&mut self) -> i32 {
-        self.pop().expect("Cannot operate on null").as_int()
+    /// Peek at the top stack value without removing it, with the same
+    /// refusal contract as [`Self::try_pop`].
+    fn try_peek(&self, operation: &'static str) -> Result<Value, ClrError> {
+        match self.stack.last() {
+            None => Err(ClrError::StackUnderflow {
+                pc: self.pc,
+                operation,
+            }),
+            Some(None) => Err(ClrError::UninitializedValue {
+                pc: self.pc,
+                operation,
+            }),
+            Some(Some(value)) => Ok(*value),
+        }
+    }
+
+    /// Require `n` initialised slots on the stack without removing them.
+    /// Multi-pop operations (`add`, `call`, `stelem.ref`, …) call this
+    /// first so a refusal leaves the stack untouched; the subsequent pops
+    /// are then infallible in practice but still go through `try_pop`.
+    fn require_stack(&self, n: usize, operation: &'static str) -> Result<(), ClrError> {
+        let len = self.stack.len();
+        if len < n {
+            return Err(ClrError::StackUnderflow {
+                pc: self.pc,
+                operation,
+            });
+        }
+        if self.stack[len - n..].iter().any(|slot| slot.is_none()) {
+            return Err(ClrError::UninitializedValue {
+                pc: self.pc,
+                operation,
+            });
+        }
+        Ok(())
+    }
+
+    fn pop_int(&mut self, operation: &'static str) -> Result<i32, ClrError> {
+        // NOTE: the `.as_int()` width check still panics on a wrong-typed
+        // value; that is the type-width family (slice 3), not stack
+        // presence — presence (and consumption) is settled by `try_pop`.
+        Ok(self.try_pop(operation)?.as_int())
     }
 
     /// Execute one instruction and return its trace.
+    ///
+    /// Legacy panicking entry point: delegates to [`Self::try_step`].
+    /// New code should call `try_step` and handle [`ClrError`]; this
+    /// wrapper exists so the pre-existing test suite pins behaviour
+    /// unchanged while families migrate (slice plan in #24505).
     pub fn step(&mut self) -> CLRTrace {
+        self.try_step().expect("CLR step failed")
+    }
+
+    /// Execute one instruction, refusing guest faults as [`ClrError`]
+    /// instead of panicking. A refusal leaves `pc` and the stack
+    /// untouched (validate-before-mutate at every converted site).
+    pub fn try_step(&mut self) -> Result<CLRTrace, ClrError> {
         assert!(!self.halted, "CLR simulator has halted");
         assert!(
             self.pc < self.bytecode.len(),
@@ -423,7 +532,7 @@ impl CLRSimulator {
 
         if opcode_byte == OP_NOP {
             self.pc += 1;
-            return self.trace(pc, "nop", stack_before, "no operation".to_string());
+            return Ok(self.trace(pc, "nop", stack_before, "no operation".to_string()));
         }
 
         // ── McCarthy W8b (lambda): method parameters ──
@@ -434,7 +543,12 @@ impl CLRSimulator {
                 .expect("ldarg: parameter index out of range or uninitialised");
             self.stack.push(Some(val));
             self.pc += 1;
-            return self.trace(pc, &format!("ldarg.{idx}"), stack_before, format!("push arg[{idx}] = {val}"));
+            return Ok(self.trace(
+                pc,
+                &format!("ldarg.{idx}"),
+                stack_before,
+                format!("push arg[{idx}] = {val}"),
+            ));
         }
         if opcode_byte == OP_LDARG_S {
             let idx = self.bytecode[pc + 1] as usize;
@@ -442,26 +556,36 @@ impl CLRSimulator {
                 .expect("ldarg.s: parameter index out of range or uninitialised");
             self.stack.push(Some(val));
             self.pc += 2;
-            return self.trace(pc, "ldarg.s", stack_before, format!("push arg[{idx}] = {val}"));
+            return Ok(self.trace(
+                pc,
+                "ldarg.s",
+                stack_before,
+                format!("push arg[{idx}] = {val}"),
+            ));
         }
 
         if opcode_byte == OP_LDNULL {
             self.stack.push(Some(Value::Ref(None)));
             self.pc += 1;
-            return self.trace(pc, "ldnull", stack_before, "push null".to_string());
+            return Ok(self.trace(pc, "ldnull", stack_before, "push null".to_string()));
         }
 
         if opcode_byte == OP_DUP {
-            let top = *self.stack.last().expect("Stack underflow on dup");
-            self.stack.push(top);
+            let top = self.try_peek("dup")?;
+            self.stack.push(Some(top));
             self.pc += 1;
-            return self.trace(pc, "dup", stack_before, "duplicate top of stack".to_string());
+            return Ok(self.trace(
+                pc,
+                "dup",
+                stack_before,
+                "duplicate top of stack".to_string(),
+            ));
         }
 
         if opcode_byte == OP_LDC_I4_M1 {
             self.stack.push(Some(Value::Int(-1)));
             self.pc += 1;
-            return self.trace(pc, "ldc.i4.m1", stack_before, "push -1".to_string());
+            return Ok(self.trace(pc, "ldc.i4.m1", stack_before, "push -1".to_string()));
         }
 
         // ldc.i4.N: push small integer constants 0-8.
@@ -469,24 +593,31 @@ impl CLRSimulator {
             let value = (opcode_byte - OP_LDC_I4_0) as i32;
             self.stack.push(Some(Value::Int(value)));
             self.pc += 1;
-            return self.trace(pc, &format!("ldc.i4.{value}"), stack_before, format!("push {value}"));
+            return Ok(self.trace(
+                pc,
+                &format!("ldc.i4.{value}"),
+                stack_before,
+                format!("push {value}"),
+            ));
         }
 
         if opcode_byte == OP_LDC_I4_S {
             let val = self.bytecode[pc + 1] as i8 as i32;
             self.stack.push(Some(Value::Int(val)));
             self.pc += 2;
-            return self.trace(pc, "ldc.i4.s", stack_before, format!("push {val}"));
+            return Ok(self.trace(pc, "ldc.i4.s", stack_before, format!("push {val}")));
         }
 
         if opcode_byte == OP_LDC_I8 {
             // Validate the complete payload before mutating execution state.
-            let bytes = self.bytecode.get(pc + 1..pc + 9)
+            let bytes = self
+                .bytecode
+                .get(pc + 1..pc + 9)
                 .expect("truncated ldc.i8 operand");
             let val = i64::from_le_bytes(bytes.try_into().expect("eight-byte operand"));
             self.stack.push(Some(Value::Int64(val)));
             self.pc += 9;
-            return self.trace(pc, "ldc.i8", stack_before, format!("push {val}"));
+            return Ok(self.trace(pc, "ldc.i8", stack_before, format!("push {val}")));
         }
         if opcode_byte == OP_LDC_I4 {
             let val = i32::from_le_bytes([
@@ -497,17 +628,17 @@ impl CLRSimulator {
             ]);
             self.stack.push(Some(Value::Int(val)));
             self.pc += 5;
-            return self.trace(pc, "ldc.i4", stack_before, format!("push {val}"));
+            return Ok(self.trace(pc, "ldc.i4", stack_before, format!("push {val}")));
         }
 
         // ldloc.N: push local variable 0-3.
         if (OP_LDLOC_0..=OP_LDLOC_3).contains(&opcode_byte) {
             let slot = (opcode_byte - OP_LDLOC_0) as usize;
-            return self.do_ldloc(pc, slot, 1, stack_before);
+            return Ok(self.do_ldloc(pc, slot, 1, stack_before));
         }
         if opcode_byte == OP_LDLOC_S {
             let slot = self.bytecode[pc + 1] as usize;
-            return self.do_ldloc(pc, slot, 2, stack_before);
+            return Ok(self.do_ldloc(pc, slot, 2, stack_before));
         }
 
         // stloc.N: pop and store to local 0-3.
@@ -526,7 +657,7 @@ impl CLRSimulator {
             // DoS guard: a single `newarr` is not step-bounded, so an adversarial
             // length (up to i32::MAX × 16 bytes ≈ 32 GB) could OOM. Cap it — a
             // controlled panic beats an abort. McCarthy cons cells are length 2.
-            let len = self.pop_int().max(0) as usize;
+            let len = self.pop_int("newarr")?.max(0) as usize;
             assert!(
                 len <= MAX_ARRAY_LEN,
                 "newarr length {len} exceeds the simulator cap {MAX_ARRAY_LEN}"
@@ -535,35 +666,59 @@ impl CLRSimulator {
             self.heap.push(vec![Value::Ref(None); len]);
             self.stack.push(Some(Value::Ref(Some(idx))));
             self.pc += 5; // opcode + 4-byte type token
-            return self.trace(pc, "newarr", stack_before, format!("alloc object[{len}] → obj#{idx}"));
+            return Ok(self.trace(
+                pc,
+                "newarr",
+                stack_before,
+                format!("alloc object[{len}] → obj#{idx}"),
+            ));
         }
         if opcode_byte == OP_STELEM_REF {
             // stelem.ref: pop value, index, array; array[index] = value.
-            let value = self.pop().expect("stelem.ref value");
-            let index = self.pop_int();
-            let arr = self.pop().expect("stelem.ref array");
+            // Presence of all three is validated first so a refusal cannot
+            // consume a valid prefix of the operand group.
+            self.require_stack(3, "stelem.ref")?;
+            let value = self.try_pop("stelem.ref")?;
+            let index = self.pop_int("stelem.ref")?;
+            let arr = self.try_pop("stelem.ref")?;
             self.heap_array_mut(arr)[index as usize] = value;
             self.pc += 1;
-            return self.trace(pc, "stelem.ref", stack_before, format!("store {value} at [{index}]"));
+            return Ok(self.trace(
+                pc,
+                "stelem.ref",
+                stack_before,
+                format!("store {value} at [{index}]"),
+            ));
         }
         if opcode_byte == OP_LDELEM_REF {
             // ldelem.ref: pop array, index; push array[index].
-            let index = self.pop_int();
-            let arr = self.pop().expect("ldelem.ref array");
+            self.require_stack(2, "ldelem.ref")?;
+            let index = self.pop_int("ldelem.ref")?;
+            let arr = self.try_pop("ldelem.ref")?;
             let val = self.heap_array(arr)[index as usize];
             self.stack.push(Some(val));
             self.pc += 1;
-            return self.trace(pc, "ldelem.ref", stack_before, format!("load [{index}] = {val}"));
+            return Ok(self.trace(
+                pc,
+                "ldelem.ref",
+                stack_before,
+                format!("load [{index}] = {val}"),
+            ));
         }
         if opcode_byte == OP_BOX {
             // box <typeTok>: identity in the loose model (the Int roundtrips).
             self.pc += 5; // opcode + 4-byte type token
-            return self.trace(pc, "box", stack_before, "box (identity)".to_string());
+            return Ok(self.trace(pc, "box", stack_before, "box (identity)".to_string()));
         }
         if opcode_byte == OP_UNBOX_ANY {
             // unbox.any <typeTok>: identity in the loose model.
             self.pc += 5; // opcode + 4-byte type token
-            return self.trace(pc, "unbox.any", stack_before, "unbox.any (identity)".to_string());
+            return Ok(self.trace(
+                pc,
+                "unbox.any",
+                stack_before,
+                "unbox.any (identity)".to_string(),
+            ));
         }
         if opcode_byte == OP_ISINST {
             // isinst <typeTok>: the McCarthy `pair?` type test. A cons cell is a
@@ -571,14 +726,19 @@ impl CLRSimulator {
             // is `Ref(None)`. So "is this an object[]?" ≡ "is it a heap ref?":
             // keep `Ref(Some)`, otherwise push `null`. The token is ignored (the
             // loose model has exactly one reference kind — the cons array).
-            let value = self.pop().expect("isinst operand");
+            let value = self.try_pop("isinst")?;
             let result = match value {
                 Value::Ref(Some(i)) => Value::Ref(Some(i)),
                 _ => Value::Ref(None),
             };
             self.stack.push(Some(result));
             self.pc += 5; // opcode + 4-byte type token
-            return self.trace(pc, "isinst", stack_before, format!("{value} isinst object[] → {result}"));
+            return Ok(self.trace(
+                pc,
+                "isinst",
+                stack_before,
+                format!("{value} isinst object[] → {result}"),
+            ));
         }
 
         // Arithmetic operations.
@@ -597,18 +757,25 @@ impl CLRSimulator {
             // operands to truth values. Inspect both slots before mutation so
             // an invalid width or reference cannot consume a valid operand.
             let len = self.stack.len();
-            assert!(len >= 2, "{mnemonic} requires two initialized integer operands");
+            self.require_stack(2, mnemonic)?;
             let result = match (self.stack[len - 2], self.stack[len - 1]) {
-                (Some(Value::Int(a)), Some(Value::Int(b))) =>
-                    Value::Int(if opcode_byte == OP_AND { a & b } else { a | b }),
-                (Some(Value::Int64(a)), Some(Value::Int64(b))) =>
-                    Value::Int64(if opcode_byte == OP_AND { a & b } else { a | b }),
+                (Some(Value::Int(a)), Some(Value::Int(b))) => {
+                    Value::Int(if opcode_byte == OP_AND { a & b } else { a | b })
+                }
+                (Some(Value::Int64(a)), Some(Value::Int64(b))) => {
+                    Value::Int64(if opcode_byte == OP_AND { a & b } else { a | b })
+                }
                 _ => panic!("{mnemonic} requires initialized integers of matching widths"),
             };
             self.stack.truncate(len - 2);
             self.stack.push(Some(result));
             self.pc += 1;
-            return self.trace(pc, mnemonic, stack_before, format!("bitwise {mnemonic}: {result}"));
+            return Ok(self.trace(
+                pc,
+                mnemonic,
+                stack_before,
+                format!("bitwise {mnemonic}: {result}"),
+            ));
         }
         if opcode_byte == OP_XOR {
             return self.execute_arithmetic(stack_before, "xor", |a, b| a ^ b, |a, b| a ^ b);
@@ -619,10 +786,27 @@ impl CLRSimulator {
             // everything before consuming operands, including the range whose
             // result CIL leaves unspecified; this simulator refuses that range.
             let len = self.stack.len();
-            assert!(len >= 2, "{mnemonic} requires two initialized operands");
-            let value = self.stack[len - 2].unwrap_or_else(|| panic!("{mnemonic} requires initialized value"));
+            self.require_stack(2, mnemonic)?;
+            let value = match self.stack[len - 2] {
+                Some(value) => value,
+                // Unreachable: `require_stack` just validated both slots.
+                // Kept as `Err` (never a panic) with a carve-out.
+                None => {
+                    return Err(ClrError::UninitializedValue {
+                        pc,
+                        operation: mnemonic,
+                    })
+                }
+            };
             let count = match self.stack[len - 1] {
                 Some(Value::Int(n)) => n,
+                // Unreachable: `require_stack` just validated both slots.
+                None => {
+                    return Err(ClrError::UninitializedValue {
+                        pc,
+                        operation: mnemonic,
+                    })
+                }
                 _ => panic!("{mnemonic} requires an initialized i32 count"),
             };
             let width = match value {
@@ -639,14 +823,20 @@ impl CLRSimulator {
             self.stack.truncate(len - 2);
             self.stack.push(Some(result));
             self.pc += 1;
-            return self.trace(pc, mnemonic, stack_before, format!("shift {value} by {count}: {result}"));
+            return Ok(self.trace(
+                pc,
+                mnemonic,
+                stack_before,
+                format!("shift {value} by {count}: {result}")),
+            );
         }
         if opcode_byte == OP_CONV_I4 || opcode_byte == OP_CONV_I8 {
             let mnemonic = if opcode_byte == OP_CONV_I4 { "conv.i4" } else { "conv.i8" };
             // Validate before mutation: references are not numeric addresses in
             // this managed value model, and an absent operand is not zero.
-            let value = self.stack.last().copied().flatten()
-                .unwrap_or_else(|| panic!("{mnemonic} requires an initialized integer operand"));
+            // Presence (and initialization) refuses here; wrong-typed values
+            // still panic below (type-width family, later slice).
+            let value = self.try_peek(mnemonic)?;
             let converted = match (opcode_byte, value) {
                 (OP_CONV_I4, Value::Int(n)) => Value::Int(n),
                 // This cast is intentional CIL truncation, not implicit lowering.
@@ -655,12 +845,27 @@ impl CLRSimulator {
                 (OP_CONV_I8, Value::Int64(n)) => Value::Int64(n),
                 _ => panic!("{mnemonic} requires an integer operand; references are unsupported"),
             };
-            *self.stack.last_mut().expect("validated operand") = Some(converted);
+            match self.stack.last_mut() {
+                Some(slot) => *slot = Some(converted),
+                // Unreachable: `try_peek` just validated presence. Kept as
+                // `Err` (never a panic) with a carve-out.
+                None => {
+                    return Err(ClrError::StackUnderflow {
+                        pc,
+                        operation: mnemonic,
+                    })
+                }
+            };
             self.pc += 1;
-            return self.trace(pc, mnemonic, stack_before, format!("convert {value} to {converted}"));
+            return Ok(self.trace(
+                pc,
+                mnemonic,
+                stack_before,
+                format!("convert {value} to {converted}"),
+            ));
         }
         if opcode_byte == OP_NEG {
-            let a = self.pop().expect("neg operand");
+            let a = self.try_pop("neg")?;
             let result = match a {
                 Value::Int(n) => Value::Int(n.wrapping_neg()),
                 Value::Int64(n) => Value::Int64(n.wrapping_neg()),
@@ -668,23 +873,30 @@ impl CLRSimulator {
             };
             self.stack.push(Some(result));
             self.pc += 1;
-            return self.trace(pc, "neg", stack_before, format!("pop {a}, push {result}"));
+            return Ok(self.trace(pc, "neg", stack_before, format!("pop {a}, push {result}")));
         }
         if opcode_byte == OP_DIV {
-            return self.execute_arithmetic(stack_before, "div", |a, b| {
+            return self.execute_arithmetic(
+                stack_before,
+                "div",
+                |a, b| {
                 assert!(b != 0, "System.DivideByZeroException: division by zero");
-                a.checked_div(b).expect("System.ArithmeticException: division overflow")
-            }, |a, b| {
+                    a.checked_div(b)
+                        .expect("System.ArithmeticException: division overflow")
+                },
+                |a, b| {
                 assert!(b != 0, "System.DivideByZeroException: division by zero");
-                a.checked_div(b).expect("System.ArithmeticException: division overflow")
-            });
+                    a.checked_div(b)
+                        .expect("System.ArithmeticException: division overflow")
+                },
+            );
         }
         if opcode_byte == OP_REM {
             // Validate and compute before consuming either operand. This keeps
             // malformed bytecode and arithmetic exceptions observable without
             // partially mutating the simulator state.
             let len = self.stack.len();
-            assert!(len >= 2, "rem requires two initialized integer operands");
+            self.require_stack(2, "rem")?;
             let result = match (self.stack[len - 2], self.stack[len - 1]) {
                 (Some(Value::Int(a)), Some(Value::Int(b))) => {
                     assert!(b != 0, "System.DivideByZeroException: remainder by zero");
@@ -705,33 +917,40 @@ impl CLRSimulator {
             self.stack.truncate(len - 2);
             self.stack.push(Some(result));
             self.pc += 1;
-            return self.trace(
+            return Ok(self.trace(
                 pc,
                 "rem",
                 stack_before,
                 format!("signed remainder: {result}"),
-            );
+            ));
         }
         if opcode_byte == OP_NOT {
-            let value = self
-                .stack
-                .last()
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| panic!("not requires an initialized integer operand"));
+            // Presence refuses here; wrong-typed values still panic below
+            // (type-width family, later slice).
+            let value = self.try_peek("not")?;
             let result = match value {
                 Value::Int(n) => Value::Int(!n),
                 Value::Int64(n) => Value::Int64(!n),
                 Value::Ref(_) | Value::String(_) => panic!("not requires an integer operand"),
             };
-            *self.stack.last_mut().expect("validated operand") = Some(result);
+            match self.stack.last_mut() {
+                Some(slot) => *slot = Some(result),
+                // Unreachable: `try_peek` just validated presence. Kept as
+                // `Err` (never a panic) with a carve-out.
+                None => {
+                    return Err(ClrError::StackUnderflow {
+                        pc,
+                        operation: "not",
+                    })
+                }
+            };
             self.pc += 1;
-            return self.trace(
+            return Ok(self.trace(
                 pc,
                 "not",
                 stack_before,
                 format!("complement {value}: {result}"),
-            );
+            ));
         }
 
         // ── call <methodTok> (0x28) — McCarthy W8b (lambda) ──
@@ -742,14 +961,14 @@ impl CLRSimulator {
         // shared stack at `ret`.
         if opcode_byte == OP_CALL {
             let token = u32::from_le_bytes([
-                self.bytecode[pc + 1], self.bytecode[pc + 2],
-                self.bytecode[pc + 3], self.bytecode[pc + 4],
+                self.bytecode[pc + 1],
+                self.bytecode[pc + 2],
+                self.bytecode[pc + 3],
+                self.bytecode[pc + 4],
             ]);
             if token >> 24 == 0x0A {
                 let (name, value) = match token {
-                    BASIC_INPUT_I64_TOKEN => {
-                        ("input_i64", Value::Int64(self.read_input_i64()))
-                    }
+                    BASIC_INPUT_I64_TOKEN => ("input_i64", Value::Int64(self.read_input_i64())),
                     BASIC_INPUT_MORE_TOKEN => (
                         "input_more",
                         Value::Int64(i64::from(self.input_pos < self.input.len())),
@@ -759,7 +978,7 @@ impl CLRSimulator {
                 };
                 self.stack.push(Some(value));
                 self.pc += 5;
-                return self.trace(pc, name, stack_before, format!("host {name}: {value}"));
+                return Ok(self.trace(pc, name, stack_before, format!("host {name}: {value}")));
             }
             // A metadata row is meaningful only inside its table. Unknown
             // MemberRefs must never alias a same-row internal MethodDef.
@@ -771,7 +990,9 @@ impl CLRSimulator {
             let ordinal = (token & 0x00FF_FFFF) as usize;
             assert!(ordinal >= 1, "call: invalid MethodDef token 0x{token:08X}");
             let callee_idx = ordinal - 1;
-            let callee = self.methods.get(callee_idx)
+            let callee = self
+                .methods
+                .get(callee_idx)
                 .unwrap_or_else(|| panic!("call: no method for token 0x{token:08X}"))
                 .clone();
             // DoS guard: bound recursion depth (turns runaway recursion into a
@@ -781,9 +1002,12 @@ impl CLRSimulator {
                 "call depth exceeded the simulator cap {MAX_CALL_DEPTH} (runaway recursion?)"
             );
             // Pop args (in order: arg[0] was pushed first, so pop into reverse).
+            // All args are validated first so a short call cannot consume a
+            // valid prefix of the argument group.
+            self.require_stack(callee.num_args, "call")?;
             let mut callee_args = vec![None; callee.num_args];
             for slot in callee_args.iter_mut().rev() {
-                *slot = Some(self.pop().expect("call: not enough arguments on the stack"));
+                *slot = Some(self.try_pop("call")?);
             }
             // Save the caller's context; `pc + 5` is the return address.
             self.frames.push(Frame {
@@ -799,7 +1023,12 @@ impl CLRSimulator {
             self.locals = vec![None; callee.num_locals];
             self.args = callee_args;
             self.pc = 0;
-            return self.trace(pc, "call", stack_before, format!("call method #{callee_idx} (token 0x{token:08X})"));
+            return Ok(self.trace(
+                pc,
+                "call",
+                stack_before,
+                format!("call method #{callee_idx} (token 0x{token:08X})"),
+            ));
         }
 
         if opcode_byte == OP_RET {
@@ -812,11 +1041,11 @@ impl CLRSimulator {
                 self.locals = frame.return_locals;
                 self.args = frame.return_args;
                 self.pc = frame.return_pc;
-                return self.trace(pc, "ret", stack_before, "return to caller".to_string());
+                return Ok(self.trace(pc, "ret", stack_before, "return to caller".to_string()));
             }
             self.pc += 1;
             self.halted = true;
-            return self.trace(pc, "ret", stack_before, "return (halt)".to_string());
+            return Ok(self.trace(pc, "ret", stack_before, "return (halt)".to_string()));
         }
 
         if matches!(opcode_byte, OP_BR | OP_BRFALSE | OP_BRTRUE) {
@@ -837,7 +1066,13 @@ impl CLRSimulator {
 
     /// Build a trace for the current step (the `stack_after`/`locals_snapshot`
     /// are captured from the post-mutation simulator state).
-    fn trace(&self, pc: usize, opcode: &str, stack_before: Vec<Option<Value>>, description: String) -> CLRTrace {
+    fn trace(
+        &self,
+        pc: usize,
+        opcode: &str,
+        stack_before: Vec<Option<Value>>,
+        description: String,
+    ) -> CLRTrace {
         CLRTrace {
             pc,
             opcode: opcode.to_string(),
@@ -870,25 +1105,38 @@ impl CLRSimulator {
         }
     }
 
-    fn do_ldloc(&mut self, pc: usize, slot: usize, width: usize, stack_before: Vec<Option<Value>>) -> CLRTrace {
+    fn do_ldloc(
+        &mut self,
+        pc: usize,
+        slot: usize,
+        width: usize,
+        stack_before: Vec<Option<Value>>,
+    ) -> CLRTrace {
         let val = self.locals[slot].unwrap_or_else(|| panic!("Local {slot} uninitialized"));
         self.stack.push(Some(val));
         self.pc += width;
         self.trace(pc, &format!("ldloc.{slot}"), stack_before, format!("push locals[{slot}] = {val}"))
     }
 
-    fn do_stloc(&mut self, pc: usize, slot: usize, width: usize, stack_before: Vec<Option<Value>>) -> CLRTrace {
-        let val = self.pop();
-        self.locals[slot] = val;
+    fn do_stloc(&mut self, pc: usize, slot: usize, width: usize, stack_before: Vec<Option<Value>>) -> Result<CLRTrace, ClrError> {
+        // Fail-closed tightening: storing an uninitialised slot used to be
+        // silently accepted (the `None` flowed into the local). Presence is
+        // now required, like every other stack consumer.
+        let val = self.try_pop("stloc")?;
+        self.locals[slot] = Some(val);
         self.pc += width;
-        let desc = match val {
-            Some(v) => format!("pop {v}"),
-            None => "pop (empty)".to_string(),
-        };
-        self.trace(pc, &format!("stloc.{slot}"), stack_before, format!("{desc}, store in locals[{slot}]"))
+        Ok(self.trace(
+            pc,
+            &format!("stloc.{slot}"),
+            stack_before,
+            format!("pop {val}, store in locals[{slot}]"),
+        ))
     }
 
-    fn execute_two_byte_opcode(&mut self, stack_before: Vec<Option<Value>>) -> CLRTrace {
+    fn execute_two_byte_opcode(
+        &mut self,
+        stack_before: Vec<Option<Value>>,
+    ) -> Result<CLRTrace, ClrError> {
         let pc = self.pc;
         let second_byte = self.bytecode[pc + 1];
         // Comparisons are reference-aware: McCarthy `pair?`/`is_null` compare a
@@ -898,11 +1146,14 @@ impl CLRSimulator {
         // Atoms remain their integer value (this never collides: an atom that
         // happens to be 0/1 is only ever compared with `equal?`, which unboxes
         // both sides to genuine ints first).
-        let b = self.pop().expect("Cannot compare null");
-        let a = self.pop().expect("Cannot compare null");
+        self.require_stack(2, "compare")?;
+        let b = self.try_pop("compare")?;
+        let a = self.try_pop("compare")?;
         let (a, b) = match (a, b) {
             (Value::Int64(a), Value::Int64(b)) => (a, b),
-            (Value::Int64(_), _) | (_, Value::Int64(_)) => panic!("comparison requires matched integer widths"),
+            (Value::Int64(_), _) | (_, Value::Int64(_)) => {
+                panic!("comparison requires matched integer widths")
+            }
             (a, b) => (i64::from(a.as_cmp_int()), i64::from(b.as_cmp_int())),
         };
         let (mnemonic, op_str, result) = match second_byte {
@@ -913,16 +1164,28 @@ impl CLRSimulator {
         };
         self.stack.push(Some(Value::Int(result)));
         self.pc += 2;
-        self.trace(pc, mnemonic, stack_before, format!("pop {b} and {a}, push {result} ({a} {op_str} {b})"))
+        Ok(self.trace(
+            pc,
+            mnemonic,
+            stack_before,
+            format!("pop {b} and {a}, push {result} ({a} {op_str} {b})"),
+        ))
     }
 
-    fn execute_arithmetic<F, G>(&mut self, stack_before: Vec<Option<Value>>, mnemonic: &str, op: F, wide_op: G) -> CLRTrace
+    fn execute_arithmetic<F, G>(
+        &mut self,
+        stack_before: Vec<Option<Value>>,
+        mnemonic: &'static str,
+        op: F,
+        wide_op: G,
+    ) -> Result<CLRTrace, ClrError>
     where
         F: Fn(i32, i32) -> i32,
         G: Fn(i64, i64) -> i64,
     {
-        let b = self.pop().expect("arithmetic operand");
-        let a = self.pop().expect("arithmetic operand");
+        self.require_stack(2, mnemonic)?;
+        let b = self.try_pop(mnemonic)?;
+        let a = self.try_pop(mnemonic)?;
         let result = match (a, b) {
             (Value::Int(a), Value::Int(b)) => Value::Int(op(a, b)),
             (Value::Int64(a), Value::Int64(b)) => Value::Int64(wide_op(a, b)),
@@ -931,7 +1194,12 @@ impl CLRSimulator {
         self.stack.push(Some(result));
         let pc = self.pc;
         self.pc += 1;
-        self.trace(pc, mnemonic, stack_before, format!("pop {b} and {a}, push {result}"))
+        Ok(self.trace(
+            pc,
+            mnemonic,
+            stack_before,
+            format!("pop {b} and {a}, push {result}"),
+        ))
     }
 
     /// Decode and validate before consuming a condition. A failed branch must
@@ -941,45 +1209,55 @@ impl CLRSimulator {
         &mut self,
         stack_before: Vec<Option<Value>>,
         opcode: u8,
-    ) -> CLRTrace {
+    ) -> Result<CLRTrace, ClrError> {
         let pc = self.pc;
         let mnemonic = match opcode {
             OP_BR => "br",
             OP_BRFALSE => "brfalse",
             _ => "brtrue",
         };
-        let next_pc = pc.checked_add(5)
+        let next_pc = pc
+            .checked_add(5)
             .filter(|&end| end <= self.bytecode.len())
             .unwrap_or_else(|| panic!("Truncated operand on {mnemonic} at PC={pc}"));
         let raw = i32::from_le_bytes(self.bytecode[pc + 1..next_pc].try_into().unwrap());
         // i128 holds every usize plus every i32 displacement without wrapping,
         // including negative destinations which must not become large indices.
         let target = next_pc as i128 + i128::from(raw);
-        assert!(target >= 0 && target < self.bytecode.len() as i128,
-            "Invalid target on {mnemonic} at PC={pc}");
+        assert!(
+            target >= 0 && target < self.bytecode.len() as i128,
+            "Invalid target on {mnemonic} at PC={pc}"
+        );
         let take = if opcode == OP_BR {
             true
         } else {
-            let value = self.stack.last().copied().flatten()
-                .unwrap_or_else(|| panic!("Missing stack operand on {mnemonic} at PC={pc}"));
+            let value = self.try_peek(mnemonic)?;
             let truthy = value.is_truthy();
-            if opcode == OP_BRFALSE { !truthy } else { truthy }
+            if opcode == OP_BRFALSE {
+                !truthy
+            } else {
+                truthy
+            }
         };
         if opcode != OP_BR {
             self.stack.pop();
         }
         self.pc = if take { target as usize } else { next_pc };
-        self.trace(pc, mnemonic, stack_before,
-            format!("branch taken={take}, next PC={} (offset {raw})", self.pc))
+        Ok(self.trace(
+            pc,
+            mnemonic,
+            stack_before,
+            format!("branch taken={take}, next PC={} (offset {raw})", self.pc),
+        ))
     }
 
     fn execute_branch_s(
         &mut self,
         stack_before: Vec<Option<Value>>,
-        mnemonic: &str,
+        mnemonic: &'static str,
         always: bool,
         take_if_zero: bool,
-    ) -> CLRTrace {
+    ) -> Result<CLRTrace, ClrError> {
         let pc = self.pc;
         let raw = self.bytecode[pc + 1] as i8;
         let next_pc = pc + 2;
@@ -987,33 +1265,59 @@ impl CLRSimulator {
 
         if always {
             self.pc = target;
-            return self.trace(pc, mnemonic, stack_before, format!("branch to PC={target} (offset {})", raw as i32));
+            return Ok(self.trace(
+                pc,
+                mnemonic,
+                stack_before,
+                format!("branch to PC={target} (offset {})", raw as i32),
+            ));
         }
 
-        let val = self.pop().expect("Stack underflow on branch");
+        let val = self.try_pop(mnemonic)?;
         let truthy = val.is_truthy();
         let should_branch = if take_if_zero { !truthy } else { truthy };
         let desc_val = format!("{val}");
 
         if should_branch {
             self.pc = target;
-            self.trace(pc, mnemonic, stack_before, format!("pop {desc_val}, branch taken to PC={target}"))
+            Ok(self.trace(
+                pc,
+                mnemonic,
+                stack_before,
+                format!("pop {desc_val}, branch taken to PC={target}"),
+            ))
         } else {
             self.pc = next_pc;
-            self.trace(pc, mnemonic, stack_before, format!("pop {desc_val}, branch not taken"))
+            Ok(self.trace(
+                pc,
+                mnemonic,
+                stack_before,
+                format!("pop {desc_val}, branch not taken"),
+            ))
         }
     }
 
     /// Run until halt or max_steps reached.
+    ///
+    /// Legacy panicking entry point: delegates to [`Self::try_run`].
+    /// New code should call `try_run` and handle [`ClrError`].
     pub fn run(&mut self, max_steps: usize) -> Vec<CLRTrace> {
+        self.try_run(max_steps).expect("CLR run failed")
+    }
+
+    /// Run until halt or max_steps reached, refusing guest faults as
+    /// [`ClrError`] instead of panicking. The traces completed before the
+    /// refusal are discarded with the error; a refusal leaves the machine
+    /// in the pre-step state, so callers can inspect `pc` and the stack.
+    pub fn try_run(&mut self, max_steps: usize) -> Result<Vec<CLRTrace>, ClrError> {
         let mut traces = Vec::new();
         for _ in 0..max_steps {
             if self.halted {
                 break;
             }
-            traces.push(self.step());
+            traces.push(self.try_step()?);
         }
-        traces
+        Ok(traces)
     }
 }
 
@@ -1155,7 +1459,11 @@ mod tests {
         ]);
         sim.load(&prog, 16);
         sim.run(100);
-        assert_eq!(sim.stack.last(), Some(&Some(Value::Int(7))), "arr[0] should be 7");
+        assert_eq!(
+            sim.stack.last(),
+            Some(&Some(Value::Int(7))),
+            "arr[0] should be 7"
+        );
     }
 
     /// `ldnull` pushes a null reference, and `brfalse.s` treats it as falsy.
@@ -1164,7 +1472,11 @@ mod tests {
         let mut sim = CLRSimulator::new();
         sim.load(&[OP_LDNULL], 0);
         sim.step();
-        assert_eq!(sim.stack[0], Some(Value::Ref(None)), "ldnull pushes a null ref");
+        assert_eq!(
+            sim.stack[0],
+            Some(Value::Ref(None)),
+            "ldnull pushes a null ref"
+        );
     }
 
     /// Halted simulator should panic on step.
@@ -1217,7 +1529,10 @@ mod tests {
             if table == 0x0A {
                 assert!(message.contains("unsupported MemberRef token"), "{message}");
             } else {
-                assert!(message.contains("unsupported call token table"), "{message}");
+                assert!(
+                    message.contains("unsupported call token table"),
+                    "{message}"
+                );
             }
             assert_eq!(sim.pc, 0);
             assert_eq!(sim.cur_method, 0);
@@ -1232,8 +1547,10 @@ mod tests {
 
     #[test]
     fn invalid_methoddef_ordinals_remain_errors() {
-        for (token, expected) in [(0x0600_0000, "invalid MethodDef token"),
-                                   (0x0600_0003, "no method for token")] {
+        for (token, expected) in [
+            (0x0600_0000, "invalid MethodDef token"),
+            (0x0600_0003, "no method for token"),
+        ] {
             let mut sim = call_probe(token);
             let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sim.step()))
                 .expect_err("invalid ordinal must refuse");
