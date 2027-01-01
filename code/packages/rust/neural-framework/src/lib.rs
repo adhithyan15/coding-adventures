@@ -19,6 +19,8 @@ pub const MAX_STEP: u64 = (1 << 53) - 1;
 /// The text transport is bounded; the owned-record API has no text envelope.
 pub const MAX_CHECKPOINT_BYTES: usize = 4 * 1024 * 1024;
 
+pub mod adamw_page;
+
 /// Closed, input-free errors. No checkpoint bytes or dataset values leak here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -565,5 +567,3 @@ fn json_vector_value(value: &[f64]) -> JsonValue {
 fn json_grid_value(value: &Grid) -> JsonValue {
     JsonValue::Array(value.iter().map(|row| json_vector_value(row)).collect())
 }
-
-pub mod adamw_page;

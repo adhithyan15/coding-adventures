@@ -310,3 +310,23 @@ fn bounded_oracle_and_partition_law() {
         assert_eq!(old.map(bits), expected, "split page {trial}");
     }
 }
+
+#[test]
+fn typed_errors_have_distinct_static_diagnostics() {
+    let errors = [
+        (AdamWError::Shape, "AdamW page and gradient lengths differ"),
+        (
+            AdamWError::Scalars,
+            "AdamW step scalars are outside the admitted domain",
+        ),
+        (
+            AdamWError::Arithmetic,
+            "AdamW page has invalid input or arithmetic",
+        ),
+    ];
+    for (error, expected) in errors {
+        let reported: &dyn std::error::Error = &error;
+        assert_eq!(reported.to_string(), expected);
+        assert!(reported.source().is_none());
+    }
+}
