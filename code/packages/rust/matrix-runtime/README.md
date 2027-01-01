@@ -132,6 +132,12 @@ cleanup. An error identifies the first failed stage and any unresolved
 reservations by executor and buffer ID. The callback must report every
 successful allocation or recover it before reporting a failure.
 
+For an allocation immediately followed by a compute into that destination,
+the endpoint initially reserves one byte for its buffer ID. The dispatch
+packet then installs the full extent before computation. Constant copies,
+graph inputs, and transfer destinations have their full storage before
+upload. Logical admission still charges the planned tensor extents.
+
 ## Testing
 
 ```

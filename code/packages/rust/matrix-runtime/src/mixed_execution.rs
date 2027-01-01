@@ -282,7 +282,23 @@ impl<'a, F: FnMut(ExecutorId, Request) -> Reply> Runner<'a, F> {
                 }
             }
             if let PlacedOp::Alloc { residency, bytes } = step {
-                self.reserve(*residency, *bytes)?;
+                // The compute packet installs the full output extent before
+                // running the producer. That destination only needs an ID
+                // now. Host uploads to constants and transfer destinations
+                // need their full backing as soon as they are reserved.
+                let reserved_bytes = match self.plan.ops.get(index + 1) {
+                    Some(PlacedOp::Compute { op, .. })
+                        if !matches!(op, Op::Const { .. })
+                            && self
+                                .plan
+                                .tensor(op.output())
+                                .is_some_and(|tensor| tensor.residency == *residency) =>
+                    {
+                        1
+                    }
+                    _ => *bytes,
+                };
+                self.reserve(*residency, reserved_bytes)?;
                 continue;
             }
             self.dispatch(device.take(), &mut packet)?;
