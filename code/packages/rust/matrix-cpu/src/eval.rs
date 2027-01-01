@@ -1113,3 +1113,7 @@ mod tests {
         assert_eq!(read_f32_vec(&re_odd, 4), vec![1.0, 3.0, 5.0, 7.0]);
     }
 }
+
+#[cfg(test)]
+#[path = "eval_layout_tests.rs"]
+mod layout_tests;
