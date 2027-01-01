@@ -1223,3 +1223,7 @@ mod tests {
 #[cfg(test)]
 #[path = "eval_layout_tests.rs"]
 mod layout_tests;
+
+#[cfg(test)]
+#[path = "eval_transpose_words_tests.rs"]
+mod eval_transpose_words_tests;
