@@ -106,7 +106,7 @@ aggregate `CHANGELOG.md`. The graph-specific tracked-aggregate refusal now
 activates for each path only when its own `CHANGELOG.d/_meta.md` is tracked.
 The existing non-graph refusal remains unconditional. The index check fails
 closed on Git errors other than an absent path. A committed Linux replay,
-`python3 code/scripts/tests/test_graph_changelog_guard.py -q`, exercises all
+`python3 code/packages/typescript/human-language-data/tests/test_graph_changelog_guard.py -q`, exercises all
 seven paths before and after conversion, reintroduced aggregates, cross-path
 isolation, and Git failure; its five test methods passed. The existing
 line-continuation assertion excludes only these seven conditional paths and
@@ -123,6 +123,10 @@ packages, with eight affected, `force=false`, and only `contracts-adj-stdlib`
 and `human-language-corpus` selected among special CI jobs; all optional
 build-tool port jobs were false. Plan JSON SHA-256 is
 `ff8123efc38f509e8cae980486353949dfd11720b09f21f7d37fab00b57e2feb`.
+That first plan also selected unrelated `contracts-adj-stdlib` because the
+replay initially lived under the gate registry's broad `code/scripts/tests/**`
+path. It was moved into the human-language-data package; the final plan is
+recorded below.
 
 A disposable guard-plus-Elixir tree `70c5e69aa147f82279afc1a75e635bd72ad18dde`
 passed the compiled global doc-shard check and full Vitest 1,052/1,052.

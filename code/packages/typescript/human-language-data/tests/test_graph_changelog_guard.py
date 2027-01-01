@@ -1,6 +1,6 @@
 """Replay the Books graph aggregate guard against real Git indexes on Linux.
 
-Run: python3 code/scripts/tests/test_graph_changelog_guard.py -q
+Run: python3 code/packages/typescript/human-language-data/tests/test_graph_changelog_guard.py -q
 
 The extracted Bash is the existing workflow step, not a second implementation
 of its decision. A temporary repository supplies the three migration states.
@@ -14,7 +14,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 WORKFLOW = ROOT / ".github/workflows/human-languages-books.yml"
 LANGUAGES = ("csharp", "ruby", "kotlin", "c", "dart", "ocaml", "elixir")
 
