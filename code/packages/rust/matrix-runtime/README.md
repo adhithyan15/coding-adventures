@@ -10,6 +10,15 @@ G05 GPU-runtime simulator).  See:
 - [`code/specs/MX04-compute-runtime.md`](../../specs/MX04-compute-runtime.md) — contract
 - [`code/specs/MX00-matrix-execution-overview.md`](../../specs/MX00-matrix-execution-overview.md) — architecture
 
+## Resident F32 affine stages
+
+`resident_f32_affine::ResidentF32AffinePlan` runs a matrix product and
+same-shape bias add on one caller-selected endpoint. Both stages share the
+intermediate buffer ID. The only readback is the final candidate after both
+matching acknowledgements. Reserve the buffers on the endpoint first and
+keep publication outside staging. See the
+[resident affine contract](../../../specs/MX04-resident-f32-affine.md).
+
 ## What this crate does
 
 Lowers `matrix_ir::Graph` to `compute_ir::ComputeGraph` by routing each
@@ -29,15 +38,6 @@ The planner is a four-pass algorithm:
    input's residency doesn't match its consumer's executor.
 4. **Lifetime annotation** — `Alloc` before first use, `Free` after
    last use.
-
-### Resident F32 affine stages
-
-`resident_f32_affine::ResidentF32AffinePlan` runs a matrix product and
-same-shape bias add on one caller-selected endpoint. Both stages share the
-intermediate buffer ID. The only readback is the final candidate after both
-matching acknowledgements. Reserve the buffers on the endpoint first and
-keep publication outside staging. See the
-[resident affine contract](../../../specs/MX04-resident-f32-affine.md).
 
 ## Worked example
 
