@@ -1330,6 +1330,23 @@ fn emit_method(
         lang83_labels += 1;
         format!("'{lang83_prefix}{lang83_labels}'")
     };
+    // P0 #24487: whether the next instruction is reachable. A `ret`,
+    // `ret_void`, `trap` (`throw`), or unconditional `jmp` ends the
+    // block; a `label` reopens it. A `jmp` emitted while unreachable is
+    // dead — and when its target is the trailing merge label it points
+    // past the last instruction, which CoreCLR rejects
+    // (`InvalidProgramException`). The dead jump is skipped exactly the
+    // way iir-to-llvm and iir-to-jvm-class-file skip it.
+    //
+    // `targeted` collects the destinations of *live* branches (a skipped
+    // dead `jmp` registers nothing, and a dead conditional's target is
+    // not live through it). `trailing_fallthrough` remembers the
+    // fall-through liveness from before the last-processed label
+    // reopened the block; the end-of-method check reads it only when
+    // the final instruction is a label, so the last write wins.
+    let mut reachable = true;
+    let mut targeted: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut trailing_fallthrough = true;
     for instr in &f.instructions {
         match instr.op.as_str() {
             // ── LANG83 PR1b: `trap "<kind>"` ────────────────────────────────
@@ -1350,6 +1367,8 @@ fn emit_method(
                     }
                 };
                 emit_lang83_trap(il, &f.name, kind)?;
+                // `throw` terminates the block like a return.
+                reachable = false;
             }
             // ── LANG83 PR1b: `i64_div_floor` / `i64_mod_floor` ───────────────
             //
@@ -2105,6 +2124,9 @@ fn emit_method(
                 load_var(il, &regs, src)?;
                 emit_width_conv(il, src_ty, ret_ty);
                 let _ = writeln!(il, "    ret");
+                // A return terminates the block: anything after it runs
+                // only via a label jump.
+                reachable = false;
             }
             // ret_void → a bare `ret` with nothing on the stack (the method's
             // CIL signature is `void`, see `cil_ret_type`).  Oct's void
@@ -2132,6 +2154,7 @@ fn emit_method(
                     let _ = writeln!(il, "    ldc.i4.0");
                 }
                 let _ = writeln!(il, "    ret");
+                reachable = false;
             }
             // alloc <dest> : ref<LispyPair>  →  a fresh 2-element System.Object[]
             //   ldc.i4.2; newarr [System.Runtime]System.Object; st<dest>
@@ -2472,16 +2495,34 @@ fn emit_method(
             "label" => {
                 let name = checked_label(f, var_src(f, instr, 0, "label")?)?;
                 let _ = writeln!(il, "  {name}:");
+                // Labels are jump targets: control resumes here — but
+                // only through a live edge (fall-through or a live
+                // branch), which the end-of-method check reconstructs
+                // from `trailing_fallthrough` and `targeted`.
+                trailing_fallthrough = reachable;
+                reachable = true;
             }
             // jmp <label>  →  br <label>
             "jmp" => {
                 let label = checked_label(f, var_src(f, instr, 0, "jmp")?)?;
+                // A `jmp` after a terminator is dead: the block is
+                // already closed, and emitting it risks a branch past
+                // the last instruction. Skipping is semantics-preserving
+                // — unreachable stays unreachable.
+                if !reachable {
+                    continue;
+                }
+                targeted.insert(label.clone());
                 let _ = writeln!(il, "    br {label}");
+                reachable = false;
             }
             // jmp_if_false <cond>, <label>  →  ld<cond>; brfalse <label>
             "jmp_if_false" => {
                 let cond = var_src(f, instr, 0, "jmp_if_false")?;
                 let label = checked_label(f, var_src(f, instr, 1, "jmp_if_false")?)?;
+                if reachable {
+                    targeted.insert(label.clone());
+                }
                 load_var(il, &regs, cond)?;
                 let _ = writeln!(il, "    brfalse {label}");
             }
@@ -2489,6 +2530,9 @@ fn emit_method(
             "jmp_if_true" => {
                 let cond = var_src(f, instr, 0, "jmp_if_true")?;
                 let label = checked_label(f, var_src(f, instr, 1, "jmp_if_true")?)?;
+                if reachable {
+                    targeted.insert(label.clone());
+                }
                 load_var(il, &regs, cond)?;
                 let _ = writeln!(il, "    brtrue {label}");
             }
@@ -2896,6 +2940,34 @@ fn emit_method(
                     function: f.name.clone(),
                     op: other.to_string(),
                 })
+            }
+        }
+    }
+
+    // P0 #24487: a trailing `label` marks the end of the code. It is
+    // live only through a live edge — fall-through (`trailing_fallthrough`,
+    // the liveness from before the label reopened the block) or a live
+    // branch (`targeted`; a skipped dead `br` registers nothing). A dead
+    // trailing label (both branches returned above) emits zero bytes and
+    // the method still ends with its terminator: nothing to do, and no
+    // `nop` — a trailing `nop` would let control fall off the method,
+    // which CoreCLR rejects just as loudly. A live one is arrived at: a
+    // `void` method closes with an explicit `ret`, while a value method
+    // is missing a return on some path — malformed IIR that fails here,
+    // not as an `InvalidProgramException` at run time.
+    if let Some(last) = f.instructions.last().filter(|i| i.op == "label") {
+        let name = match last.srcs.first() {
+            Some(Operand::Var(n)) => checked_label(f, n)?,
+            _ => String::new(),
+        };
+        if trailing_fallthrough || targeted.contains(&name) {
+            if ret_ty == "void" {
+                let _ = writeln!(il, "    ret");
+            } else {
+                return Err(IIRClrError::InvalidOperand {
+                    function: f.name.clone(),
+                    detail: "trailing label is reachable but the function promises a return (missing return)".into(),
+                });
             }
         }
     }
