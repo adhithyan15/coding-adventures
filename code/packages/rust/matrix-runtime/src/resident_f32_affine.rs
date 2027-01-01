@@ -318,6 +318,36 @@ mod tests {
     }
 
     #[test]
+    fn generated_shapes_match_an_independent_wide_extent_check() {
+        let mut state = 0x817c_9d2f_42b7_1aa5_u64;
+        let mut dimension = |mask| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 32) as u32 & mask
+        };
+        let profile = BackendProfile {
+            max_dim: u32::MAX,
+            ..matrix_cpu::profile()
+        };
+        for sample in 0..4_096 {
+            let mask = [0xff, 0xfff, u32::MAX][sample % 3];
+            let shape = ResidentF32AffineShape {
+                rows: dimension(mask),
+                inner: dimension(mask),
+                columns: dimension(mask),
+            };
+            let rows = u128::from(shape.rows);
+            let inner = u128::from(shape.inner);
+            let columns = u128::from(shape.columns);
+            let valid = [rows * inner, inner * columns, rows * columns]
+                .into_iter()
+                .all(|elements| (1..=4_194_304).contains(&elements));
+            assert_eq!(build(&profile, shape, BUFFERS).is_ok(), valid, "{shape:?}");
+        }
+    }
+
+    #[test]
     fn validates_each_reply_and_stops_at_the_first_failure() {
         use ResidentF32AffineError::{
             AddAcknowledgment, MatMulAcknowledgment, OutputReadback, ReusedJobId,
