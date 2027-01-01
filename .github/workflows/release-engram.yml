@@ -72,6 +72,8 @@ on:
       # first surfaces when a release is dispatched.
       - code/packages/rust/mosaic-emit-xaml/**
       - code/packages/rust/engram-capi/**
+      - code/scripts/ci/install_flutter.py
+      - code/scripts/tests/test_install_flutter.py
   workflow_dispatch:
     inputs:
       version:
@@ -922,14 +924,17 @@ jobs:
           unzip -q -o "$smoke_dir/smoke.zip" -d "$smoke_dir/output"
           cmp "$smoke_dir/source/sentinel.txt" "$smoke_dir/output/sentinel.txt"
 
+      # Flutter from our own script, not a third-party action: the exact
+      # version ci.yml and visicalc.yml test (3.44.0), refused unless its
+      # SHA-256 matches. A release does not build with whatever the stable
+      # channel moved to since.
       - name: Set up Flutter
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          # Pinned, as ci.yml, release-task-app.yml and visicalc.yml are: a
-          # release builds with the Flutter every other lane tests, not
-          # whatever the stable channel moved to since (3.47.6 by 10-04).
-          flutter-version: '3.44.0'
-          channel: stable
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then python=python; else python=python3; fi
+          "$python" -I code/scripts/ci/install_flutter.py
 
       - name: Set up Python
         uses: actions/setup-python@v7

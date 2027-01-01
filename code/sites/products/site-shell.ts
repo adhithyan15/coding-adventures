@@ -168,9 +168,19 @@ function inSection(path: string, section: string): boolean {
   return path === section || path.startsWith(`${section}/`);
 }
 
+/** Extract the site-relative pathname when `canonical` shares `SITE_ORIGIN`. */
+function sitePath(canonical: string): string {
+  try {
+    const parsed = new URL(canonical);
+    return parsed.origin === SITE_ORIGIN ? parsed.pathname : "";
+  } catch {
+    return "";
+  }
+}
+
 /** The links of the primary navigation; the one for the page's own section carries `aria-current="page"`. */
 export function navLinks(canonical: string): string {
-  const path = canonical.startsWith(SITE_ORIGIN) ? canonical.slice(SITE_ORIGIN.length) : "";
+  const path = sitePath(canonical);
   return NAV_ITEMS.map(item => `<a href="${attr(item.href)}"${item.section !== null && inSection(path, item.section) ? ' aria-current="page"' : ""}>${html(item.label)}</a>`).join("");
 }
 

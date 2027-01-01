@@ -151,6 +151,51 @@ adds stale output `0x1b` to the independent final frame must be rejected at
 the `output` field. This is another finite in-process recovery test and does
 not add production hooks or claim physical I/O behavior.
 
+A terminal-input schedule checks input exhaustion, transactional run rollback,
+committed step boundaries, and refill behavior on both public simulators. Cross
+all 32 tape codes `c` in 0–31 with `(address, base)` values `(100, 0x34560)`,
+`(100, 0x14560)`, and `(101, 0x14560)`, for 96 cases. The initial destination
+word is `base + (31 - c)`. Restore a complete literal frame at SCR 1022 with a
+two-word loaded extent: both memory[1022] and memory[1023] hold the short I
+order `0x8000 + 2*address`, the tape is `[c]` at cursor zero, and destination
+memory contains that initial word. Seed all memory cells and the nonzero
+register and peripheral fields with legal sentinels; set the cursor to zero,
+halted to false, and the loaded extent to 1022/2. The independent frame
+constructor records every field exactly.
+
+First call `run(2)`. The first I can consume the only tape code, but the second
+I exhausts the tape. The run must return `InputExhausted` and roll back to the
+entire entry frame. From that reinstated entry frame, one direct `step()` must
+succeed with the
+literal trace `1022 → 1023`, raw I order, address, short length, mnemonic `I`,
+description `I <address>F`, and I/O code `c`. Its full post-frame has
+memory[address] equal to `base + c`, cursor one, SCR 1023, and the fetched raw
+order in the order tank. The multiplicand is the low 17 bits of the pre-write
+destination word shifted left 28 and packed into three big-endian 15-bit
+digits; all other fields are preserved.
+
+Calling `step()` again before refill must return `InputExhausted` with the full
+committed frame unchanged. `set_input([31 - c])` must change only the tape and
+rewind its cursor. A final `step()` at SCR 1023 has available input but cannot
+retire because advancing sequence control would overflow. It must return
+`SequenceControlOverflow` and leave the complete post-refill frame unchanged,
+including its input cursor and destination word. Since the refill code differs
+from `c` in every case, the negative control for a leaked refill write is
+discriminating.
+
+Use the same full-frame/result comparator for the 96 paired cases and named
+wrong-frame controls: a consumed cursor after a failed terminal I, a leaked
+destination write after run rollback, a leaked refill write after terminal
+overflow, reporting sequence overflow instead of input exhaustion when the
+terminal I has no tape byte, and a dropped even-cell sandwich bit at address
+100. Mutate one field at a time so each control localizes its own fault. The
+refill code differs from `c` in every
+case, so a terminal write leak is visible in the destination cell. Report
+counts per engine: 96 successful first steps, 96 `run(2)` input-exhaustion
+errors, 96 direct-step input-exhaustion errors, and 96 terminal sequence
+overflows. These are finite lifecycle and rollback checks in the public
+software simulators, not claims about paper-tape hardware.
+
 A deterministic recovery scenario uses a small synthetic input/output program.
 It tries malformed inputs at instruction boundaries, exhausts a run budget
 after speculative tape and teleprinter effects, and retries a tape read after

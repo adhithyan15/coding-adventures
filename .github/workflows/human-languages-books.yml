@@ -147,6 +147,7 @@ jobs:
               'code/packages/typescript/parser/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
+              'code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.d/*.md'
               'code/packages/csharp/graph/CHANGELOG.d/*.md'
               'code/packages/ruby/graph/CHANGELOG.d/*.md'
               'code/packages/kotlin/graph/CHANGELOG.d/*.md'
@@ -176,6 +177,7 @@ jobs:
               'code/packages/rust/jit-core/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
+              'code/packages/rust/nib-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
@@ -402,13 +404,7 @@ jobs:
             code/packages/typescript/parser/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/go/storage-lsm-run-store/CHANGELOG.md \
-            code/packages/csharp/graph/CHANGELOG.md \
-            code/packages/ruby/graph/CHANGELOG.md \
-            code/packages/kotlin/graph/CHANGELOG.md \
-            code/packages/c/graph/CHANGELOG.md \
-            code/packages/dart/graph/CHANGELOG.md \
-            code/packages/ocaml/graph/CHANGELOG.md \
-            code/packages/elixir/graph/CHANGELOG.md \
+            code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
@@ -431,6 +427,7 @@ jobs:
             code/packages/rust/jit-core/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
+            code/packages/rust/nib-iir-compiler/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
             code/packages/rust/wasm-conformance/CHANGELOG.md \
             code/packages/rust/diagram-ir/CHANGELOG.md \
@@ -575,6 +572,41 @@ jobs:
             code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
             code/packages/python/storage-sqlite/CHANGELOG.md \
             CHANGELOG.md)
+          # These graph migrations are queued separately. A still-tracked
+          # monolith is allowed until its own shard metadata enters the index;
+          # after that, re-tracking the aggregate is the same error as above.
+          graph_pending_monoliths=(
+            code/packages/csharp/graph/CHANGELOG.md
+            code/packages/ruby/graph/CHANGELOG.md
+            code/packages/kotlin/graph/CHANGELOG.md
+            code/packages/c/graph/CHANGELOG.md
+            code/packages/dart/graph/CHANGELOG.md
+            code/packages/ocaml/graph/CHANGELOG.md
+            code/packages/elixir/graph/CHANGELOG.md
+          )
+          for monolith in "${graph_pending_monoliths[@]}"; do
+            shard_meta="${monolith%CHANGELOG.md}CHANGELOG.d/_meta.md"
+            if git ls-files --error-unmatch -- "$shard_meta" >/dev/null 2>&1; then
+              if git ls-files --error-unmatch -- "$monolith" >/dev/null 2>&1; then
+                if [ -n "$tracked_doc_monoliths" ]; then
+                  tracked_doc_monoliths+=$'\n'
+                fi
+                tracked_doc_monoliths+="$monolith"
+              else
+                status=$?
+                if [ "$status" -ne 1 ]; then
+                  echo "::error::Could not check tracked graph aggregate: $monolith"
+                  exit 1
+                fi
+              fi
+            else
+              status=$?
+              if [ "$status" -ne 1 ]; then
+                echo "::error::Could not check graph shard metadata: $shard_meta"
+                exit 1
+              fi
+            fi
+          done
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"
             printf '%s\n' "$tracked_doc_monoliths"

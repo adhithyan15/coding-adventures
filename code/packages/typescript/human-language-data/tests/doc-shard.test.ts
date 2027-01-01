@@ -177,6 +177,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
+  "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md": 0,
   // Reviewed graph migrations (#24451): each must retain its measured shards.
   "code/packages/csharp/graph/CHANGELOG.md": 2,
   "code/packages/ruby/graph/CHANGELOG.md": 2,
@@ -1671,6 +1672,45 @@ describe("the append-only deletion guard covers every plan", () => {
     expect(missing).toEqual([]);
   });
 
+  it("registers exactly one intent-journal plan with its explicit zero floor", () => {
+    const path = "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md";
+    const plans = DOC_SHARD_PLANS.filter((plan) => plan.path === path);
+
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toEqual({
+      path,
+      headingLevel: 2,
+      newestFirst: true,
+      entryShape: "bullet",
+    });
+    const floor = SMALL_DOCUMENT_FLOORS[path];
+    expect(floor).toBe(0);
+
+    const emptyEntries = splitDocument(
+      "## Unreleased\n\n",
+      plans[0]!.entryShape,
+    ).sections.length;
+    expect(emptyEntries).toBe(0);
+    expect(emptyEntries).not.toBeGreaterThan(floor);
+
+    const oneEntry = splitDocument(
+      "## Unreleased\n\n- entry\n",
+      plans[0]!.entryShape,
+    ).sections.length;
+    expect(oneEntry).toBe(1);
+    expect(oneEntry).toBeGreaterThan(floor);
+  });
+
+  it("registers both intent-journal paths in Books guards exactly once", () => {
+    const text = workflow();
+    const shardGlob = "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.d/*.md";
+    const aggregate = "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md";
+    const activeLines = text.split("\n");
+
+    expect(activeLines.filter((line) => line.includes(shardGlob))).toHaveLength(1);
+    expect(activeLines.filter((line) => line.includes(aggregate))).toHaveLength(1);
+  });
+
   it("registers each Store path in both Books guards exactly once", () => {
     const text = workflow();
     const storeGlob = "code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md";
@@ -1679,6 +1719,29 @@ describe("the append-only deletion guard covers every plan", () => {
 
     expect(activeLines.filter((line) => line.includes(storeGlob))).toHaveLength(1);
     expect(activeLines.filter((line) => line.includes(storeAggregate))).toHaveLength(1);
+  });
+
+  it("activates each pending graph aggregate guard only with its own shard metadata", () => {
+    const text = workflow();
+    const unconditionalStart = text.indexOf("tracked_doc_monoliths=$(git ls-files --");
+    const pendingStart = text.indexOf("graph_pending_monoliths=(", unconditionalStart);
+    const pendingEnd = text.indexOf('if [ -n "$tracked_doc_monoliths" ]; then\n            echo', pendingStart);
+    expect(unconditionalStart).toBeGreaterThan(-1);
+    expect(pendingStart).toBeGreaterThan(unconditionalStart);
+    expect(pendingEnd).toBeGreaterThan(pendingStart);
+
+    const unconditional = text.slice(unconditionalStart, pendingStart);
+    const pending = text.slice(pendingStart, pendingEnd);
+    for (const language of ["csharp", "ruby", "kotlin", "c", "dart", "ocaml", "elixir"]) {
+      const path = `code/packages/${language}/graph/CHANGELOG.md`;
+      expect(hasWholeEntry(unconditional, path)).toBe(false);
+      expect(pending.split("\n").filter((line) => line.trim() === path)).toHaveLength(1);
+    }
+
+    expect(pending).toContain('shard_meta="${monolith%CHANGELOG.md}CHANGELOG.d/_meta.md"');
+    expect(pending).toContain('git ls-files --error-unmatch -- "$shard_meta"');
+    expect(pending).toContain('git ls-files --error-unmatch -- "$monolith"');
+    expect(pending.match(/if \[ "\$status" -ne 1 \]; then/g)).toHaveLength(2);
   });
 
   it("keeps mutable planning owners outside the append-only deletion guard", () => {

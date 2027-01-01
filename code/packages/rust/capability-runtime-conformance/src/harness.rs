@@ -496,19 +496,19 @@ mod linux {
         /// Run the child with an exactly specified environment.
         fn run(
             &self,
-            nonce: &str,
+            run_token: &str,
             enforce: bool,
             sabotage: Option<&str>,
             env: &[(&str, &str)],
             observe: bool,
         ) -> std::io::Result<RunOutcome> {
             let mode = if enforce { "enforce" } else { "observe-only" };
-            let mut child_args: Vec<String> = vec!["--rcg-child".into(), nonce.into(), mode.into()];
+            let mut child_args: Vec<String> = vec!["--rcg-child".into(), run_token.into(), mode.into()];
             if let Some(name) = sabotage {
                 child_args.push("--rcg-sabotage".into());
                 child_args.push(name.into());
             }
-            let trace_path = self.scratch.join(format!("trace-{nonce}.txt"));
+            let trace_path = self.scratch.join(format!("trace-{run_token}.txt"));
             let mut command = match (&self.strace, observe) {
                 (Some(strace), true) => {
                     let mut c = Command::new(strace);

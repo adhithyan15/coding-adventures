@@ -34,7 +34,11 @@ SAFE_DESCRIPTOR_OPEN = (
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})([^`]*)$")
 MERMAID = re.compile(r"^\s*(`{3,}|~{3,})\s*mermaid\s*$", re.IGNORECASE)
 COMMENT_PREFIX = re.compile(r"^\s*(?://+|#+|\*+|--+|%+|;+|//!|///)\s?")
-ARROW_RE = re.compile(r"(?:--?>|<--?|[↔↕↖↗↘↙←→↑↓⇐⇒⇑⇓➜➝➞])")
+UNICODE_ARROW_RE = re.compile(r"[↔↕↖↗↘↙←→↑↓⇐⇒⇑⇓➜➝➞]")
+
+
+def has_arrow_token(line: str) -> bool:
+    return "->" in line or "<-" in line or bool(UNICODE_ARROW_RE.search(line))
 TRANSCRIPT = re.compile(r"^\s*(?:[$#]\s+|λ\s*>|PS\s*>|>>>?\s+|\.\.\.\s+)")
 TABLE_SEPARATOR = re.compile(r"^\s*(?:\|?\s*:?-{3,}:?\s*\|)+\s*$")
 
@@ -119,7 +123,7 @@ def diagram_signal(lines: list[str]) -> tuple[str | None, str | None]:
     if all("|" in line for line in visible) and any(TABLE_SEPARATOR.match(line) for line in visible):
         return None, "markdown_or_ascii_table"
     chars = "".join(visible)
-    has_arrow = any(ARROW_RE.search(line) for line in visible)
+    has_arrow = any(has_arrow_token(line) for line in visible)
     unicode_box_lines = sum(any(char in "┌┐└┘├┤┬┴┼─━═║│╔╗╚╝╠╣╦╩╬╭╮╰╯╴╶╸╺" for char in line) for line in visible)
     ascii_box_lines = sum(
         line.count("+") >= 2 or line.count("|") >= 2 or bool(re.search(r"\+[-=]{2,}\+", line))

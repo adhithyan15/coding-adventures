@@ -104,11 +104,16 @@ impl Solver {
     /// As [`Solver::from_cnf`], recording **both** a DRAT proof and an LRAT
     /// proof from the start (VER11 sections 4 and 8). The formula's clauses
     /// are added in order, so the LRAT numbering is the DIMACS numbering.
-    pub fn from_cnf_with_certificates(cnf: &Cnf) -> Solver {
+    pub fn from_cnf_with_proofs(cnf: &Cnf) -> Solver {
         let mut s = Solver::new();
         s.enable_proof();
         s.enable_lrat();
         Solver::load(s, cnf)
+    }
+
+    /// Backwards-compatible alias for [`Solver::from_cnf_with_proofs`].
+    pub fn from_cnf_with_certificates(cnf: &Cnf) -> Solver {
+        Solver::from_cnf_with_proofs(cnf)
     }
 
     fn load(mut s: Solver, cnf: &Cnf) -> Solver {
