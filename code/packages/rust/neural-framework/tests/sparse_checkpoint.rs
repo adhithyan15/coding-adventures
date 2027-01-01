@@ -822,3 +822,73 @@ fn membership_handles_genesis_and_reuses_identical_roots() {
     assert!(report.memberships().all(|(_, member)| !member));
     assert!(source.0.borrow().reads.is_empty());
 }
+
+fn seal_membership_node(source: &Memory, level: u8, children: [[u8; 32]; 16]) -> [u8; 32] {
+    let mut record = b"NVNODE01".to_vec();
+    record.extend([level, 0, 0, 0, 0, 0, 0, 0]);
+    record.extend(children.into_iter().flatten());
+    let digest = coding_adventures_sha256::sha256(&record);
+    source.0.borrow_mut().objects.insert(digest, record);
+    digest
+}
+
+#[test]
+fn membership_visits_the_full_frontier_with_five_distinct_roots() {
+    let source = fixture();
+    let mut leaves = [[0; 32]; 16];
+    // Only the reference exists in this source. Membership must not read it.
+    leaves[0] = [0x36; 32];
+    for (slot, child) in leaves.iter_mut().enumerate().skip(1) {
+        *child = [slot as u8; 32];
+    }
+    let mut spine = seal_membership_node(&source, 1, leaves);
+    for level in 2..=4 {
+        let empty = seal_membership_node(&source, level - 1, [[0; 32]; 16]);
+        let mut children = [empty; 16];
+        children[0] = spine;
+        spine = seal_membership_node(&source, level, children);
+    }
+    let empty3 = seal_membership_node(&source, 3, [[0; 32]; 16]);
+    let empty4 = seal_membership_node(&source, 4, [[0; 32]; 16]);
+    let mut roots = Vec::new();
+    let mut root_digests = Vec::new();
+    for slot in 0..5 {
+        let mut last_children = [[0; 32]; 16];
+        last_children[slot] = empty3;
+        let last_node = seal_membership_node(&source, 4, last_children);
+        let mut children = [empty4; 16];
+        children[0] = spine;
+        children[15] = last_node;
+        let root = seal_membership_node(&source, 5, children);
+        root_digests.push(root);
+        edit_root(&source, |raw| raw[56..88].copy_from_slice(&root));
+        roots.push(
+            SparseCheckpoint::open(source.clone(), profile())
+                .unwrap()
+                .anchor(),
+        );
+    }
+    let reader = SparseCheckpoint::open(source.clone(), profile()).unwrap();
+    let candidates = [RecordAddress::Page(leaves[0]), RecordAddress::Node(spine)];
+    let mut scan = reader.begin_membership(&roots[..4], &candidates).unwrap();
+    reset_reads(&source);
+    // Visiting the first five levels leaves four root descriptors, seventy-five
+    // siblings and the leading page reference. The next quantum visits a leaf.
+    assert!(!scan.advance(5).unwrap());
+    assert_eq!(source.0.borrow().reads.len(), 5);
+    assert!(!scan.advance(1).unwrap());
+    assert_eq!(source.0.borrow().reads.len(), 5);
+    while !scan.advance(128).unwrap() {}
+    let report = scan.finish().unwrap();
+    assert_eq!(
+        report.memberships().collect::<Vec<_>>(),
+        candidates.map(|address| (address, true))
+    );
+    let source = source.0.borrow();
+    let mut reference = BTreeSet::new();
+    let expected_reads: usize = root_digests
+        .into_iter()
+        .map(|root| trace_generation(&source.objects, root, 5, &mut reference).1)
+        .sum();
+    assert_eq!(source.reads.len(), expected_reads);
+}

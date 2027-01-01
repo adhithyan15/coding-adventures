@@ -11,8 +11,10 @@ Admit one through sixteen distinct nonzero `RecordAddress::Node` or
 `RecordAddress::Page` candidates in caller order. A completed report carries
 the input anchors and a membership bit for each candidate in that order.
 The bit describes whether a typed address is reachable from any supplied root
-within the backing's declared address namespace. A referenced page counts by
-its address. Its payload may still fail a selected-page read.
+using the V1 node and page roles. A referenced page counts by its address.
+Its payload may still fail a selected-page read. For a backing that shares
+physical keys across roles, the reader's typed bits stay separate. An
+application assessing physical liveness combines both roles for that key.
 
 Advance in quanta of one through 128 descriptor visits. Walk nonempty roots
 depth-first and verify every visited node using the NN38c extent, digest,
@@ -25,8 +27,8 @@ and pending stack regardless of checkpoint occupancy.
 
 A bad quantum refuses before reading and can be retried. A node or source
 failure closes the scan. Finishing early or after failure returns a typed error
-without publishing bits. Roots, candidates and intermediate hits stay private
-until completion. The scan never refreshes the authoritative root. Its report
+without publishing bits. The scan makes its report available only after
+completion and never refreshes the authoritative root. Its report
 does not authorize deletion. Pin acquisition, freshness, physical candidate
 identity and deletion settlement remain with the application.
 

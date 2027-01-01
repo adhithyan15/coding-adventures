@@ -82,6 +82,12 @@ record access and snapshot retention. The
 [NN38c sparse reader spec](../../../specs/NN38c-rust-sparse-checkpoint-read.md)
 defines the exact record and extent checks.
 
+For a bounded batch of node and page candidates, call `begin_membership`
+on an opened reader and supply any retained anchors. Advance the read-only
+scan in bounded quanta, then finish to obtain typed reachability for the
+captured roots. The [NN38f membership spec](../../../specs/NN38f-rust-sparse-checkpoint-membership.md)
+defines the scan bounds and the application's retention contract.
+
 NN49's `python code/scripts/validate_neural_framework_interchange.py --c-executable PATH`
 from the repository root executes thirty directed exchanges across six native
 lanes (Python, TypeScript, Rust, Go, Ruby and C). Build C using its ISO harness,

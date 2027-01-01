@@ -3,6 +3,10 @@
 use coding_adventures_sha256::sha256;
 use std::{error, fmt, io};
 
+mod membership;
+
+pub use membership::{MembershipError, MembershipReport, MembershipScan};
+
 /// Number of logical indices in the V1 sparse layout.
 pub const LOGICAL_PAGE_COUNT: u32 = 1 << 20;
 /// Extent of the authoritative root record.
@@ -13,6 +17,8 @@ pub const NODE_BYTES: usize = 528;
 pub const PAGE_BYTES: usize = 52;
 
 const DEPTH: u8 = 5;
+const FANOUT: usize = 16;
+const CHILDREN_OFFSET: usize = 16;
 const EMPTY: [u8; 32] = [0; 32];
 
 /// A bounded read of the current root or one immutable record.
@@ -41,6 +47,23 @@ pub struct SnapshotInfo {
     pub cursor: u64,
     pub index_root: [u8; 32],
     pub request_fingerprint: [u8; 32],
+}
+
+/// The validated identity of a leased V1 root and its training profile.
+///
+/// An anchor describes identity. The application retains the referenced
+/// records for every operation using the anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SnapshotAnchor {
+    snapshot: SnapshotInfo,
+    profile: [u8; 32],
+}
+
+impl SnapshotAnchor {
+    /// Return the validated snapshot identity.
+    pub fn snapshot(self) -> SnapshotInfo {
+        self.snapshot
+    }
 }
 
 /// A verified page of finite binary64 values.
@@ -129,7 +152,7 @@ impl error::Error for Error {
 /// A selected-path reader holding the application-supplied source and one root.
 pub struct SparseCheckpoint<S> {
     source: S,
-    snapshot: SnapshotInfo,
+    anchor: SnapshotAnchor,
 }
 
 impl<S: RecordSource> SparseCheckpoint<S> {
@@ -161,12 +184,23 @@ impl<S: RecordSource> SparseCheckpoint<S> {
         {
             return Err(Error::InvalidRoot);
         }
-        Ok(Self { source, snapshot })
+        Ok(Self {
+            source,
+            anchor: SnapshotAnchor {
+                snapshot,
+                profile: expected_profile,
+            },
+        })
     }
 
     /// Return the captured identity without consulting the source.
     pub fn snapshot(&self) -> SnapshotInfo {
-        self.snapshot
+        self.anchor.snapshot
+    }
+
+    /// Copy the opened root identity for a membership scan under a retained lease.
+    pub fn anchor(&self) -> SnapshotAnchor {
+        self.anchor
     }
 
     /// Read one complete page or report a logically absent child.
@@ -174,17 +208,15 @@ impl<S: RecordSource> SparseCheckpoint<S> {
         if index >= LOGICAL_PAGE_COUNT {
             return Err(Error::PageOutOfRange { index });
         }
-        let mut digest = self.snapshot.index_root;
+        let snapshot = self.snapshot();
+        let mut digest = snapshot.index_root;
         for level in (1..=DEPTH).rev() {
             if digest == EMPTY {
                 return Ok(None);
             }
-            let node = read_fixed::<NODE_BYTES>(&mut self.source, RecordAddress::Node(digest))?;
-            if &node[..8] != b"NVNODE01" || node[8] != level || node[9..16] != [0; 7] {
-                return Err(Error::InvalidNode { digest, level });
-            }
-            let nibble = (index >> (4 * (level - 1))) & 15;
-            digest = field(&node, 16 + nibble as usize * 32);
+            let node = read_node(&mut self.source, digest, level)?;
+            let nibble = (index >> (4 * (level - 1))) & (FANOUT as u32 - 1);
+            digest = field(&node, CHILDREN_OFFSET + nibble as usize * 32);
         }
         if digest == EMPTY {
             return Ok(None);
@@ -194,7 +226,7 @@ impl<S: RecordSource> SparseCheckpoint<S> {
         let revision = u64::from_le_bytes(field(&raw, 12));
         if &raw[..8] != b"NVPG0001"
             || u32::from_le_bytes(field(&raw, 8)) != index
-            || !(1..=self.snapshot.cursor).contains(&revision)
+            || !(1..=snapshot.cursor).contains(&revision)
         {
             return Err(Error::InvalidPage { index });
         }
@@ -209,6 +241,18 @@ impl<S: RecordSource> SparseCheckpoint<S> {
             optimizer: [values[2], values[3]],
         }))
     }
+}
+
+fn read_node(
+    source: &mut impl RecordSource,
+    digest: [u8; 32],
+    level: u8,
+) -> Result<[u8; NODE_BYTES], Error> {
+    let node = read_fixed::<NODE_BYTES>(source, RecordAddress::Node(digest))?;
+    if &node[..8] != b"NVNODE01" || node[8] != level || node[9..CHILDREN_OFFSET] != [0; 7] {
+        return Err(Error::InvalidNode { digest, level });
+    }
+    Ok(node)
 }
 
 fn read_fixed<const N: usize>(
