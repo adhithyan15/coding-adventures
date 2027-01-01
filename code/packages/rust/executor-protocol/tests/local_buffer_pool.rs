@@ -299,8 +299,10 @@ fn borrowed_f32_update_matches_copy_path_in_the_same_backing() {
 
     let middle = pool.view_mut(&ticket, 4, 8).unwrap();
     assert_eq!(middle.as_ptr() as usize, device.backing_address.get() + 4);
-    for (word, gradient) in middle.chunks_exact_mut(4).zip([0.25_f32, -0.5]) {
-        let weight = f32::from_le_bytes(word.try_into().unwrap());
+    let (words, remainder) = middle.as_chunks_mut::<4>();
+    assert!(remainder.is_empty());
+    for (word, gradient) in words.iter_mut().zip([0.25_f32, -0.5]) {
+        let weight = f32::from_le_bytes(*word);
         word.copy_from_slice(&(weight - 0.5 * gradient).to_le_bytes());
     }
 
