@@ -70,4 +70,6 @@ pub use executor_protocol::BackendProfile;
 /// that only depend on `matrix-runtime`.
 pub use compute_ir::CPU_EXECUTOR;
 
-pub use memory_budget::{plan_with_memory_budget, MemoryPlanError};
+pub use memory_budget::{
+    placed_buffer_usage, plan_with_memory_budget, BufferPeakPoint, MemoryPlanError, PlacedBufferUsage,
+};

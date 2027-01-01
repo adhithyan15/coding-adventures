@@ -181,3 +181,15 @@ Reserved for later:
 - **Auto-tuning** — V2 microbenchmarks per (op, shape, dtype).
 - **Speculative execution** — V2 runs small graphs on multiple executors.
 - **Within-graph parallelism** — V1 executes ops in topological order.
+
+## Report logical buffer usage
+
+Use `placed_buffer_usage(&placed)` to inspect the requested payload bytes of
+a scheduled `ComputeGraph`. Each executor row reports ingress, the earliest
+peak boundary, and live bytes at the end of the schedule. A placed-operation
+index includes Compute and Transfer positions. Overlapping source and
+destination lifetimes are counted at their respective executors. The same
+ledger supplies peaks to memory-budget planning.
+
+The report describes the planned buffers. It does not measure device or
+process memory. See the [placed buffer usage spec](../../../specs/MX04-placed-buffer-usage.md).
