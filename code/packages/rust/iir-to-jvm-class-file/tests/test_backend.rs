@@ -3788,6 +3788,146 @@ fn e8_conversions_round_trip_runs_on_real_java() {
         "expected 42, got {stdout:?}; stderr: {:?}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// Both-branches-return (`if` with `return` in each arm, P0 #24486): the
+/// frontend emits a dead `jmp` after the first `ret` plus a trailing
+/// merge `label` with no successor. The backend used to emit the dead
+/// `goto` targeting the end of the code, which the verifier rejects
+/// (`VerifyError: illegal jump target`). Now the dead jump is skipped
+/// and the trailing label is closed with a `nop`, so the class verifies
+/// and runs: `f()` returns 1.
+///
+/// Unlike the closure tests above this one runs plain `java -cp`
+/// (verification ON): `-Xverify:none` would hide exactly this bug.
+#[test]
+fn both_branches_return_verifies_and_runs() {
+    if !java_available() {
+        return; // skip gracefully if java is not on the PATH
+    }
+
+    // f(): if 1 { return 1; } else { return 2; } — the constant
+    // condition keeps the shape hand-built and type-trivial (i32).
+    let f = IIRFunction::new(
+        "f",
+        vec![],
+        "i32",
+        vec![
+            IIRInstr::new("const", Some("c".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new(
+                "jmp_if_false",
+                None,
+                vec![Operand::Var("c".into()), Operand::Var("L0".into())],
+                "void",
+            ),
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i32"),
+            IIRInstr::new("jmp", None, vec![Operand::Var("L1".into())], "void"),
+            IIRInstr::new("label", None, vec![Operand::Var("L0".into())], "void"),
+            IIRInstr::new("const", Some("b".into()), vec![Operand::Int(2)], "i32"),
+            IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "i32"),
+            IIRInstr::new("label", None, vec![Operand::Var("L1".into())], "void"),
+        ],
+    );
+    let module = module_with(f);
+    let mut class = lower_iir_to_jvm(&module, &IIRJvmConfig::new("BothBranches")).expect("lowers");
+
+    // ── Inject System.out.println(I)V for the synthetic main ────────────
+    {
+        let cp = &mut class.constant_pool;
+        let sys_utf8 = cp_append(cp, JvmConstantPoolEntry::Utf8("java/lang/System".into()));
+        let sys_class = cp_append(cp, JvmConstantPoolEntry::Class { name_index: sys_utf8 });
+        let out_utf8 = cp_append(cp, JvmConstantPoolEntry::Utf8("out".into()));
+        let ps_desc_utf8 = cp_append(cp, JvmConstantPoolEntry::Utf8("Ljava/io/PrintStream;".into()));
+        let out_nat = cp_append(
+            cp,
+            JvmConstantPoolEntry::NameAndType {
+                name_index: out_utf8,
+                descriptor_index: ps_desc_utf8,
+            },
+        );
+        let out_fieldref = cp_append(
+            cp,
+            JvmConstantPoolEntry::Fieldref {
+                class_index: sys_class,
+                name_and_type_index: out_nat,
+            },
+        );
+        let ps_utf8 = cp_append(cp, JvmConstantPoolEntry::Utf8("java/io/PrintStream".into()));
+        let ps_class = cp_append(cp, JvmConstantPoolEntry::Class { name_index: ps_utf8 });
+        let println_utf8 = cp_append(cp, JvmConstantPoolEntry::Utf8("println".into()));
+        let println_desc_utf8 = cp_append(cp, JvmConstantPoolEntry::Utf8("(I)V".into()));
+        let println_nat = cp_append(
+            cp,
+            JvmConstantPoolEntry::NameAndType {
+                name_index: println_utf8,
+                descriptor_index: println_desc_utf8,
+            },
+        );
+        let println_ref = cp_append(
+            cp,
+            JvmConstantPoolEntry::Methodref {
+                class_index: ps_class,
+                name_and_type_index: println_nat,
+            },
+        );
+        let _ = cp_append(cp, JvmConstantPoolEntry::Utf8("main".into()));
+        let _ = cp_append(cp, JvmConstantPoolEntry::Utf8("([Ljava/lang/String;)V".into()));
+        let _ = cp;
+
+        let f_ref = find_methodref_in_cp(&class.constant_pool, "BothBranches", "f", "()I");
+        assert_ne!(f_ref, 0, "f()I Methodref must be in CP");
+
+        // getstatic System.out; invokestatic f()I; invokevirtual
+        // println(I)V; return
+        let [f_hi, f_lo] = f_ref.to_be_bytes();
+        let [out_hi, out_lo] = out_fieldref.to_be_bytes();
+        let [pln_hi, pln_lo] = println_ref.to_be_bytes();
+        let main_code = vec![
+            0xB2, out_hi, out_lo, // getstatic System.out
+            0xB8, f_hi, f_lo, // invokestatic f()I
+            0xB6, pln_hi, pln_lo, // invokevirtual println(I)V
+            0xB1,   // return
+        ];
+
+        use jvm_class_file::{ACC_PUBLIC, ACC_STATIC, JvmCodeAttribute, JvmMethodAttribute};
+        let main_method = JvmMethodInfo {
+            access_flags: ACC_PUBLIC | ACC_STATIC,
+            name: "main".into(),
+            descriptor: "([Ljava/lang/String;)V".into(),
+            attributes: vec![JvmMethodAttribute::Code(JvmCodeAttribute {
+                name: "Code".into(),
+                max_stack: 2, // System.out + int result
+                max_locals: 1, // slot 0 = String[] args only
+                code: main_code,
+                nested_attributes: vec![],
+            })],
+        };
+        class.methods.push(main_method);
+    }
+
+    let bytes = serialize_jvm_class_file(&class);
+    let tmp_dir = std::env::temp_dir().join("jvm_both_branches_test");
+    std::fs::create_dir_all(&tmp_dir).expect("create temp dir for JVM test");
+    let class_file = tmp_dir.join("BothBranches.class");
+    std::fs::write(&class_file, &bytes).expect("write BothBranches.class");
+
+    // Verification ON: the pre-fix class fails here with VerifyError.
+    let output = std::process::Command::new("java")
+        .arg("-cp")
+        .arg(&tmp_dir)
+        .arg("BothBranches")
+        .output()
+        .expect("java command should run");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.trim(),
+        "1",
+        "expected output \"1\", got {:?}; stderr: {:?}",
+        stdout,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// A closure target whose `void` result the `__callClosure` dispatch does not
 /// widen leaves the operand stack short of its closing `lreturn`. The
 /// measured `max_stack` analysis reports that as an error instead of
