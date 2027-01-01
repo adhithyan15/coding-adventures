@@ -74,6 +74,15 @@ fixture sources into a disposable minimal workspace. This does not replace the
 real monorepo workspace validation in CI. No unrelated workspace members should
 be materialized merely to run a small local oracle.
 
+### Binary32 AdamW page updates
+
+Use `adamw_page::apply_adamw_page` with a mutable slice of `AdamWCell`, its
+read-only binary32 gradient, and an `AdamWStep` with already-advanced beta
+powers. Each cell stores a weight and both uncorrected moments. The updater
+validates the entire page before changing it. Callers manage checkpoints
+and publish transitions across pages. See
+[NN41c](../../../specs/NN41c-rust-binary32-adamw-page.md).
+
 NN49's `python code/scripts/validate_neural_framework_interchange.py --c-executable PATH`
 from the repository root executes thirty directed exchanges across six native
 lanes (Python, TypeScript, Rust, Go, Ruby and C). Build C using its ISO harness,

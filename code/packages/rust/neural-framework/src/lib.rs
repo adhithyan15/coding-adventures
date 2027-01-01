@@ -565,3 +565,5 @@ fn json_vector_value(value: &[f64]) -> JsonValue {
 fn json_grid_value(value: &Grid) -> JsonValue {
     JsonValue::Array(value.iter().map(|row| json_vector_value(row)).collect())
 }
+
+pub mod adamw_page;
