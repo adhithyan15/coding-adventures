@@ -27,6 +27,22 @@ the owned record API operates on already-allocated typed data. Checkpoints
 contain data only, never executable code or paths. The deterministic uint32
 LCG is for reproducibility, not cryptography.
 
+`WriteDropoutMask` fills caller-owned keep bytes from a seed and an absolute
+draw index. Persist the returned exclusive cursor to resume the same sequence.
+For a one-eighth drop policy, pass a threshold of `1 << 29`.
+
+```go
+keep := make([]byte, 16)
+nextDraw, err := neuralframework.WriteDropoutMask(7, 128, 1<<29, keep)
+if err != nil {
+    panic(err)
+}
+// nextDraw is 144. A 0 drops the lane and a 1 keeps it.
+```
+
+The [Go mask spec](../../../specs/NN41a-go-absolute-dropout-mask.md)
+defines the exact draw sequence, checked cursor, and untouched refusal contract.
+
 From this module directory:
 
 ```sh
