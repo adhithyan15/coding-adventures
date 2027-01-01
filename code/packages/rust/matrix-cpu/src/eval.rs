@@ -626,6 +626,19 @@ pub fn broadcast_bytes(
         return input[..block_bytes].repeat(block_count);
     }
 
+    if last_expanded + 1 == in_dims.len()
+        && in_dims[last_expanded] == 1
+        && in_dims[..last_expanded] == target_dims[..last_expanded]
+    {
+        let width = target_dims[last_expanded] as usize;
+        match elem_bytes {
+            1 => return repeat_last_axis_words::<1>(input, output_bytes, width),
+            4 => return repeat_last_axis_words::<4>(input, output_bytes, width),
+            8 => return repeat_last_axis_words::<8>(input, output_bytes, width),
+            _ => {}
+        }
+    }
+
     let mut out = Vec::with_capacity(output_bytes);
     for block in 0..block_count {
         let mut remaining = block;
@@ -643,6 +656,22 @@ pub fn broadcast_bytes(
         out.extend_from_slice(&input[start..start + block_bytes]);
     }
     out
+}
+
+fn repeat_last_axis_words<const WORD_BYTES: usize>(
+    input: &[u8],
+    output_bytes: usize,
+    row_width: usize,
+) -> Vec<u8> {
+    // Matching prefixes give exactly one source word for each contiguous
+    // output row. Work on byte arrays so no numeric interpretation occurs.
+    let (source, _) = input[..output_bytes / row_width].as_chunks::<WORD_BYTES>();
+    let mut output = vec![0; output_bytes];
+    let (destination, _) = output.as_chunks_mut::<WORD_BYTES>();
+    for (&word, row) in source.iter().zip(destination.chunks_exact_mut(row_width)) {
+        row.fill(word);
+    }
+    output
 }
 
 // ──────────────────────────── Slice ────────────────────────────
