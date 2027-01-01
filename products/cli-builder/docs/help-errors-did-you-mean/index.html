@@ -98,6 +98,11 @@
 <td><code>Expected at most 1 &lt;FILE&gt;, got 3</code></td>
 </tr>
 <tr>
+<td><code>missing_value</code></td>
+<td>A value-taking flag is the last token, so it has no value</td>
+<td><code>--graph needs a value</code></td>
+</tr>
+<tr>
 <td><code>invalid_value</code></td>
 <td>A value fails type coercion</td>
 <td><code>Invalid integer for --count: 'abc'</code></td>
@@ -124,13 +129,18 @@
 </tr>
 <tr>
 <td><code>unexpected_value</code></td>
-<td>A <code>boolean</code> or <code>count</code> flag (or <code>--version</code>) has an attached value</td>
+<td>A <code>count</code> flag, a <code>boolean</code> flag without <code>accepts_boolean_value: true</code>, or <code>--help</code>/<code>--version</code> has an attached value</td>
 <td><code>--verbose does not take a value</code></td>
 </tr>
 <tr>
 <td><code>invalid_stack</code></td>
 <td>A stacked flag sequence contains an unknown character or a non-boolean flag in the wrong position</td>
 <td><code>Unknown flag '-X' in stack '-lXh'</code></td>
+</tr>
+<tr>
+<td><code>invalid_utf8</code></td>
+<td>A raw argument is not valid Unicode. Reported before parsing; the program must not panic or convert lossily</td>
+<td><code>Argument 1 is not valid UTF-8: '�'</code></td>
 </tr>
 <tr>
 <td><code>spec_error</code></td>
@@ -140,6 +150,9 @@
 </tbody>
 </table>
 </div>
+<p>Error messages and suggestions quote user input, so every control character
+(C0, DEL, C1), line or paragraph separator, and bidirectional control in them is
+shown as an escape such as <code>\u{1b}</code>, never written raw.</p>
 <h3 id="83-fuzzy-matching">8.3 Fuzzy Matching <a class="anchor" href="#83-fuzzy-matching" aria-label="Link to this section">#</a></h3>
 <p>For <code>unknown_command</code> and <code>unknown_flag</code> errors, implementations should compute
 Levenshtein edit distance between the unknown token and all valid tokens at that
