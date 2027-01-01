@@ -101,6 +101,17 @@ export class DisjointSet<T> {
     return sameValueZero(this.find(left), this.find(right));
   }
 
+  /** Snapshot one component in first-initialized member order. */
+  membersOf(element: T): readonly T[] {
+    this._assertKnown(element);
+    const root = this.find(element);
+    const members: T[] = [];
+    for (const member of this._parent.keys()) {
+      if (sameValueZero(this.find(member), root)) members.push(member);
+    }
+    return Object.freeze(members);
+  }
+
   /** Return the number of current components. */
   componentCount(): number {
     return this._componentCount;
