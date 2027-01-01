@@ -231,11 +231,27 @@ testSecurityShowcase = do
       assert "display hides canary" (not (canary `isInfixOf` displayException err))
     Right _ -> fail "expected UnknownStateError"
 
-  -- 5. Context length validation and order-1 smoothed unseen state uniform row.
+  -- 5. Context length validation (incl. infinite lazy lists), maxContexts bound,
+  --    and order-1 smoothed unseen state uniform row.
   assertEq "short ctx prob" (Left SeedTooShortError) (probability [] "A" nul2)
   assertEq "long ctx prob" (Left UnknownStateError) (probability ["A", "B", "C"] "A" nul2)
+  assertEq "infinite ctx prob bounded" (Left UnknownStateError)
+    (probability (repeat "A") "B" trained)
   assertEq "short ctx next" (Left SeedTooShortError) (nextStateWithDraw [] 0.5 nul2)
   assertEq "long ctx next" (Left UnknownStateError) (nextStateWithDraw ["A", "B", "C"] 0.5 nul2)
+  assertEq "infinite ctx next bounded" (Left UnknownStateError)
+    (nextStateWithDraw (repeat "A") 0.5 trained)
+  assertEq "infinite generate seed bounded" (Left ResourceLimitExceededError)
+    (generateWithDraws (repeat "A") 5 [0.0, 0.0, 0.0, 0.0] trained)
+
+  ctx0 <- expectRight "new ctx0" (newMarkovChain 2 0.0 [])
+  let batch1 = [s | i <- [0 .. 199 :: Int], j <- [0 .. 199 :: Int], s <- [show i, show j]]
+      batch2 = [s | i <- [200 .. 399 :: Int], j <- [200 .. 399 :: Int], s <- [show i, show j]]
+  ctx1 <- expectRight "train batch1" (train batch1 ctx0)
+  case train batch2 ctx1 of
+    Left ResourceLimitExceededError -> pure ()
+    _ -> fail "FAIL: expected ResourceLimitExceededError when exceeding maxContexts"
+
   sm0 <- expectRight "new sm0" (newMarkovChain 1 1.0 ["A", "B", "C"])
   sm1 <- expectRight "train sm1" (train ["A", "B"] sm0)
   assertNear "unseen smoothed state uniform" 1e-12 (1.0 / 3.0)

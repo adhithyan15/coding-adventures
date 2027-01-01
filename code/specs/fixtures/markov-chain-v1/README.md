@@ -5,11 +5,12 @@ deterministic caller-injected sampling draws (no ambient host RNG).
 
 ## Frozen Semantics
 
-1. **Alphabet & Context Keys**: States are Unicode strings (`String`), and
-   `train_string` / `generate_string` segment by Unicode scalar value (so astral
-   characters such as `"😀"` are single states). Order-`k` contexts are ordered
-   sequences of `k` state tokens (`Context = [State]`), never `\u0000`-joined
-   strings.
+1. **Alphabet & Context Keys**: States are Unicode strings (`String`);
+   `states()` preserves deduplicated first-seen registration/training insertion
+   order. `train_string` / `generate_string` segment by Unicode scalar value (so
+   astral characters such as `"😀"` are single states). Order-`k` contexts are
+   ordered sequences of `k` state tokens (`Context = [State]`), never
+   `\u0000`-joined strings.
 2. **Smoothing & Normalization**: Counts accumulate across repeated `train`
    calls. With smoothing `alpha >= 0`:
    `P(t | ctx) = (count(ctx, t) + alpha) / (sum_u count(ctx, u) + alpha * |alphabet|)`.
@@ -35,5 +36,5 @@ deterministic caller-injected sampling draws (no ambient host RNG).
 ## Files
 
 - `schema.json` — JSON Schema for `cases.json`.
-- `cases.json` — 34 literal conformance vectors.
+- `cases.json` — 37 literal conformance vectors.
 - `CHANGELOG.d/` — Sharded CI-S20 changelog entries.

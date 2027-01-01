@@ -18,6 +18,7 @@ module MarkovChain
   , stationaryDistribution
   ) where
 
+import qualified Data.Foldable as Foldable
 import qualified Data.List as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -26,7 +27,8 @@ import Data.Set (Set)
 import qualified Data.Set as Set
 
 import MarkovChain.Constants
-  ( convergenceTolerance
+  ( aperiodicPeriod
+  , convergenceTolerance
   , maxContexts
   , maxDrawExclusive
   , maxGenerateLength
@@ -38,6 +40,7 @@ import MarkovChain.Constants
   , minDraw
   , minLength
   , minOrder
+  , minSmoothing
   , rowSumTolerance
   )
 import MarkovChain.Errors (MarkovError(..))
@@ -49,6 +52,7 @@ data MarkovChain = MarkovChain
   { mcOrder :: Int
   , mcSmoothing :: Double
   , mcStates :: Set State
+  , mcStateOrder :: Seq.Seq State
   , mcCounts :: Map Context (Map State Double)
   } deriving (Eq, Show)
 
@@ -59,29 +63,34 @@ smoothing :: MarkovChain -> Double
 smoothing = mcSmoothing
 
 states :: MarkovChain -> [State]
-states = Set.toAscList . mcStates
+states = Foldable.toList . mcStateOrder
 
 newMarkovChain :: Int -> Double -> [State] -> Either MarkovError MarkovChain
 newMarkovChain k alpha initialStates
   | k < minOrder || k > maxOrder = Left InvalidOrderError
-  | isNaN alpha || isInfinite alpha || alpha < 0.0 || alpha > maxSmoothing =
+  | isNaN alpha || isInfinite alpha || alpha < minSmoothing || alpha > maxSmoothing =
       Left InvalidSmoothingError
   | otherwise = do
-      stateSet <- buildBoundedStateSet maxStates Set.empty initialStates
+      (stateSet, stateSeq) <- buildBoundedStates maxStates Set.empty Seq.empty initialStates
       Right MarkovChain
         { mcOrder = k
         , mcSmoothing = alpha
         , mcStates = stateSet
+        , mcStateOrder = stateSeq
         , mcCounts = Map.empty
         }
 
-buildBoundedStateSet :: Int -> Set State -> [State] -> Either MarkovError (Set State)
-buildBoundedStateSet _ acc [] = Right acc
-buildBoundedStateSet limit acc (s : rest) =
-  let next = Set.insert s acc
-   in if Set.size next > limit
-        then Left ResourceLimitExceededError
-        else buildBoundedStateSet limit next rest
+buildBoundedStates
+  :: Int
+  -> Set State
+  -> Seq.Seq State
+  -> [State]
+  -> Either MarkovError (Set State, Seq.Seq State)
+buildBoundedStates _ accSet accSeq [] = Right (accSet, accSeq)
+buildBoundedStates limit accSet accSeq (s : rest)
+  | Set.member s accSet = buildBoundedStates limit accSet accSeq rest
+  | Set.size accSet >= limit = Left ResourceLimitExceededError
+  | otherwise = buildBoundedStates limit (Set.insert s accSet) (accSeq Seq.|> s) rest
 
 boundedLength :: Int -> [a] -> Maybe Int
 boundedLength limit = go 0
@@ -98,10 +107,12 @@ train tokens mc =
     Just len
       | len < mcOrder mc + 1 -> Left SeedTooShortError
       | otherwise -> do
-          allStates <- buildBoundedStateSet maxStates (mcStates mc) tokens
+          (allStates, allStateOrder) <-
+            buildBoundedStates maxStates (mcStates mc) (mcStateOrder mc) tokens
           counts' <- slideWindows (mcOrder mc) (mcCounts mc) tokens
           Right mc
             { mcStates = allStates
+            , mcStateOrder = allStateOrder
             , mcCounts = counts'
             }
 
@@ -157,27 +168,31 @@ transitionMatrix mc =
     , not (Map.null row)
     ]
 
+validateContextLen :: Int -> Context -> Either MarkovError ()
+validateContextLen k ctx =
+  case boundedLength (k + 1) ctx of
+    Just len
+      | len < k -> Left SeedTooShortError
+      | len == k -> Right ()
+    _ -> Left UnknownStateError
+
 probability :: Context -> State -> MarkovChain -> Either MarkovError Double
-probability ctx target mc
-  | length ctx < mcOrder mc = Left SeedTooShortError
-  | length ctx /= mcOrder mc = Left UnknownStateError
-  | otherwise = Right (Map.findWithDefault 0.0 target (rowDistribution ctx mc))
+probability ctx target mc = do
+  validateContextLen (mcOrder mc) ctx
+  Right (Map.findWithDefault 0.0 target (rowDistribution ctx mc))
 
 nextStateWithDraw :: Context -> Double -> MarkovChain -> Either MarkovError State
 nextStateWithDraw ctx draw mc
   | isNaN draw || isInfinite draw || draw < minDraw || draw >= maxDrawExclusive =
       Left InvalidDrawError
-  | length ctx < mcOrder mc = Left SeedTooShortError
-  | length ctx /= mcOrder mc = Left UnknownStateError
-  | otherwise =
-      let row = Map.toAscList (rowDistribution ctx mc)
-       in pickState draw 0.0 Nothing row
+  | otherwise = do
+      validateContextLen (mcOrder mc) ctx
+      pickState draw 0.0 Nothing (Map.toAscList (rowDistribution ctx mc))
 
 pickState :: Double -> Double -> Maybe State -> [(State, Double)] -> Either MarkovError State
 pickState _ _ Nothing [] = Left UnknownStateError
 pickState _ _ (Just fallback) [] = Right fallback
-pickState draw cum fallback ((s, p) : rest)
-  | p <= 0.0 = pickState draw cum fallback rest
+pickState draw cum _ ((s, p) : rest)
   | draw < cum + p = Right s
   | otherwise = pickState draw (cum + p) (Just s) rest
 
@@ -190,11 +205,16 @@ generateWithDraws seed targetLen draws mc
         Nothing -> Left ResourceLimitExceededError
         Just seedLen
           | seedLen < mcOrder mc -> Left SeedTooShortError
-          | targetLen <= seedLen -> Right (take targetLen seed)
-          | otherwise -> do
+          | targetLen == minLength -> Right []
+          | otherwise ->
               let initCtx = drop (seedLen - mcOrder mc) seed
-              generated <- stepGen (targetLen - seedLen) initCtx draws []
-              Right (seed ++ generated)
+               in if Map.null (rowDistribution initCtx mc)
+                    then Left UnknownStateError
+                    else if targetLen <= seedLen
+                      then Right (take targetLen seed)
+                      else do
+                        generated <- stepGen (targetLen - seedLen) initCtx draws []
+                        Right (seed ++ generated)
   where
     stepGen 0 _ _ revAcc = Right (reverse revAcc)
     stepGen _ _ [] _ = Left InvalidDrawError
@@ -231,7 +251,7 @@ stationaryContextDistribution mc =
                         then Left NotErgodicError
                         else
                           let period = computePeriod verts fwd fwdLevels
-                           in if period /= 1
+                           in if period /= aperiodicPeriod
                                 then Left NotErgodicError
                                 else
                                   let initDist = Map.fromList [(u, 1.0 / fromIntegral nVerts) | u <- verts]

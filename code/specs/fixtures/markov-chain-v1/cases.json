@@ -424,6 +424,40 @@
       "train_sequences": [["A", "B"]],
       "expected": { "A": 0.42857142857142855, "B": 0.5714285714285714 },
       "tolerance": 1e-9
+    },
+    {
+      "id": "train-states-insertion-order",
+      "category": "training_and_probabilities",
+      "operation": "states",
+      "outcome": "ok",
+      "order": 1,
+      "smoothing": 0.0,
+      "initial_states": ["C", "A"],
+      "train_sequences": [["B", "A", "D"]],
+      "expected": ["C", "A", "B", "D"]
+    },
+    {
+      "id": "error-unknown-start-generate-len-equal-seed",
+      "category": "errors",
+      "operation": "generate",
+      "outcome": "error",
+      "error_kind": "unknownState",
+      "order": 1,
+      "smoothing": 0.0,
+      "train_sequences": [["A", "B"]],
+      "context": ["Z"],
+      "draws": [],
+      "length": 1
+    },
+    {
+      "id": "error-not-ergodic-transient-root",
+      "category": "errors",
+      "operation": "stationary_distribution",
+      "outcome": "error",
+      "error_kind": "notErgodic",
+      "order": 1,
+      "smoothing": 0.0,
+      "train_sequences": [["A", "B", "B"]]
     }
   ]
 }

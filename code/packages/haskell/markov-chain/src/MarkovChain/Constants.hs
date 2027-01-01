@@ -12,6 +12,8 @@ module MarkovChain.Constants
   , minLength
   , minDraw
   , maxDrawExclusive
+  , minSmoothing
+  , aperiodicPeriod
   ) where
 
 minOrder :: Int
@@ -52,3 +54,9 @@ minDraw = 0.0
 
 maxDrawExclusive :: Double
 maxDrawExclusive = 1.0
+
+minSmoothing :: Double
+minSmoothing = 0.0
+
+aperiodicPeriod :: Int
+aperiodicPeriod = 1

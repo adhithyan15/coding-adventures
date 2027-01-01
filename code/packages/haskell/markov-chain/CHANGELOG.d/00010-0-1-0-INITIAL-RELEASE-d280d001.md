@@ -11,6 +11,6 @@
   `MarkovChain.Messages`, closed 8-variant `MarkovError` ADT with zero caller
   payload reflection, and CWE-400 bounds on order, smoothing, states, contexts,
   sequence/generation lengths, and power iterations.
-- Verified against all 34 `markov-chain-v1` conformance vectors, 5-Class
+- Verified against all 37 `markov-chain-v1` conformance vectors, 5-Class
   Security Showcase, 200-case deterministic LCG property tests, and
   10,000-iteration fuzz loop.
