@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dartmouth BASIC v1 Lexer & Parser Conformance Cases",
+  "type": "object",
+  "required": ["version", "grammar_sha256", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "grammar_sha256": {
+      "type": "object",
+      "required": ["tokens", "grammar"],
+      "additionalProperties": false,
+      "properties": {
+        "tokens": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "grammar": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 25,
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "source", "outcome"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": [
+              "program",
+              "lexer",
+              "statement",
+              "expression",
+              "error"
+            ]
+          },
+          "source": { "type": "string" },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "sourceTooLarge",
+              "invalidSurrogates",
+              "lexicalError",
+              "tokenCountExceeded",
+              "nestingTooDeep",
+              "syntaxError"
+            ]
+          },
+          "expected_tokens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "type": { "type": "string" },
+                "value": { "type": "string" }
+              }
+            }
+          },
+          "expected_root": { "type": "string" },
+          "expected_line_count": { "type": "integer", "minimum": 0 },
+          "expected_stmt_rule": { "type": "string" },
+          "check_right_assoc_power": { "type": "boolean" },
+          "skip_lexer_check": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}
