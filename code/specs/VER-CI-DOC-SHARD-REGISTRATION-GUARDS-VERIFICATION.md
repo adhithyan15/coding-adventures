@@ -126,7 +126,13 @@ build-tool port jobs were false. Plan JSON SHA-256 is
 That first plan also selected unrelated `contracts-adj-stdlib` because the
 replay initially lived under the gate registry's broad `code/scripts/tests/**`
 path. It was moved into the human-language-data package; the final plan is
-recorded below.
+recorded here. The validated normal Go plan on the moved-test source discovers
+6,546 packages, selects eight affected packages with `force=false`, and
+selects only `human-language-corpus` among special CI jobs. In particular,
+`contracts-adj-stdlib` and all optional build-tool port jobs are false. Its
+JSON SHA-256 is
+`c9fe088444086f9224f1b9e63d54da9bc87154b110f58dce338754053108888e`.
+The moved replay passed five test methods and Ruff again.
 
 A disposable guard-plus-Elixir tree `70c5e69aa147f82279afc1a75e635bd72ad18dde`
 passed the compiled global doc-shard check and full Vitest 1,052/1,052.
