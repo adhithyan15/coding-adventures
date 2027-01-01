@@ -1487,6 +1487,35 @@ the stack baseline. These profiling images are an initial measurement
 entry point. Step 5.5 still requires the fallback control in the fast
 build, and its timed peak measurements and stack-depth gates still apply.
 
+**Canonical fast form.** The shared runtime pools small GPIO-write and
+sleep operands after assigning the wide constants. The dispatch loop
+specializes each binary operand form. It handles an adjacent count, a
+countdown branch, or a write followed by sleep while keeping the original
+image words, jump targets, charges, and fault and pause locations. GPIO
+mode decoding still checks the mode, stack capacity, and resource
+ownership in the original order. Closing a handle touches only the named
+aliases whose full handle identities match.
+
+An independently checked translation of an immutable embedded module can
+record a zero-depth retained exit. The witness names its exact code and
+constant-pool slices, flags and maximum stack, image key, cache size and
+exit word. Execution still checks the actual depth and returned value.
+Nonempty exits, absent witnesses and mismatches follow the ordinary
+replay. Borrowed modules, including future live uploads, use ordinary
+replay. Live witness support needs an admitted slot to stay immutable
+for the whole run, with invalidation before any byte or cache write.
+An upload generation and translation epoch distinguish successive uses
+of the same storage. The device uses its existing validated stack
+entry until that integration is qualified.
+
+The linked image records the dispatch loop and jump-table placement.
+Ports choose their own memory regions and GPIO hardware implementation.
+The shared fast dispatch form has its own source fingerprint. A production
+port may select timed fast execution only when its measured dispatch form
+matches exactly, including the meter and placement settings. This revision
+has no matching production calibration yet. Host tests exercise timed
+execution using their own clock models and limits.
+
 **What 5.5 also measures.** The speed of the **fallback** stack interpreter in
 a `FastLoop1` build, against a build without the feature: adding the fast form
 changes how the interpreter is compiled (step 5.4 saw its loop and `call`
