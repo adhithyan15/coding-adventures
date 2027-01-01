@@ -57,4 +57,34 @@ func TestUnicode17NormalPlanKeepsBuildClosureWithoutJobFanout(t *testing.T) {
 			t.Errorf("Graph-only normal plan selected unrelated %s", id)
 		}
 	}
+	// These paths need not exist in the disposable checkout: git diff reports
+	// deleted and renamed old names too. The normal emitted plan must still
+	// select their readers from the path identity alone.
+	for _, path := range []string{
+		"code/programs/elixir/build-tool/lib/build_tool/tracked_artifact_unicode17.ex",
+		"code/programs/lua/build-tool/lib/build_tool/tracked_artifact_unicode17.lua",
+		"code/programs/perl/build-tool/lib/CodingAdventures/BuildTool/TrackedArtifactUnicode17.pm",
+		"code/programs/haskell/build-tool/src/TrackedArtifactUnicode17.hs",
+		"code/programs/swift/build-tool/Sources/BuildToolCore/TrackedArtifactUnicode17.swift",
+		"code/programs/dart/build-tool/lib/src/tracked_artifact_unicode17.dart",
+		"code/scripts/generate_tracked_artifact_unicode17.py",
+		"code/specs/fixtures/build-tool-v1/UNICODE-LICENSE.txt",
+	} {
+		if code := emitBuildPlan(packages, graph, map[string]bool{}, map[string]bool{}, []string{path}, false, nil, "origin/main", root, output, false, 0, false, registry, "all"); code != 0 {
+			t.Fatalf("normal emitted plan for %s exit %d", path, code)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &built); err != nil {
+			t.Fatal(err)
+		}
+		for _, runtime := range []string{"elixir", "lua", "perl", "haskell", "swift", "dart"} {
+			id := "unicode17-" + runtime + "-conformance"
+			if !built.CIJobs[id] {
+				t.Errorf("normal plan for %s omitted %s", path, id)
+			}
+		}
+	}
 }
