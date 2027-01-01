@@ -84,9 +84,20 @@ fn comparison_boolean_requires_explicit_promotion_for_wide_add() {
 #[test]
 fn malformed_conversion_preserves_stack_and_pc() {
     for (op, name) in [(0x69, "conv.i4"), (0x6a, "conv.i8")] {
+        // Empty and uninitialised slots refuse as typed errors (slice 1).
+        for stack in [vec![], vec![None]] {
+            let mut sim = CLRSimulator::new();
+            sim.load(&[op], 0);
+            sim.stack = stack.clone();
+            let error = sim.try_step().expect_err("absent operand must refuse");
+            let message = error.to_string();
+            assert!(message.contains(name), "{message}");
+            assert!(message.contains("PC=0"), "{message}");
+            assert_eq!(sim.stack, stack);
+            assert_eq!(sim.pc, 0);
+        }
+        // Wrong-typed values still panic (type-width family, later slice).
         for stack in [
-            vec![],
-            vec![None],
             vec![Some(Value::Ref(None))],
             vec![Some(Value::Ref(Some(0)))],
         ] {

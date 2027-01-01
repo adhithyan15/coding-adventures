@@ -35,13 +35,17 @@ class WorkflowTests(unittest.TestCase):
     def test_flutter_is_pinned_like_every_other_lane(self) -> None:
         # The unpinned stable channel moved to a Flutter whose AOT snapshotter
         # aborts macOS builds; a release must build with the Flutter that
-        # ci.yml tests.
+        # ci.yml tests (via our checksum-verified first-party installer).
         workflow = WORKFLOW.read_text(encoding="utf-8")
         ci = (REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        installer = (
+            REPOSITORY_ROOT / "code" / "scripts" / "ci" / "install_flutter.py"
+        ).read_text(encoding="utf-8")
 
-        self.assertIn("flutter-version: '3.44.0'", workflow)
+        self.assertIn("code/scripts/ci/install_flutter.py", workflow)
+        self.assertNotIn("subosito/flutter-action@", workflow)
+        self.assertIn('VERSION = "3.44.0"', installer)
         self.assertIn("flutter-version: '3.44.0'", ci)
-        self.assertEqual(workflow.count("subosito/flutter-action@"), workflow.count("flutter-version:"))
 
     def test_windows_unzip_bootstrap_is_scoped_and_precedes_flutter(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")

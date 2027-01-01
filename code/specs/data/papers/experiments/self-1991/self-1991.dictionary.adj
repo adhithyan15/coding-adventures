@@ -1,0 +1,14 @@
+% Generated from synthetic report bytes sha256:6977a92be58134560606f14f73271ea537fb77f65fe266ad2c3e48494a527dc4; source paper text is not evidence.
+% Model semantics follow the distinct 1991 revision; historical paper metadata is citation-only.
+dictionary self_slot_vocab {
+    define conservative_value_probes : finding
+    define selective_value_probes : finding
+    define churn_uncached_probes : finding
+    define churn_conservative_probes : finding
+    define churn_selective_probes : finding
+    define value_edit_probe_savings : finding
+    define churn_probe_savings : finding
+    define value_edit_selective_saves_probes : hypothesis
+    define selective_cache_always_saves : hypothesis
+    define shadow_churn_saves_zero : hypothesis
+}

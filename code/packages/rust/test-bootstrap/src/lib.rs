@@ -32,10 +32,16 @@
 //! - [`prng`] is the deterministic randomness that orders a run.
 //! - [`run`] registers tests, shuffles them, runs them and prints TAP.
 //!
+//! [`fuzz`] and [`pbt`] run code they do not trust. [`fuzz::fuzz_target_guarded`]
+//! and [`pbt::check_property_with`] turn its panics into findings and stop it
+//! going on for ever; [`budget`] is the handle a property polls for that.
+//!
 //! What it deliberately lacks (fixtures, hooks, parallelism, rich assertions)
 //! is listed in TF01 §7; all of it belongs to the layers built on this one.
 
 pub mod bench;
+pub mod budget;
+mod capture;
 pub mod counting_alloc;
 pub mod fuzz;
 pub mod manifest;
@@ -54,6 +60,7 @@ pub use bench::{
     bench, BenchmarkConfig, BenchmarkHarness, BenchmarkResult, Budget, BudgetVerdict, CostCounter,
     CounterSample,
 };
+pub use budget::{Deadline, ExecBudget, Limits, Trip};
 pub use run::{Ctx, Options, Outcome, Suite, Summary};
 pub use tfv::{Record, TfvError, Value};
 pub use verdict::Verdict;

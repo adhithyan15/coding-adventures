@@ -29,6 +29,10 @@ RCG_STRICT=1 cargo test --locked -q -p arithmetic --test runtime_capability
 # attacked by missing-error only: the generator's other faults need a numeric or bytes
 # result and the ALU's record has neither (AR01 "Verification status").
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check arithmetic
+# CI-S16 at package level (issue #21974): scoped policy run for this
+# package; the generated harness entry is gone, one hand-written
+# test entry remains tracked.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/arithmetic
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p arithmetic --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=missing-error WARRANT_EVIDENCE_FILTER=/exhaustive/half_adder_rejects_non_bit python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p arithmetic --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=drop-consumed WARRANT_EVIDENCE_FILTER=/exhaustive/half_adder_truth_table python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p arithmetic --test warrant_evidence

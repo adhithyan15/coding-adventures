@@ -1,0 +1,1 @@
+- Check pinned artifact parent and child directory owner/mode before creating or transferring a run.

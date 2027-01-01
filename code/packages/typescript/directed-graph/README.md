@@ -1,6 +1,6 @@
 # @coding-adventures/directed-graph
 
-A directed graph library with weighted directed edges, graph/node/edge metadata, topological sort, cycle detection, transitive closure, and parallel execution level computation. Built for use in build systems, dependency resolution, task scheduling, and graph-defined neural-network runtimes.
+A directed graph library with weighted directed edges, graph/node/edge metadata, topological sort, cycle detection, transitive closure, strongly connected components, condensation DAGs, and parallel execution level computation. Built for use in build systems, dependency resolution, task scheduling, and graph-defined neural-network runtimes.
 
 ## Where it fits in the stack
 
@@ -94,6 +94,8 @@ console.log(g.affectedNodes(new Set(["parse"])));
 | `transitiveClosure(node)` | All nodes reachable downstream, never `node` itself (returns `Set`) |
 | `transitiveDependents(node)` | All nodes that depend on node, never `node` itself (returns `Set`) |
 | `independentGroups()` | Partition into parallel execution levels |
+| `stronglyConnectedComponents()` | Maximal mutually reachable node groups, sorted deterministically |
+| `condensation()` | Frozen DAG quotient with stable component indices and deduplicated crossing edges |
 | `affectedNodes(changed)` | Changed nodes + all transitive dependents (returns `Set`) |
 
 ### Error Classes
@@ -103,7 +105,7 @@ console.log(g.affectedNodes(new Set(["parse"])));
 - `NodeNotFoundError` -- includes `.node` property
 - `EdgeNotFoundError` -- includes `.fromNode` and `.toNode` properties
 - `InvalidOptionError` -- a render option outside its set
-- `OutputLimitExceededError` -- an ASCII table larger than `maxOutputBytes`
+- `OutputLimitExceededError` -- a rendering larger than `maxOutputBytes`
 
 No algorithm recurses on the graph, so depth is limited by memory, not by the
 call stack.
@@ -113,6 +115,10 @@ call stack.
 `toDot`, `toMermaid` and `toAsciiTable` accept a `Graph` or a
 `LabeledDirectedGraph`. Names and labels are treated as data: none of them can
 add a node, an edge, a link or a table row (CWE-74).
+
+Pass `maxOutputBytes` to bound a DOT, Mermaid or ASCII result in UTF-8 bytes.
+DOT and Mermaid measure the escaped chunks before collecting the output.
+ASCII tables default to 16 MiB. The hard limit on a supplied budget is 256 MiB.
 
 ```typescript
 const g = new Graph();

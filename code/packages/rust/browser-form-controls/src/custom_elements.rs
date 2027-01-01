@@ -1,4 +1,5 @@
 use coding_adventures_html_parser::{BrowserRenderNode, BrowserRenderTree};
+use std::collections::HashMap;
 
 use crate::{HostFileSelection, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_TOTAL_BYTES};
 
@@ -127,6 +128,8 @@ pub struct FormAssociatedCustomElementState {
     pub role: Option<String>,
     pub attached: bool,
     pub disabled: bool,
+    /// `aria-disabled="true"`: reported to assistive technology only.
+    pub aria_disabled: bool,
     pub will_validate: bool,
     pub validity: CustomElementValidity,
     pub validation_message: Option<String>,
@@ -229,6 +232,10 @@ impl std::error::Error for CustomElementInternalsError {}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct CustomElementInternalsRegistry {
     elements: Vec<FormAssociatedCustomElementState>,
+    /// Where each key is in `elements`, which never changes length. A host
+    /// attaches and sets elements one key at a time, so a scan per call would
+    /// be quadratic over a page.
+    key_index: HashMap<String, usize>,
     lifecycle_events: Vec<CustomElementLifecycleEvent>,
     pending_restores: Vec<(String, CustomElementStateRestoreMode)>,
 }
@@ -248,8 +255,14 @@ impl CustomElementInternalsRegistry {
             None,
             false,
         );
+        let key_index = elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| (element.key.clone(), index))
+            .collect();
         Self {
             elements,
+            key_index,
             lifecycle_events: Vec::new(),
             pending_restores: Vec::new(),
         }
@@ -260,7 +273,7 @@ impl CustomElementInternalsRegistry {
     }
 
     pub(crate) fn element(&self, key: &str) -> Option<&FormAssociatedCustomElementState> {
-        self.elements.iter().find(|element| element.key == key)
+        self.key_index.get(key).map(|&index| &self.elements[index])
     }
 
     pub(crate) fn attach(&mut self, key: &str) -> Result<(), CustomElementInternalsError> {
@@ -448,7 +461,7 @@ impl CustomElementInternalsRegistry {
             name: element.accessible_name.clone(),
             description: element.accessible_description.clone(),
             labels: element.labels.clone(),
-            disabled: element.disabled,
+            disabled: element.disabled || element.aria_disabled,
             invalid: !element.validity.is_valid(),
             validation_message: element.validation_message.clone(),
             validation_anchor: element.validation_anchor.clone(),
@@ -560,9 +573,9 @@ impl CustomElementInternalsRegistry {
     ) {
         for entry in entries {
             let Some(element) = self
-                .elements
-                .iter_mut()
-                .find(|element| element.key == entry.key)
+                .key_index
+                .get(&entry.key)
+                .and_then(|&index| self.elements.get_mut(index))
             else {
                 continue;
             };
@@ -599,9 +612,9 @@ impl CustomElementInternalsRegistry {
         &mut self,
         key: &str,
     ) -> Result<&mut FormAssociatedCustomElementState, CustomElementInternalsError> {
-        self.elements
-            .iter_mut()
-            .find(|element| element.key == key)
+        self.key_index
+            .get(key)
+            .and_then(|&index| self.elements.get_mut(index))
             .ok_or_else(|| CustomElementInternalsError::UnknownElement(key.to_string()))
     }
 
@@ -630,14 +643,12 @@ fn collect_candidates(
         let order = *document_order;
         *document_order += 1;
         let containing_form = if node.name.as_deref() == Some("form") {
-            let index = *next_form_index;
-            *next_form_index += 1;
-            Some(index)
+            Some(crate::form_index_of(node, next_form_index))
         } else {
             containing_form
         };
-        let disabled =
-            inherited_disabled || node.disabled || node.aria_disabled.as_deref() == Some("true");
+        // ARIA is for the accessibility state alone; see `aria_disabled`.
+        let disabled = inherited_disabled || node.disabled;
         if node.custom_element_name.is_some() {
             let definition_name = node
                 .custom_element_is
@@ -661,6 +672,7 @@ fn collect_candidates(
                 role: node.authored_role.clone(),
                 attached: false,
                 disabled,
+                aria_disabled: node.aria_disabled.as_deref() == Some("true"),
                 will_validate: false,
                 validity: CustomElementValidity::default(),
                 validation_message: None,
@@ -668,7 +680,10 @@ fn collect_candidates(
                 value: None,
                 restoration_state: None,
                 accessibility_value: CustomElementAccessibilityValue::default(),
-                document_order: order,
+                // The place among the source's elements, so that the entries
+                // merge with another projection's controls. A tree built by
+                // hand has only its own order.
+                document_order: node.source_node.unwrap_or(order),
             });
         }
         let disabled_fieldset = node.name.as_deref() == Some("fieldset") && node.disabled;
@@ -858,144 +873,4 @@ fn associated_with(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use coding_adventures_html_parser::{parse_html, BrowserRenderTree};
-
-    fn registry(source: &str) -> CustomElementInternalsRegistry {
-        let document = parse_html(source).unwrap();
-        let tree = BrowserRenderTree::from_document(&document);
-        CustomElementInternalsRegistry::from_render_tree(&tree)
-    }
-
-    #[test]
-    fn projects_candidates_and_element_internals_lifecycle() {
-        let mut registry = registry(
-            "<label for='rating'>Rating</label><form id='review'>\
-             <x-rating id='rating' name='score' role='slider' aria-describedby='hint'></x-rating>\
-             <span id='hint'>One to five</span></form>",
-        );
-        let key = registry.elements()[0].key.clone();
-        let candidate = registry.element(&key).unwrap();
-        assert_eq!(candidate.definition_name, "x-rating");
-        assert_eq!(candidate.name.as_deref(), Some("score"));
-        assert_eq!(candidate.labels, vec!["Rating"]);
-        assert_eq!(candidate.accessible_name.as_deref(), Some("Rating"));
-        assert_eq!(
-            candidate.accessible_description.as_deref(),
-            Some("One to five")
-        );
-        assert_eq!(candidate.association.form_index, Some(0));
-
-        registry.attach(&key).unwrap();
-        registry
-            .set_accessibility_projection(
-                &key,
-                CustomElementAccessibilityProjection {
-                    role: Some("spinbutton".into()),
-                    name: Some("Review rating".into()),
-                    description: None,
-                },
-            )
-            .unwrap();
-        registry
-            .set_form_value(
-                &key,
-                Some(CustomElementFormValue::Text("3".into())),
-                Some(CustomElementFormValue::Text("restored:3".into())),
-            )
-            .unwrap();
-        registry
-            .set_accessibility_value(
-                &key,
-                CustomElementAccessibilityValue {
-                    value_text: Some("3 of 5".into()),
-                    minimum: Some(1.0),
-                    maximum: Some(5.0),
-                    step: Some(1.0),
-                },
-            )
-            .unwrap();
-        registry
-            .accessibility_action(&key, CustomElementAccessibilityAction::Increment)
-            .unwrap();
-        let state = registry.accessibility_state(&key).unwrap();
-        assert_eq!(state.role.as_deref(), Some("spinbutton"));
-        assert_eq!(state.name.as_deref(), Some("Review rating"));
-        assert_eq!(state.value.as_deref(), Some("4"));
-        assert_eq!(state.minimum, Some(1.0));
-
-        registry
-            .set_validity(
-                &key,
-                CustomElementValidity {
-                    custom_error: true,
-                    ..CustomElementValidity::default()
-                },
-                Some("Choose five stars".into()),
-                Some("rating-help".into()),
-            )
-            .unwrap();
-        assert_eq!(registry.diagnostics(Some("review"), 0).len(), 1);
-        registry.reset_form(Some("review"), 0);
-        registry
-            .restore_state(&key, CustomElementStateRestoreMode::Restore)
-            .unwrap();
-        let events = registry.take_lifecycle_events();
-        assert!(matches!(
-            events[0],
-            CustomElementLifecycleEvent::FormAssociated { .. }
-        ));
-        assert!(events.iter().any(|event| matches!(
-            event,
-            CustomElementLifecycleEvent::FormReset { key: event_key } if event_key == &key
-        )));
-        assert!(events.iter().any(|event| matches!(
-            event,
-            CustomElementLifecycleEvent::FormStateRestore {
-                state: CustomElementFormValue::Text(state),
-                ..
-            } if state == "restored:3"
-        )));
-    }
-
-    #[test]
-    fn reassociation_disabled_state_and_bounded_values_are_shared() {
-        let mut registry = registry(
-            "<form id='one'></form><form id='two'></form>\
-             <x-token id='token' name='token' form='one'></x-token>",
-        );
-        let key = registry.elements()[0].key.clone();
-        registry.attach(&key).unwrap();
-        registry
-            .reassociate(
-                &key,
-                CustomElementFormAssociation {
-                    form_owner: Some("two".into()),
-                    form_index: None,
-                },
-            )
-            .unwrap();
-        registry.set_disabled(&key, true).unwrap();
-        registry
-            .set_form_value(
-                &key,
-                Some(CustomElementFormValue::Text("secret".into())),
-                None,
-            )
-            .unwrap();
-        assert!(registry.submission_groups(Some("one"), 0).is_empty());
-        assert!(registry.submission_groups(Some("two"), 1).is_empty());
-
-        registry.set_disabled(&key, false).unwrap();
-        assert_eq!(
-            registry.submission_groups(Some("two"), 1)[0].entries[0].name,
-            "token"
-        );
-        let oversized = "x".repeat(MAX_CUSTOM_ELEMENT_TEXT_BYTES + 1);
-        assert!(matches!(
-            registry.set_form_value(&key, Some(CustomElementFormValue::Text(oversized)), None,),
-            Err(CustomElementInternalsError::TextValueTooLarge { .. })
-        ));
-    }
-}
+mod tests;

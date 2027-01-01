@@ -1,0 +1,58 @@
+"""Separate malformed/unsupported-profile compiler observations; never matches."""
+import gzip
+import json
+from pathlib import Path
+from collect import ROSIE, POMSKY, Frame, load, rosie_pattern, save_raw
+from host import invoke, sha
+
+ROOT=Path(__file__).resolve().parent
+CASES={
+ 'rosie':[
+  ('duplicate','[aa]','compiler-refusal'),('equal','[a-a]','compiler-refusal'),
+  ('descending','[z-a]','compiler-refusal'),('empty','[]','observe'),
+  ('negated','[^a]','observe'),('named','[:digit:]','observe'),
+  ('escaped',r'[\x61]','observe'),('unicode','[é]','observe'),
+  ('union','[[a-f][0-9]]','observe'),('cooked','([a-z] "!")','observe'),
+  ('unbraced','[a-z] "!"','observe'),('repetition','[a-z]+','observe'),
+ ],
+ 'pomsky':[
+  ('equal',"['a'-'a']",'compiler-refusal'),('descending',"['z'-'a']",'compiler-refusal'),
+  ('wide-endpoint',"['ab'-'z']",'compiler-refusal'),('empty','[]','observe'),
+  ('empty-member',"['']",'observe'),('negated',"!['a']",'observe'),
+  ('named','[ascii_digit]','observe'),('unicode',"['é']",'observe'),
+  ('repetition',"['a'-'z']+",'observe'),('group',"(['a'] | ['b'])",'observe'),
+ ]}
+
+
+def main():
+    path=ROOT/'refusal-inputs.json'
+    if path.exists():raise RuntimeError('immutable refusal input already exists')
+    path.write_text(json.dumps(dict(schema_version=1,cases=CASES),ensure_ascii=True,indent=2)+'\n')
+    identity=load((ROSIE/'build-identity.json').read_bytes())
+    compiler=load((POMSKY/'acquisition.json').read_bytes())
+    out=[]
+    for frontend,entries in CASES.items():
+        for name,source,expectation in entries:
+            case=dict(id='refusal-'+name,source=source,texts=[])
+            if frontend=='rosie':
+                result=rosie_pattern(case,identity)
+            else:
+                payload=source.encode()
+                status,stdout,stderr=invoke(compiler['executable'],compiler['files'][0]['sha256'],['--flavor','rust','--json'],payload,ROOT)
+                raw=save_raw(frontend,case['id'],'compiler',payload,status,stdout,stderr)
+                response=load(stdout)
+                if response['version']!='1' or type(response['success'])!=bool or stderr:raise ValueError('compiler protocol')
+                if status!=(0 if response['success'] else 1):raise ValueError('compiler status')
+                if not response['success'] and not response['diagnostics']:raise ValueError('missing compiler diagnostic')
+                result=dict(observation='matched' if response['success'] else 'compiler-refusal',response=response,raw=raw)
+            refused=result['observation']=='compiler-refusal'
+            if expectation=='compiler-refusal' and not refused:raise ValueError('source-derived refusal disagrees')
+            out.append(dict(frontend=frontend,id=name,source=source,expectation=expectation,
+                            compiled=not refused,result=result))
+    data=dict(schema_version=1,inputs_sha256=sha(path.read_bytes()),runner_sha256=sha(Path(__file__).read_bytes()),
+              scope='Compile-only finite malformed/unsupported profile controls. Compiled outside-profile forms are not claimed supported. No refusal is interpreted as no-match.',cases=out)
+    output=ROOT/'refusal-observations.json';output.write_text(json.dumps(data,ensure_ascii=True,indent=2)+'\n')
+    print(json.dumps(dict(path=str(output),sha256=sha(output.read_bytes()),cases=len(out),refusals=sum(not x['compiled'] for x in out))))
+
+
+if __name__=='__main__':main()

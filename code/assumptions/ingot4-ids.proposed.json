@@ -187,6 +187,21 @@
       ],
       "discharge_plan": "A structural lint over the flat netlist: no path from a top-level asynchronous input to any flop except an `input-sync` or `reset-sync` flop (ING05 section 6, item 8).",
       "used_by": "every row of a chip with an asynchronous pin (ING05 sections 4.1 and 6)"
+    },
+    {
+      "id": "gate.reset.recovery-removal-met",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "The release of an asynchronous reset or set meets recovery and removal times, or does no harm",
+      "statement": "The release of an asynchronous reset or set meets the cell's recovery and removal times relative to the clock edge at every flip-flop it drives. The exception is a release that is not timed to the clock, at the reset pins of the `reset-sync` chain itself (ING05 section 4.2): there a miss is assumed to disturb the first stage only (every later stage holds 0 and is fed 0 at the first edge), and that stage's metastability is `gate.cdc.async-input-synchronised`. The two-valued semantics has no time, so nothing here is checked and no timing analysis is run.",
+      "depends_on": [
+        "gate.sequential.ideal-dff"
+      ],
+      "discharge_plan": null,
+      "used_by": "the `reset-sync` brick (ING05 section 4.2) and every chip with an asynchronous reset pin"
     }
   ]
 }

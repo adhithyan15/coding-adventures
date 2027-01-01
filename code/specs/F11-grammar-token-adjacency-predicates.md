@@ -408,17 +408,36 @@ byte-identically.
 
 ## Other grammar-tools ports
 
-LANG84 requires the non-Rust ports to *reject* a grammar that uses an
-extension they do not implement. All fourteen ports (Python, Ruby,
-TypeScript, Go, Elixir, Lua, Perl, Java, Kotlin, C#, F#, Dart, Swift,
-Haskell) already do: their `.grammar` tokenizers raise
-`Unexpected character '@'`. No shared `.grammar` file uses predicates yet.
-Follow-ups, in order of value:
+LANG84 requires a port to reject an unsupported extension. Ports without
+the F11 grammar element currently raise `Unexpected character '@'`.
+The canonical Warrant grammar uses `@space_after_next DOT` in quantifiers.
 
-1. Make that rejection name the extension ("token-adjacency predicates
-   (LANG84 E6 / F11) are not supported by this port").
-2. Port the element, its validation and the lexer flags, where a port's
-   parser is used to parse a grammar that adopts predicates.
+### TypeScript port for Warrant
+
+Port the six token-adjacency predicates across TypeScript `grammar-tools`,
+`lexer`, and `parser`. The reader recognizes the closed set of spellings
+and emits an `adjacency_predicate` element in compiled grammar data. Unknown
+names and bare `@` report their source line. The port reports `@asi` as
+unsupported.
+
+Use the existing token gap bits and cursor rules above. In TypeScript,
+set `preserveTokenGaps: true` on the grammar lexer to record trivia on
+matched tokens in standard and indentation mode. Preserve pending
+gap flags when the incremental lexer snapshots and restores its state.
+For a lazy parser, read both positions through the token source so
+memoization accounts for the farthest token examined. Test repeated
+zero-consumption bodies that contain a predicate, including through a rule
+reference. Keep the existing validation results for grammars without F11
+predicates.
+
+Check strict TypeScript compilation and load the emitted grammar data in
+the reference parser. Replay Warrant's quantifier and missing-gap cases,
+including v2 refinements, and compare the canonical syntax fixtures.
+Cover token ranges, newline-sensitive and newline-insensitive grammars,
+malformed predicates, and the same gap behavior after lexer restoration.
+The planned generated Warrant entry points use the separate
+[VER04za](VER04za-warrant-generated-parsers.md) admission and agreement
+checks.
 
 ## Testing
 

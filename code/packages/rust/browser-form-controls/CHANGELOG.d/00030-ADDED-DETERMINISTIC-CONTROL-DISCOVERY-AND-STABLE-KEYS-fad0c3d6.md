@@ -1,0 +1,1 @@
+- Added deterministic control discovery and stable keys.

@@ -789,6 +789,19 @@ pub(crate) mod seccomp {
     const ENOSYS: u32 = libc::SECCOMP_RET_ERRNO | (libc::ENOSYS as u32 & libc::SECCOMP_RET_DATA);
     const EACCES: u32 = libc::SECCOMP_RET_ERRNO | (libc::EACCES as u32 & libc::SECCOMP_RET_DATA);
 
+    /// Every `clone` flag that puts the child in a new namespace.
+    ///
+    /// `CLONE_NEWTIME` is not here because `clone` cannot ask for it: its
+    /// bit lies in the low byte, which `clone` reads as the exit signal.
+    /// Only `clone3` (answered `ENOSYS`) and `unshare` (killed) take it.
+    const NAMESPACE_FLAGS: u32 = (libc::CLONE_NEWNS
+        | libc::CLONE_NEWCGROUP
+        | libc::CLONE_NEWUTS
+        | libc::CLONE_NEWIPC
+        | libc::CLONE_NEWUSER
+        | libc::CLONE_NEWPID
+        | libc::CLONE_NEWNET) as u32;
+
     fn op(code: u16, k: u32) -> libc::sock_filter {
         libc::sock_filter {
             code,
@@ -948,10 +961,25 @@ pub(crate) mod seccomp {
         #[cfg(target_arch = "x86_64")]
         program.extend([jump(JGE, X32_SYSCALL_BIT, 0, 1), op(RET, KILL)]);
 
-        // clone: threads (CLONE_THREAD) only.
+        // clone: threads (CLONE_THREAD) only, and never a new namespace.
+        // Every agent gets threads, so the plan calls `thread:*` ambient
+        // (D18S S-P1a).
+        //
+        // The kernel refuses CLONE_NEWUSER and CLONE_NEWPID beside
+        // CLONE_THREAD itself, and the other CLONE_NEW* flags only without
+        // CAP_SYS_ADMIN. The filter must not lean on either: "agents cannot
+        // create namespaces" has to hold even for an agent that has
+        // privilege (#22726). So two masked tests on the flags, ANDed:
+        //
+        //   any CLONE_NEW* bit | CLONE_THREAD | answer
+        //   -------------------+--------------+-------
+        //   set                | (either)     | kill
+        //   clear              | set          | allow
+        //   clear              | clear        | kill
         program.extend([
-            jump(JEQ, nr(libc::SYS_clone), 0, 4),
+            jump(JEQ, nr(libc::SYS_clone), 0, 5),
             op(LD, argument(0)),
+            jump(JSET, NAMESPACE_FLAGS, 2, 0),
             jump(JSET, libc::CLONE_THREAD as u32, 0, 1),
             op(RET, ALLOW),
             op(RET, KILL),
@@ -1103,32 +1131,55 @@ pub(crate) mod seccomp {
             plan.rules[0].coverage.as_str()
         }
 
-        /// Every syscall that reads the clock, waits on it, or draws
-        /// entropy, with the class it exercises.
-        fn clock_and_entropy_syscalls() -> Vec<(libc::c_long, Category, Action)> {
-            use Action::{Read, Sleep};
-            use Category::{Rand, Time};
+        /// Every syscall that reads the clock, waits on it, draws entropy,
+        /// creates a thread or talks to one, with the arguments that make it
+        /// do so and the class it exercises.
+        ///
+        /// ```text
+        ///   call    args[0]                   class
+        ///   -----   -----------------------   --------------
+        ///   clone   CLONE_THREAD | CLONE_VM   thread:spawn
+        ///   futex   (any)                     thread:message
+        /// ```
+        ///
+        /// `clone3` is not in the table: it takes its flags in memory, which
+        /// a filter cannot read, so it grants nothing (checked below).
+        fn ambient_syscalls() -> Vec<(libc::c_long, [u32; 6], Category, Action)> {
+            use Action::{Message, Read, Sleep, Spawn};
+            use Category::{Rand, Thread, Time};
+            let none = [0; 6];
+            let thread = [
+                libc::CLONE_THREAD as u32 | libc::CLONE_VM as u32,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ];
             let mut calls = vec![
-                (libc::SYS_getrandom, Rand, Read),
-                (libc::SYS_clock_gettime, Time, Read),
-                (libc::SYS_clock_getres, Time, Read),
-                (libc::SYS_gettimeofday, Time, Read),
-                (libc::SYS_clock_nanosleep, Time, Sleep),
-                (libc::SYS_nanosleep, Time, Sleep),
+                (libc::SYS_getrandom, none, Rand, Read),
+                (libc::SYS_clock_gettime, none, Time, Read),
+                (libc::SYS_clock_getres, none, Time, Read),
+                (libc::SYS_gettimeofday, none, Time, Read),
+                (libc::SYS_clock_nanosleep, none, Time, Sleep),
+                (libc::SYS_nanosleep, none, Time, Sleep),
+                (libc::SYS_clone, thread, Thread, Spawn),
+                (libc::SYS_futex, none, Thread, Message),
             ];
             #[cfg(target_arch = "x86_64")]
-            calls.push((libc::SYS_time, Time, Read));
+            calls.push((libc::SYS_time, none, Time, Read));
             calls
         }
 
         #[test]
         fn the_base_grants_clock_and_entropy_only_to_classes_labelled_ambient() {
-            // Run the real program, so that an argument-matched rule is seen
-            // as well as the flat allowlist. No kernel is involved.
+            // Threads too (#22549). Run the real program, so that an
+            // argument-matched rule is seen as well as the flat allowlist.
+            // No kernel is involved.
             let program = program(BINARY, SOCKET).unwrap();
             let mut granted = Vec::new();
-            for (nr, category, action) in clock_and_entropy_syscalls() {
-                if run(&program, arch(), nr as u32, [0; 6]) == ALLOW {
+            for (nr, args, category, action) in ambient_syscalls() {
+                if run(&program, arch(), nr as u32, args) == ALLOW {
                     assert_eq!(
                         claim(category, action),
                         "ambient",
@@ -1142,8 +1193,62 @@ pub(crate) mod seccomp {
                 (Category::Rand, Action::Read),
                 (Category::Time, Action::Read),
                 (Category::Time, Action::Sleep),
+                (Category::Thread, Action::Spawn),
+                (Category::Thread, Action::Message),
             ] {
+                assert_eq!(claim(class.0, class.1), "ambient", "{class:?}");
                 assert!(granted.contains(&class), "{class:?}");
+            }
+            // clone3 is answered, not granted: ENOSYS sends libc back to
+            // clone, whose flags the filter can check.
+            assert_eq!(
+                run(&program, arch(), libc::SYS_clone3 as u32, [0; 6]),
+                ENOSYS
+            );
+        }
+
+        #[test]
+        fn the_thread_clone_grant_never_creates_a_namespace() {
+            // #22726. `CLONE_THREAD` alone must not carry a `CLONE_NEW*` bit
+            // past the filter, whatever privilege the agent has.
+            let program = program(BINARY, SOCKET).unwrap();
+            let decide = |flags: libc::c_int| {
+                let args = [flags as u32, 0, 0, 0, 0, 0];
+                run(&program, arch(), libc::SYS_clone as u32, args)
+            };
+            // What glibc's and musl's pthread_create (and so Rust std) pass
+            // when they fall back from clone3.
+            let pthread = libc::CLONE_VM
+                | libc::CLONE_FS
+                | libc::CLONE_FILES
+                | libc::CLONE_SIGHAND
+                | libc::CLONE_THREAD
+                | libc::CLONE_SYSVSEM
+                | libc::CLONE_SETTLS
+                | libc::CLONE_PARENT_SETTID
+                | libc::CLONE_CHILD_CLEARTID;
+            assert_eq!(decide(pthread), ALLOW);
+            // musl also sets CLONE_DETACHED, an old flag the kernel ignores.
+            assert_eq!(decide(pthread | libc::CLONE_DETACHED), ALLOW);
+            for namespace in [
+                libc::CLONE_NEWNS,
+                libc::CLONE_NEWCGROUP,
+                libc::CLONE_NEWUTS,
+                libc::CLONE_NEWIPC,
+                libc::CLONE_NEWUSER,
+                libc::CLONE_NEWPID,
+                libc::CLONE_NEWNET,
+            ] {
+                for flags in [libc::CLONE_THREAD, pthread] {
+                    assert_eq!(
+                        decide(flags | namespace),
+                        KILL,
+                        "clone({:#x}) makes a namespace",
+                        flags | namespace
+                    );
+                }
+                // And without CLONE_THREAD it is a process, killed as before.
+                assert_eq!(decide(namespace), KILL, "clone({namespace:#x})");
             }
         }
 
@@ -1181,6 +1286,8 @@ pub(crate) mod seccomp {
                 (libc::SYS_kill, Proc, Signal),
                 (libc::SYS_tgkill, Proc, Signal),
                 (libc::SYS_tkill, Proc, Signal),
+                // All-zero flags: no CLONE_THREAD, so this is a fork.
+                (libc::SYS_clone, Proc, Action::Fork),
             ];
             #[cfg(target_arch = "x86_64")]
             calls.extend([
