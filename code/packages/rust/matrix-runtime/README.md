@@ -143,6 +143,25 @@ Test methodology (per spec MX04 §"Test methodology"):
 - **Cost-model monotonicity** — slower PCIe means GPU is harder to
   reach.
 
+## Compare placement cost bounds
+
+When two placements have cost intervals for the same workload and horizon,
+`cost_bounds::compare_cost_bounds` can check whether the challenger's worst
+cost plus one switch cost meets a minimum saving against the incumbent's
+best cost. The caller supplies the bounds and decides whether to switch.
+
+```rust
+use matrix_runtime::cost_bounds::{compare_cost_bounds, CostBoundComparison, CostInterval};
+
+let incumbent = CostInterval { lower_ns: 100, upper_ns: 120 };
+let challenger = CostInterval { lower_ns: 75, upper_ns: 85 };
+let result = compare_cost_bounds(incumbent, challenger, 5, 1000).unwrap();
+assert_eq!(result, CostBoundComparison::ConfirmedImprovement);
+```
+
+See the [cost-bound spec](../../../specs/MX04-cost-bound-comparison.md) for
+strict savings, inclusive margins and input errors.
+
 ## Zero dependencies
 
 ```

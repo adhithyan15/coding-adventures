@@ -65,6 +65,8 @@ pub use matrix_profile::{
 // need a separate import.
 pub use executor_protocol::BackendProfile;
 
+pub mod cost_bounds;
+
 /// The CPU executor's id — always-available fallback.  Same as
 /// [`compute_ir::CPU_EXECUTOR`] but re-exported here for callers
 /// that only depend on `matrix-runtime`.
