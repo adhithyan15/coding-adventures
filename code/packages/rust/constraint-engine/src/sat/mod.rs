@@ -47,10 +47,10 @@
 
 use std::collections::HashMap;
 
-use cdcl_sat::{SolveResult, Solver, Var};
+use cdcl_sat::{write_dimacs, Cnf, SolveResult, Solver, Var};
 use constraint_core::{depth_of, Predicate, MAX_PREDICATE_DEPTH};
 
-use crate::{Model, SolverResult, Value};
+use crate::{Model, SolverResult, UnsatCertificate, Value};
 
 #[cfg(test)]
 pub(crate) mod dpll_oracle;
@@ -96,24 +96,50 @@ pub struct SatTactic;
 impl SatTactic {
     /// Solve the conjunction of `assertions` over `bool_vars`.
     pub fn solve(assertions: &[Predicate], bool_vars: &[String]) -> SolverResult {
+        Self::solve_certified(assertions, bool_vars).0
+    }
+
+    /// Solve the conjunction of `assertions` over `bool_vars` and, when the
+    /// outcome is [`SolverResult::Unsat`], return the `drat-check`-verified
+    /// DIMACS CNF and DRAT proof certificate.
+    pub fn solve_certified(
+        assertions: &[Predicate],
+        bool_vars: &[String],
+    ) -> (SolverResult, Option<UnsatCertificate>) {
         // Fast paths.
         if assertions.is_empty() {
             let mut model = Model::new();
             for v in bool_vars {
                 model.insert(v.clone(), Value::Bool(false));
             }
-            return SolverResult::Sat(model);
+            return (SolverResult::Sat(model), None);
         }
 
         // Reject predicates that are too deep for the recursive passes
-        // (to_nnf, to_cnf, …) — a deeply nested tree can overflow the
-        // OS thread stack.
+        // (desugar_bool_connectives, to_nnf, to_cnf, …) — a deeply nested tree
+        // can overflow the OS thread stack.
         for p in assertions {
             if depth_of(p) > MAX_PREDICATE_DEPTH {
-                return SolverResult::Unknown(format!(
-                    "predicate depth exceeds MAX_PREDICATE_DEPTH ({MAX_PREDICATE_DEPTH}); \
-                     refusing to recurse to avoid stack overflow"
-                ));
+                return (
+                    SolverResult::Unknown(format!(
+                        "predicate depth exceeds MAX_PREDICATE_DEPTH ({MAX_PREDICATE_DEPTH}); \
+                         refusing to recurse to avoid stack overflow"
+                    )),
+                    None,
+                );
+            }
+        }
+
+        let desugared: Vec<Predicate> = assertions.iter().map(desugar_bool_connectives).collect();
+
+        for p in &desugared {
+            if depth_of(p) > MAX_PREDICATE_DEPTH {
+                return (
+                    SolverResult::Unknown(format!(
+                        "predicate depth exceeds MAX_PREDICATE_DEPTH ({MAX_PREDICATE_DEPTH}) after boolean desugaring"
+                    )),
+                    None,
+                );
             }
         }
 
@@ -122,41 +148,78 @@ impl SatTactic {
         // inside `to_nnf`, before the CNF clause cap or the conflict budget
         // ever runs: depth 20 already costs seconds, depth 30 hours.
         let mut total = 0usize;
-        for p in assertions {
+        for p in &desugared {
             total = total.saturating_add(nnf_size_bound(p));
         }
         if total > MAX_NNF_NODES {
-            return SolverResult::Unknown(format!(
-                "predicate would expand past MAX_NNF_NODES ({MAX_NNF_NODES}) nodes in negation \
-                 normal form; refusing to expand (nested Iff doubles at each level)"
-            ));
+            return (
+                SolverResult::Unknown(format!(
+                    "predicate would expand past MAX_NNF_NODES ({MAX_NNF_NODES}) nodes in negation \
+                     normal form; refusing to expand (nested Iff doubles at each level)"
+                )),
+                None,
+            );
         }
 
         // Convert every assertion to CNF and collect clauses.
         let mut clauses: Vec<Clause> = Vec::new();
-        for p in assertions {
+        for p in &desugared {
             let cnf = match p.clone().to_cnf() {
                 Ok(c) => c,
-                Err(reason) => return SolverResult::Unknown(reason),
+                Err(reason) => return (SolverResult::Unknown(reason), None),
             };
             match collect_clauses(&cnf) {
                 Ok(new_clauses) => clauses.extend(new_clauses),
-                Err(reason) => return SolverResult::Unknown(reason),
+                Err(reason) => return (SolverResult::Unknown(reason), None),
             }
         }
 
-        match solve_clauses(&clauses, CONFLICT_BUDGET) {
-            ClauseAnswer::Sat(values) => {
+        match solve_clauses_certified(&clauses, CONFLICT_BUDGET) {
+            (ClauseAnswer::Sat(values), _) => {
                 let mut model = Model::new();
                 for v in bool_vars {
                     let val = values.get(v).copied().unwrap_or(false);
                     model.insert(v.clone(), Value::Bool(val));
                 }
-                SolverResult::Sat(model)
+                (SolverResult::Sat(model), None)
             }
-            ClauseAnswer::Unsat => SolverResult::Unsat,
-            ClauseAnswer::Unknown(reason) => SolverResult::Unknown(reason),
+            (ClauseAnswer::Unsat, cert) => (SolverResult::Unsat, cert),
+            (ClauseAnswer::Unknown(reason), _) => (SolverResult::Unknown(reason), None),
         }
+    }
+}
+
+/// Desugar pure-Boolean `Eq`, `NEq`, and `Ite` into `Iff`, `Not(Iff)`, and
+/// `And([Implies(c, t), Implies(Not(c), e)])` so `to_nnf` + `to_cnf` handle the
+/// full `QF_Bool` signature. Non-Boolean atoms (such as `Le`) pass through
+/// untouched so `collect_clauses` continues to classify them as `Unknown`.
+fn desugar_bool_connectives(p: &Predicate) -> Predicate {
+    match p {
+        Predicate::And(parts) => Predicate::And(parts.iter().map(desugar_bool_connectives).collect()),
+        Predicate::Or(parts) => Predicate::Or(parts.iter().map(desugar_bool_connectives).collect()),
+        Predicate::Not(inner) => Predicate::Not(Box::new(desugar_bool_connectives(inner))),
+        Predicate::Implies(a, b) => Predicate::Implies(
+            Box::new(desugar_bool_connectives(a)),
+            Box::new(desugar_bool_connectives(b)),
+        ),
+        Predicate::Iff(a, b) | Predicate::Eq(a, b) => Predicate::Iff(
+            Box::new(desugar_bool_connectives(a)),
+            Box::new(desugar_bool_connectives(b)),
+        ),
+        Predicate::NEq(a, b) => Predicate::Not(Box::new(Predicate::Iff(
+            Box::new(desugar_bool_connectives(a)),
+            Box::new(desugar_bool_connectives(b)),
+        ))),
+        Predicate::Ite(c, t, e) => {
+            let cs = desugar_bool_connectives(c);
+            let ts = desugar_bool_connectives(t);
+            let es = desugar_bool_connectives(e);
+            Predicate::And(vec![
+                Predicate::Implies(Box::new(cs.clone()), Box::new(ts)),
+                Predicate::Implies(Box::new(Predicate::Not(Box::new(cs))), Box::new(es)),
+            ])
+        }
+        other => other.clone(),
     }
 }
 
@@ -225,36 +288,77 @@ enum ClauseAnswer {
 /// Give each variable name a solver variable (in first-appearance order,
 /// so the numbering is deterministic), load the clauses, and solve with at
 /// most `budget` conflicts.
+#[cfg(test)]
 fn solve_clauses(clauses: &[Clause], budget: u64) -> ClauseAnswer {
-    let mut solver = Solver::new();
+    solve_clauses_certified(clauses, budget).0
+}
+
+fn solve_clauses_certified(
+    clauses: &[Clause],
+    budget: u64,
+) -> (ClauseAnswer, Option<UnsatCertificate>) {
     let mut index: HashMap<&str, Var> = HashMap::new();
     let mut names: Vec<&str> = Vec::new();
+    let mut cnf = Cnf::new(0);
     for clause in clauses {
         let lits: Vec<_> = clause
             .iter()
             .map(|l| {
                 let var = *index.entry(l.var.as_str()).or_insert_with(|| {
+                    let id = names.len();
                     names.push(l.var.as_str());
-                    solver.new_var()
+                    Var::from_index(id)
                 });
                 var.lit(!l.positive)
             })
             .collect();
-        solver.add_clause(&lits);
+        cnf.add_clause(&lits);
     }
+    if cnf.num_vars > drat_check::DEFAULT_MAX_VARS {
+        return (
+            ClauseAnswer::Unknown(format!(
+                "CNF has {} variables, above drat-check's limit of {}",
+                cnf.num_vars,
+                drat_check::DEFAULT_MAX_VARS
+            )),
+            None,
+        );
+    }
+    let mut solver = Solver::from_cnf_with_proof(&cnf);
     solver.set_conflict_budget(Some(budget));
     match solver.solve() {
-        SolveResult::Sat => ClauseAnswer::Sat(
-            names
-                .iter()
-                .enumerate()
-                .map(|(i, n)| (n.to_string(), solver.model()[i]))
-                .collect(),
+        SolveResult::Sat => (
+            ClauseAnswer::Sat(
+                names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| (n.to_string(), solver.model()[i]))
+                    .collect(),
+            ),
+            None,
         ),
-        SolveResult::Unsat => ClauseAnswer::Unsat,
-        SolveResult::Unknown => ClauseAnswer::Unknown(format!(
-            "CDCL conflict budget ({budget}) exhausted before an answer"
-        )),
+        SolveResult::Unsat => {
+            let dimacs_cnf = write_dimacs(&cnf);
+            let drat_proof = solver.proof().expect("proof logging was enabled").to_drat_text();
+            match drat_check::check_with_limits(&dimacs_cnf, &drat_proof, drat_check::Limits::default()) {
+                Ok(_) => (
+                    ClauseAnswer::Unsat,
+                    Some(UnsatCertificate { dimacs_cnf, drat_proof }),
+                ),
+                Err(why) => (
+                    ClauseAnswer::Unknown(format!(
+                        "UNSAT not certified: drat-check rejected the proof ({why})"
+                    )),
+                    None,
+                ),
+            }
+        }
+        SolveResult::Unknown => (
+            ClauseAnswer::Unknown(format!(
+                "CDCL conflict budget ({budget}) exhausted before an answer"
+            )),
+            None,
+        ),
     }
 }
 
