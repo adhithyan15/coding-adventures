@@ -228,7 +228,8 @@ Same checks apply to `skip_definitions` and `error_definitions`.
 
 ## CLI Validate Tool
 
-Every language must provide a CLI entry point that implements this interface exactly:
+Every language must provide a validation entry point with these commands.
+The entry points below list the commands each tool exposes today.
 
 ```
 grammar-tools validate <file.tokens> <file.grammar>
@@ -262,16 +263,20 @@ Cross-validating ... 1 error(s)
 Found 4 error(s). Fix them and try again.
 ```
 
-**Language-specific entry points:**
+### Entry points
 
-| Language | How to invoke |
-|----------|--------------|
-| Python | `python -m grammar_tools validate ...` *(already done)* |
-| Go | `go run ./cmd/grammar-tools validate ...` |
-| Ruby | `bundle exec bin/grammar-tools validate ...` |
-| TypeScript | `npx ts-node src/cli.ts validate ...` |
-| Rust | `cargo run --bin grammar-tools -- validate ...` |
-| Elixir | `mix grammar_tools.validate ...` |
+| Tool | Commands |
+|------|----------|
+| [Python checkout program](../programs/python/grammar-tools/main.py) | Run `python code/programs/python/grammar-tools/main.py validate <file.tokens> <file.grammar>` from the repository root. The same program also supports `validate-tokens`, `validate-grammar`, `compile-tokens`, and `compile-grammar`. |
+| [Python package](../packages/python/grammar-tools/README.md#compile-grammars) | The installed `grammar-tools` command and `python -m grammar_tools` expose `compile-tokens` and `compile-grammar`. |
+| [TypeScript package](../packages/typescript/grammar-tools/README.md#program) | The `grammar-tools` program exposes `compile`, `compile-tokens`, and `compile-grammar`. For pair validation in TypeScript, call `validateTokenGrammar`, `validateParserGrammar`, and `crossValidate` before generating the modules. |
+| [Go program](../programs/go/grammar-tools/README.md) | Use the validation commands with the binary built in `code/programs/go/grammar-tools`. |
+| [Ruby program](../programs/ruby/grammar-tools/README.md) | Run `ruby code/programs/ruby/grammar-tools/main.rb validate <file.tokens> <file.grammar>` from the repository root. |
+| [Rust program](../programs/rust/grammar-tools/README.md) | Use the validation commands with the binary built in `code/programs/rust/grammar-tools`. |
+| [Elixir program](../programs/elixir/grammar_tools/README.md) | Use the validation commands with the standalone escript. |
+
+The [authoring guide](../grammars/README.md#check-the-pair) shows how to run
+all three validation checks through the Python library.
 
 ---
 
