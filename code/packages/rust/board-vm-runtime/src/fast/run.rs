@@ -54,7 +54,7 @@ use board_vm_ir::{
 };
 
 use super::op;
-use super::translate::{replay, Entry, Hit, Workspace};
+use super::translate::{replay, Entry, Workspace};
 use super::{ImageInfo, ImageKey, ImageSlot, NoImage, Port, Request, FRAME_SLOTS};
 use crate::{
     hal_error_kind, is_fresh,
@@ -198,7 +198,26 @@ impl<'a> FastForm<'a> {
         request: Request<'_>,
         workspace: &mut Workspace,
     ) -> Result<ImageInfo, NoImage> {
+        workspace.reset_exit();
         self.image.translate(request, workspace)
+    }
+
+    /// Translate the board's immutable embedded module. A witness is
+    /// published only after the normal image check succeeds. Existing
+    /// users with borrowed source retain ordinary replay.
+    pub fn translate_static(
+        &mut self,
+        request: Request<'_>,
+        source: Module<'static>,
+        workspace: &mut Workspace,
+    ) -> Result<ImageInfo, NoImage> {
+        let info = self.translate(request, workspace)?;
+        if let Some(key) = self.image.key() {
+            if info.keepable && source == *request.module {
+                workspace.bind_exit(source, key, self.image.words.len());
+            }
+        }
+        Ok(info)
     }
 
     /// A commit to program slot `slot`.
@@ -308,20 +327,22 @@ impl Machine<'_> {
 
     /// "Closing rewrites the copies": every slot the masks name that equals
     /// the closed handle becomes its generation-0 tombstone.
+    #[inline(never)]
     fn tombstone(&mut self, handle: Handle, locals: u32, stack: u32) {
         let closed = encode_handle(handle);
         let tombstone = u32::from(handle.index);
-        let named = (0..MAX_LOCALS)
-            .filter(|n| locals & (1 << n) != 0)
-            .map(|n| n as u8)
-            .chain(
-                (0..32u8)
-                    .filter(|i| stack & (1 << i) != 0)
-                    .map(|i| Port::STACK_BASE + i),
-            );
-        for slot in named {
-            if self.get(slot) == closed {
-                self.set(slot, tombstone);
+        // The original order is local slots first, then stack slots.
+        // Ignore bits above the local range even in an unchecked image.
+        for (base, mut bits) in [
+            (0, locals & ((1u32 << MAX_LOCALS) - 1)),
+            (Port::STACK_BASE, stack),
+        ] {
+            while bits != 0 {
+                let slot = base + bits.trailing_zeros() as u8;
+                bits &= bits - 1;
+                if self.get(slot) == closed {
+                    self.set(slot, tombstone);
+                }
             }
         }
     }
@@ -343,6 +364,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     /// | a paused fast run's       | it goes on, or ends as `CursorInvalidated`   |
     /// | a paused stack run's      | the stack interpreter goes on                |
     #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
     pub fn run_module_fast_slice(
         &mut self,
         form: &mut FastForm<'_>,
@@ -381,8 +403,10 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
 
     /// [`Self::run_module_fast_slice`] for one timed slice (BVM27 2.2): as
     /// [`Self::run_module_timed_slice`], in the fast form when it can be.
-    /// A port's `limits.instructions` above `u32::MAX - H` leaves the run to
-    /// the stack interpreter.
+    /// A port must derive `limits` from measurements of this build's
+    /// exact [dispatch form](crate::DISPATCH_FORM). This entry does not
+    /// select a port's limits. An instruction limit above `u32::MAX - H`
+    /// leaves the run to the stack interpreter.
     #[allow(clippy::too_many_arguments)]
     pub fn run_module_fast_timed_slice(
         &mut self,
@@ -573,6 +597,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
 
     /// What a new run finds: a zeroed frame, and the entry handle moved into
     /// its slot.
+    #[inline(always)]
     fn prepare_fast(&mut self, form: &mut FastForm<'_>) {
         let entry = match &self.stack[..self.stack_len] {
             [Slot::Handle(handle)] => Some(*handle),
@@ -624,6 +649,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     }
 
     /// Start a run that [`Self::fast_refusal`] has accepted.
+    #[inline(always)]
     fn start_fast(
         &mut self,
         form: &mut FastForm<'_>,
@@ -673,6 +699,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
     fn resume_fast(
         &mut self,
         form: &mut FastForm<'_>,
@@ -771,6 +798,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
 
     /// One slice and what follows it.
     #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
     fn slice_fast(
         &mut self,
         form: &mut FastForm<'_>,
@@ -838,6 +866,37 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         entry_pc: u32,
         pause_word: Option<u16>,
     ) -> (Stop, u32, u32) {
+        // Match each operand form before decoding any operands.
+        const ADD_REG: u8 = op::BINARY_REG + op::Binary::Add as u8;
+        const ADD_SMALL: u8 = op::BINARY_SMALL + op::Binary::Add as u8;
+        const ADD_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Add as u8;
+        const SUB_REG: u8 = op::BINARY_REG + op::Binary::Sub as u8;
+        const SUB_SMALL: u8 = op::BINARY_SMALL + op::Binary::Sub as u8;
+        const SUB_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Sub as u8;
+        const MUL_REG: u8 = op::BINARY_REG + op::Binary::Mul as u8;
+        const MUL_SMALL: u8 = op::BINARY_SMALL + op::Binary::Mul as u8;
+        const MUL_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Mul as u8;
+        const AND_REG: u8 = op::BINARY_REG + op::Binary::And as u8;
+        const AND_SMALL: u8 = op::BINARY_SMALL + op::Binary::And as u8;
+        const AND_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::And as u8;
+        const OR_REG: u8 = op::BINARY_REG + op::Binary::Or as u8;
+        const OR_SMALL: u8 = op::BINARY_SMALL + op::Binary::Or as u8;
+        const OR_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Or as u8;
+        const XOR_REG: u8 = op::BINARY_REG + op::Binary::Xor as u8;
+        const XOR_SMALL: u8 = op::BINARY_SMALL + op::Binary::Xor as u8;
+        const XOR_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Xor as u8;
+        const SHL_REG: u8 = op::BINARY_REG + op::Binary::Shl as u8;
+        const SHL_SMALL: u8 = op::BINARY_SMALL + op::Binary::Shl as u8;
+        const SHL_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Shl as u8;
+        const SHR_REG: u8 = op::BINARY_REG + op::Binary::Shr as u8;
+        const SHR_SMALL: u8 = op::BINARY_SMALL + op::Binary::Shr as u8;
+        const SHR_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Shr as u8;
+        const EQ_REG: u8 = op::BINARY_REG + op::Binary::Eq as u8;
+        const EQ_SMALL: u8 = op::BINARY_SMALL + op::Binary::Eq as u8;
+        const EQ_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Eq as u8;
+        const LT_REG: u8 = op::BINARY_REG + op::Binary::Lt as u8;
+        const LT_SMALL: u8 = op::BINARY_SMALL + op::Binary::Lt as u8;
+        const LT_LITERAL: u8 = op::BINARY_LITERAL + op::Binary::Lt as u8;
         let headroom = form.headroom();
         let words: &[u32] = form.image.words;
         let wrap = words.len() - 1;
@@ -868,7 +927,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 }
                 steps += 1;
             }
-            let at = pc & wrap;
+            let mut at = pc & wrap;
             let word = words[at];
             pc = at + 1;
             let [code, a, b, c] = word.to_le_bytes();
@@ -926,25 +985,108 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                     }
                 };
             }
+            // Call the same operation as the generic loop, with a known
+            // operator and right operand kind at each dispatch arm.
+            macro_rules! binary {
+                ($operation:ident, $right:expr) => {{
+                    let right = $right;
+                    machine.set(a, op::Binary::$operation.apply(machine.get(b), right));
+                }};
+            }
+            // Execute a second ordinary image word when the next opcode
+            // matches. The second fetch wraps exactly as at loop entry.
+            // A miss changes neither the cursor nor the meter. This keeps
+            // the original words and all legal jump destinations intact.
+            macro_rules! adjacent {
+                ($expected:expr, $x:ident, $y:ident, $z:ident, $body:block) => {{
+                    let next = pc & wrap;
+                    let [raw, $x, $y, $z] = words[next].to_le_bytes();
+                    if raw & op::OP_MASK as u8 == $expected {
+                        #[cfg(feature = "fast-test-hooks")]
+                        {
+                            if form.step_bound.is_some_and(|bound| steps >= bound) {
+                                break Stop::DidNotEnd;
+                            }
+                            steps += 1;
+                        }
+                        pc = next + 1;
+                        $body
+                    }
+                }};
+            }
+            // Use the ordinary sleep path for both entry points. The
+            // fault and pause location must name the sleep, not the write.
+            macro_rules! sleep {
+                ($duration:expr, $charge:expr, $more:expr) => {{
+                    count!($charge);
+                    let duration = machine.get($duration) as u16;
+                    if let Some(slice) = self.active.as_mut() {
+                        slice.asked_sleep_ms = duration;
+                    } else {
+                        call!(self.hal.sleep_ms(duration).map_err(hal_error_kind));
+                    }
+                    waited!(CAP_TIME_SLEEP_MS, $more);
+                }};
+            }
             match code {
                 op::TRAP => break fault(at, RuntimeErrorKind::BoardFault),
                 op::COUNT => count!(a),
                 op::MOV => machine.set(a, machine.get(b)),
-                op::LOADK => machine.set(a, u32::from(u16::from_le_bytes([b, c]))),
+                op::LOADK => {
+                    machine.set(a, u32::from(u16::from_le_bytes([b, c])));
+                    adjacent!(op::COUNT, n, _b, _c, {
+                        count!(n);
+                    });
+                }
                 op::LOADK32 => {
                     let value = literal!();
                     machine.set(a, value);
                 }
-                _ if (op::BINARY_REG..op::NEZ).contains(&code) => {
-                    let form = (code - op::BINARY_REG) / 10;
-                    let binary = op::Binary::ALL[usize::from((code - op::BINARY_REG) % 10)];
-                    let right = match form {
-                        0 => machine.get(c),
-                        1 => u32::from(c),
-                        _ => literal!(),
-                    };
-                    machine.set(a, binary.apply(machine.get(b), right));
+                ADD_REG => binary!(Add, machine.get(c)),
+                ADD_SMALL => binary!(Add, u32::from(c)),
+                ADD_LITERAL => binary!(Add, literal!()),
+                SUB_REG => binary!(Sub, machine.get(c)),
+                SUB_SMALL => {
+                    binary!(Sub, u32::from(c));
+                    adjacent!(op::MOV, dst, src, _c, {
+                        machine.set(dst, machine.get(src));
+                        // The jump still reads the post-copy frame. Do not
+                        // assume its condition aliases either arithmetic
+                        // operand, even if the code is an unchecked image.
+                        adjacent!(op::JNZ, condition, charge, offset, {
+                            at = pc - 1;
+                            count!(charge);
+                            if machine.get(condition) != 0 {
+                                jump!(charge, offset);
+                            }
+                        });
+                    });
                 }
+                SUB_LITERAL => binary!(Sub, literal!()),
+                MUL_REG => binary!(Mul, machine.get(c)),
+                MUL_SMALL => binary!(Mul, u32::from(c)),
+                MUL_LITERAL => binary!(Mul, literal!()),
+                AND_REG => binary!(And, machine.get(c)),
+                AND_SMALL => binary!(And, u32::from(c)),
+                AND_LITERAL => binary!(And, literal!()),
+                OR_REG => binary!(Or, machine.get(c)),
+                OR_SMALL => binary!(Or, u32::from(c)),
+                OR_LITERAL => binary!(Or, literal!()),
+                XOR_REG => binary!(Xor, machine.get(c)),
+                XOR_SMALL => binary!(Xor, u32::from(c)),
+                XOR_LITERAL => binary!(Xor, literal!()),
+                SHL_REG => binary!(Shl, machine.get(c)),
+                SHL_SMALL => binary!(Shl, u32::from(c)),
+                SHL_LITERAL => binary!(Shl, literal!()),
+                SHR_REG => binary!(Shr, machine.get(c)),
+                SHR_SMALL => binary!(Shr, u32::from(c)),
+                SHR_LITERAL => binary!(Shr, literal!()),
+                EQ_REG => binary!(Eq, machine.get(c)),
+                EQ_SMALL => binary!(Eq, u32::from(c)),
+                EQ_LITERAL => binary!(Eq, literal!()),
+                LT_REG => binary!(Lt, machine.get(c)),
+                LT_SMALL => binary!(Lt, u32::from(c)),
+                LT_LITERAL => binary!(Lt, literal!()),
                 op::NEZ => machine.set(a, u32::from(machine.get(b) != 0)),
                 op::JMP => {
                     count!(b);
@@ -973,6 +1115,10 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                     };
                     let token = call!(token(self, handle, HandleKind::Gpio));
                     call!(self.hal.gpio_write(token, level).map_err(hal_error_kind));
+                    adjacent!(op::SLEEP, duration_slot, n, _depth, {
+                        at = pc - 1;
+                        sleep!(duration_slot, n, true);
+                    });
                 }
                 op::GPIO_READ => {
                     count!(c);
@@ -992,17 +1138,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                         .map_err(|e| e.kind));
                     machine.tombstone(handle, u32::from(b), stack);
                 }
-                op::SLEEP | op::SLEEP_LAST => {
-                    count!(b);
-                    let duration = machine.get(a) as u16;
-                    // A timed slice sleeps in `after_timed_call`.
-                    if let Some(slice) = self.active.as_mut() {
-                        slice.asked_sleep_ms = duration;
-                    } else {
-                        call!(self.hal.sleep_ms(duration).map_err(hal_error_kind));
-                    }
-                    waited!(CAP_TIME_SLEEP_MS, code == op::SLEEP);
-                }
+                op::SLEEP | op::SLEEP_LAST => sleep!(a, b, code == op::SLEEP),
                 op::NOW => {
                     count!(b);
                     let now = self.hal.now_ms();
@@ -1092,6 +1228,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
 
     /// Apply the release table, rebuilding from the replay only what the
     /// image does not store.
+    #[inline(always)]
     fn finish_fast(
         &mut self,
         form: &mut FastForm<'_>,
@@ -1160,8 +1297,17 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 } else {
                     // The word's own depth must be the replay's: a halt whose
                     // depth field is not what the source says keeps nothing.
-                    let hit = replayed(workspace, word).filter(|hit| hit.depth == depth);
-                    let kept = hit.and_then(|hit| self.rebuild(form, &hit, workspace));
+                    let retained_depth =
+                        if depth == 0 && workspace.proves_empty(module, key, size, word) {
+                            // rebuild consumes only depth. For an empty stack
+                            // it never reads the workspace picture or tags.
+                            Some(0)
+                        } else {
+                            replayed(workspace, word).map(|hit| hit.depth)
+                        };
+                    let kept = retained_depth
+                        .filter(|&d| d == depth)
+                        .and_then(|d| self.rebuild(form, d, workspace));
                     if kept.is_none() {
                         return Err(release_after(self, lost.ip).err().unwrap_or(lost));
                     }
@@ -1173,8 +1319,13 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     }
 
     /// Write the tagged stack a kept halt leaves. All of it or none.
-    fn rebuild(&mut self, form: &FastForm<'_>, hit: &Hit, workspace: &Workspace) -> Option<()> {
-        let depth = usize::from(hit.depth);
+    #[inline(always)]
+    fn rebuild(&mut self, form: &FastForm<'_>, depth: u8, workspace: &Workspace) -> Option<()> {
+        // Both push_all_or_none loops are empty, and zero fits every stack.
+        if depth == 0 {
+            return Some(());
+        }
+        let depth = usize::from(depth);
         let entries = workspace.picture();
         if depth > S.min(entries.len()) {
             return None;
@@ -1300,11 +1451,17 @@ fn open_gpio<H: BoardHal, const S: usize, const N: usize>(
     if !gpio_mode_is_valid(mode) {
         return Err(RuntimeErrorKind::TypeMismatch);
     }
-    // The interpreter's own reading of the four mode numbers.
-    runtime
-        .push_slot(Slot::U8(mode), PLACEHOLDER_IP)
+    // The staging push would first check capacity. The immediately
+    // following pop restores stack_len and writes Unit to this same cell.
+    // A U8 uses no byte side table. Pass its tag directly to the common
+    // interpreter decoder and preserve the final slot state.
+    if runtime.stack_len >= S {
+        return Err(RuntimeErrorKind::StackOverflow);
+    }
+    runtime.stack[runtime.stack_len] = Slot::Unit;
+    let mode = runtime
+        .decode_gpio_mode_slot(Slot::U8(mode), PLACEHOLDER_IP)
         .map_err(|e| e.kind)?;
-    let mode = runtime.pop_gpio_mode(PLACEHOLDER_IP).map_err(|e| e.kind)?;
     let kind = handle_kind(Kind::Gpio);
     let slot = runtime
         .free_slot_for(kind, pin, PLACEHOLDER_IP)
@@ -1350,7 +1507,64 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
 
 #[cfg(test)]
 mod tests {
-    use super::{push_all_or_none, Value};
+    use super::{op, push_all_or_none, replay, FastForm, Port, Request, Value, Workspace};
+    use board_vm_ir::{FeatureSet, Module};
+
+    #[test]
+    fn empty_retained_exit_requires_the_bound_source_image_and_word() {
+        // PUSH_FALSE; JUMP_IF_TRUE_S8 back to the push; HALT.
+        static CODE: [u8; 4] = [0x10, 0x32, 0xfd, 0x00];
+        let source = Module {
+            flags: 0,
+            max_stack: 16,
+            code: &CODE,
+            const_pool: &[],
+        };
+        let request = Request {
+            slot: 0,
+            generation: 1,
+            module: &source,
+            capabilities: FeatureSet::blink_mvp(),
+            port: Port::for_max_stack(16, 32),
+        };
+        let mut words = [0; 64];
+        let mut workspace = Workspace::new();
+        let mut form = FastForm::new(&mut words);
+        let info = form
+            .translate_static(request, source, &mut workspace)
+            .unwrap();
+        let image = form.image();
+        let size = image.words().len();
+        let word = image.words()[..usize::from(info.words)]
+            .iter()
+            .position(|encoded| encoded & op::OP_MASK == u32::from(op::HALT))
+            .unwrap();
+        let key = image.key().unwrap();
+        assert_eq!(
+            replay(&source, key.port, size, word, &mut Workspace::new())
+                .unwrap()
+                .depth,
+            0
+        );
+        assert!(workspace.proves_empty(&source, key, size, word));
+
+        let mut stale = key;
+        stale.epoch = super::super::next_counter(key.epoch);
+        assert!(!workspace.proves_empty(&source, stale, size, word));
+        assert!(!workspace.proves_empty(&source, key, size / 2, word));
+        assert!(!workspace.proves_empty(&source, key, size, word + 1));
+        let copy = CODE;
+        let same_bytes = Module {
+            code: &copy,
+            ..source
+        };
+        assert_eq!(same_bytes, source);
+        assert!(!workspace.proves_empty(&same_bytes, key, size, word));
+
+        form.translate(request, &mut workspace).unwrap();
+        assert!(!workspace.proves_empty(&source, key, size, word));
+        assert!(!workspace.proves_empty(&source, form.image().key().unwrap(), size, word));
+    }
 
     /// A kept stack is written whole or not at all, wherever the value that
     /// cannot be kept is: here the last of the deepest stack, after 31 that

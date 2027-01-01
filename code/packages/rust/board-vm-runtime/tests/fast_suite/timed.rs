@@ -588,7 +588,7 @@ fn a_timed_entry_that_refuses_keeps_no_record() {
 /// feature, so the answer is written out rather than worked out.
 #[test]
 fn a_build_with_the_fast_form_says_so() {
-    assert_eq!(DISPATCH_FORM.dispatch, Dispatch::FastLoop1);
+    assert_eq!(DISPATCH_FORM.dispatch, Dispatch::FastPairedRetained1);
 }
 
 #[test]

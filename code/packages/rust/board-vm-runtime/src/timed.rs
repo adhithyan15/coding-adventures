@@ -77,12 +77,15 @@ pub enum Dispatch {
     /// BVM25's fast loop, in a build that can also fall back to
     /// `Interpreter1`: a port's peak must cover both.
     FastLoop1,
+    /// Paired dispatch and a checked zero-depth retained exit. Ports need
+    /// a new peak measurement for this form before using timed fast slices.
+    FastPairedRetained1,
 }
 
 /// The form this build of the runtime has.
 pub const DISPATCH_FORM: DispatchForm = DispatchForm {
     dispatch: if cfg!(feature = "fast-form") {
-        Dispatch::FastLoop1
+        Dispatch::FastPairedRetained1
     } else {
         Dispatch::Interpreter1
     },
@@ -109,7 +112,7 @@ const DISPATCH_SOURCE_HASH: u64 = 0xb965_4f58_64ad_4955;
 /// charge table (`fast/op.rs`), and the translator's rule that enforces the
 /// table (`fast/translate.rs`).
 #[cfg(test)]
-const FAST_SOURCE_HASH: u64 = 0xfde2_8970_58d5_bf73;
+const FAST_SOURCE_HASH: u64 = 0x84be_0c37_ad5c_a8e6;
 
 /// The limits of one timed slice, chosen by the caller. A port's values come
 /// from its `PORT_LIMITS` (BVM27 W1, not built yet); the runtime has no
@@ -278,6 +281,10 @@ where
                 ip: 0,
                 kind: RuntimeErrorKind::EntryDepthMismatch,
             });
+        }
+        #[cfg(feature = "fast-form")]
+        {
+            self.ran_in = Some(crate::fast::RanIn::Stack(None));
         }
         let outcome = self.timed_slice(code, const_pool, cursor, limits);
         self.end_timed(cursor);

@@ -13,8 +13,8 @@ use board_vm_runtime::fast::{
     form_of, next_counter, op, ImageInfo, ImageKey, ImageSlot, NoImage, Port, Workspace,
 };
 use board_vm_runtime::fast::{FastForm, ProgramId, RanIn};
+use board_vm_runtime::{HalError, RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 use board_vm_runtime::{RunCursor, SliceLimits};
-use board_vm_runtime::{RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 
 // ---------------------------------------------------------------------------
 // Small program builders
@@ -922,6 +922,110 @@ fn board_with<'a>(words: &'a mut [u32], bytes: &[u8]) -> FastBoard<'a> {
         .translate(request(&module), &mut Workspace::new())
         .expect("an image");
     board
+}
+
+/// Use the public entry, including its fallback, on one runtime and image.
+#[test]
+fn consecutive_fast_entries_check_the_live_stack_without_reset() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        repeat(asm, 5, 2, |_| {});
+        asm.op(Op::Halt);
+    });
+    let module = parse(&bytes);
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &bytes);
+    let mut workspace = Workspace::new();
+    let mut vm = vm();
+    let mut run = |vm: &mut Vm, end| {
+        board.cursor = RunCursor::new();
+        board
+            .resume(vm, &module, &mut workspace, 1_000, end)
+            .unwrap()
+    };
+
+    for _ in 0..2 {
+        let report = run(&mut vm, RunEnd::FOREGROUND).unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(vm.ran_in(), Some(RanIn::Fast));
+        assert_eq!(report.stack_depth, 0);
+        assert!(vm.hal().live.is_empty());
+    }
+    let kept = RunEnd {
+        keep: true,
+        ..RunEnd::FOREGROUND
+    };
+    assert_eq!(run(&mut vm, kept).unwrap().stack_depth, 1);
+    assert_eq!(vm.ran_in(), Some(RanIn::Fast));
+    assert_eq!(vm.hal().live, [("gpio", 1002)]);
+    let effects = vm.hal().events.clone();
+
+    assert_eq!(
+        run(&mut vm, RunEnd::FOREGROUND),
+        Err(RuntimeError {
+            ip: 0,
+            kind: RuntimeErrorKind::EntryDepthMismatch,
+        })
+    );
+    assert_eq!(vm.ran_in(), None);
+    assert_eq!(vm.stack_depth(), 1);
+    assert_eq!(vm.hal().events, effects);
+    assert_eq!(vm.hal().live, [("gpio", 1002)]);
+
+    vm.release_all().unwrap();
+    assert_eq!(run(&mut vm, RunEnd::FOREGROUND).unwrap().stack_depth, 0);
+    assert_eq!(vm.ran_in(), Some(RanIn::Fast));
+    assert!(vm.hal().live.is_empty());
+}
+
+/// Both exits close the pin and the bus exactly once, with no reset or
+/// cache write between runs.
+#[test]
+fn fast_budget_and_capability_exits_release_pin_and_bus() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        ops(asm, &[Op::PushU8(0), call(CAP_I2C_OPEN), Op::LocalSet(7)]);
+        repeat(asm, 5, 2, |asm| {
+            ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
+        });
+        asm.op(Op::Halt);
+    });
+    let module = parse(&bytes);
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &bytes);
+    let mut workspace = Workspace::new();
+    let mut vm = vm();
+    let mut event_start = 0;
+    for (budget, fault) in [(8, false), (1_000, true)] {
+        if fault {
+            let first_write = vm.hal().calls + 2;
+            vm.hal_mut().fail_at = Some((first_write, HalError::BoardFault));
+        }
+        let result = board
+            .run(&mut vm, &module, &mut workspace, budget, RunEnd::FOREGROUND)
+            .unwrap();
+        if fault {
+            assert_eq!(result.unwrap_err().kind, RuntimeErrorKind::BoardFault);
+        } else {
+            assert_eq!(result.unwrap().status, RunStatus::BudgetExceeded);
+        }
+        assert_eq!(vm.ran_in(), Some(RanIn::Fast));
+        assert_eq!(vm.stack_depth(), 0);
+        assert!(!vm.holds_resources());
+        assert!(vm.hal().live.is_empty());
+        assert!(vm.hal().bad_tokens.is_empty());
+        let events = &vm.hal().events[event_start..];
+        assert_eq!(events[0].0, "open");
+        assert_eq!(events[1].0, "i2c.open");
+        let releases: Vec<_> = events
+            .iter()
+            .copied()
+            .filter(|(name, _, _)| name.ends_with("close"))
+            .collect();
+        assert_eq!(releases, [("close", 1002, 0), ("i2c.close", 2000, 0)]);
+        event_start = vm.hal().events.len();
+    }
 }
 
 #[test]

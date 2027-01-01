@@ -1008,7 +1008,6 @@ where
     fn leave_fast(&mut self, code_len: usize, cursor: &mut RunCursor) -> Result<(), RuntimeError> {
         self.fast_paused = None;
         if cursor.fast == 0 {
-            self.ran_in = Some(fast::RanIn::Stack(None));
             return Ok(());
         }
         *cursor = RunCursor::new();
@@ -1364,6 +1363,10 @@ where
                 kind: RuntimeErrorKind::EntryDepthMismatch,
             });
         }
+        #[cfg(feature = "fast-form")]
+        {
+            self.ran_in = Some(fast::RanIn::Stack(None));
+        }
         let outcome = match self.leave_timing(cursor) {
             Ok(()) => {
                 self.run_code_slice_with_const_pool(code, const_pool, cursor, instruction_budget)
@@ -1429,6 +1432,12 @@ where
         }
     }
 
+    // A fast build can fall back to this loop. Keep its stack
+    // frame separate also when the port leaves the loop in flash.
+    #[cfg_attr(
+        all(feature = "fast-form", not(feature = "hot-path-in-ram")),
+        inline(never)
+    )]
     // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     // The loop keeps the instruction pointer and the budget meter in
     // locals and writes them back to the cursor once, when the slice ends
@@ -1658,6 +1667,7 @@ where
     }
     // dispatch-form: end
 
+    #[cfg_attr(feature = "fast-form", inline(always))]
     fn report(
         &self,
         status: RunStatus,
@@ -2677,7 +2687,13 @@ where
         inline(always)
     )]
     fn pop_gpio_mode(&mut self, ip: usize) -> Result<GpioMode, RuntimeError> {
-        match self.pop_slot(ip)? {
+        let slot = self.pop_slot(ip)?;
+        self.decode_gpio_mode_slot(slot, ip)
+    }
+
+    #[inline(always)]
+    fn decode_gpio_mode_slot(&mut self, slot: Slot, ip: usize) -> Result<GpioMode, RuntimeError> {
+        match slot {
             // The range is the signature table's predicate; the numbering is
             // BVM02's. A mode the predicate admitted and this match did not
             // name would still be refused.

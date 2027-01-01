@@ -96,8 +96,20 @@ pub struct Hit {
     pub depth: u8,
 }
 
+// A single immutable-source replay result. The remaining picture and
+// position types of a zero-depth exit are empty. No dynamic values,
+// capabilities, HAL data, or return values are cached.
+struct EmptyExit {
+    module: Module<'static>,
+    key: super::ImageKey,
+    size: u16,
+    word: u16,
+}
+
 /// All the working storage of translation: a static on a board.
 pub struct Workspace {
+    empty: Option<EmptyExit>,
+    candidate: u16,
     walk: Walk,
     picture: [Entry; STACK],
     /// The values of the constant slots, in slot order.
@@ -120,11 +132,60 @@ impl Default for Workspace {
 }
 
 impl Workspace {
+    pub(super) fn reset_exit(&mut self) {
+        self.empty = None;
+        self.candidate = u16::MAX;
+    }
+
+    pub(super) fn bind_exit(&mut self, module: Module<'static>, key: super::ImageKey, size: usize) {
+        if self.candidate != u16::MAX {
+            self.empty = Some(EmptyExit {
+                module,
+                key,
+                size: size as u16,
+                word: self.candidate,
+            });
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn proves_empty(
+        &self,
+        module: &Module<'_>,
+        key: super::ImageKey,
+        size: usize,
+        word: usize,
+    ) -> bool {
+        let Some(proof) = self.empty.as_ref() else {
+            return false;
+        };
+        let super::ImageKey {
+            slot,
+            generation,
+            capabilities,
+            port,
+            epoch,
+        } = key;
+        usize::from(proof.word) == word
+            && usize::from(proof.size) == size
+            && slot == proof.key.slot
+            && generation == proof.key.generation
+            && capabilities == proof.key.capabilities
+            && port == proof.key.port
+            && epoch == proof.key.epoch
+            && module.flags == proof.module.flags
+            && module.max_stack == proof.module.max_stack
+            && core::ptr::eq(module.code, proof.module.code)
+            && core::ptr::eq(module.const_pool, proof.module.const_pool)
+    }
+
     /// `const`, so that a board can lay the workspace out in a static at
     /// compile time. Building it at run time would pass all of it through the
     /// caller's stack, and the Uno R4's main stack (1 KB) is smaller than it.
     pub const fn new() -> Self {
         Self {
+            empty: None,
+            candidate: u16::MAX,
             walk: Walk::new(),
             picture: [Entry::Home; STACK],
             literals: [0; Port::MAX_CONSTANTS as usize],
@@ -336,10 +397,16 @@ impl Translator<'_, '_> {
             Entry::Home => Ok(self.home(i)),
             Entry::Local(n) => Ok(n),
             Entry::Literal { slot, .. } => Ok(slot),
-            Entry::Small(_) | Entry::Bytes { .. } => {
+            Entry::Small(value) => {
+                // Effects can read a preinitialized slot. Binary operations
+                // still see Small and use their inline right operand.
+                if let Some(slot) = self.literal_slot(u32::from(value)) {
+                    return Ok(slot);
+                }
                 self.make_home(i)?;
                 Ok(self.home(i))
             }
+            Entry::Bytes { .. } => Err(NoImage::UsesByteValues),
         }
     }
 
@@ -551,6 +618,11 @@ impl Translator<'_, '_> {
             Op::Halt => {
                 let n = self.take(1, op::HALT)?;
                 self.keepable &= self.all_single(before);
+                // On an explicit halt, this is the exact replay PC and
+                // post-instruction depth that note() will observe.
+                if before == 0 && self.ws.walk.state.depth == 0 && self.sink.words.is_some() {
+                    self.ws.candidate = self.sink.len as u16;
+                }
                 self.emit(op::HALT, n, before as u8, 0)?;
             }
             Op::ReturnTop => {
@@ -558,6 +630,11 @@ impl Translator<'_, '_> {
                 let value = self.source(top)?;
                 let n = self.take(1, op::RETURN)?;
                 self.keepable &= self.all_single(top);
+                // RETURN has already consumed the value being returned.
+                // Its dynamic tag and value are still read by execute_fast.
+                if top == 0 && self.ws.walk.state.depth == 0 && self.sink.words.is_some() {
+                    self.ws.candidate = self.sink.len as u16;
+                }
                 self.emit(op::RETURN, value, n, top as u8)?;
                 self.sink.emit(u32::from(step.operands[0].widest()))?;
             }
@@ -594,19 +671,32 @@ impl Translator<'_, '_> {
         Ok(next)
     }
 
+    fn literal_slot(&self, value: u32) -> Option<u8> {
+        self.ws.literals[..usize::from(self.ws.literal_count)]
+            .iter()
+            .position(|&candidate| candidate == value)
+            .map(|index| self.port.constant_base() + index as u8)
+    }
+
+    fn prologue_constant(&mut self, value: u32) -> Result<(), NoImage> {
+        let count = self.ws.literal_count;
+        if count < self.port.constant_slots && self.literal_slot(value).is_none() {
+            self.ws.literals[usize::from(count)] = value;
+            self.ws.literal_count += 1;
+            let slot = self.port.constant_base() + count;
+            self.emit(op::LOADK32, slot, 0, 0)?;
+            self.sink.emit(value)?;
+        }
+        Ok(())
+    }
+
     /// The picture entry of a pushed constant.
     fn constant(&mut self, value: u32, position: usize) -> Result<Entry, NoImage> {
         if let Ok(small) = u8::try_from(value) {
             return Ok(Entry::Small(small));
         }
-        let known = self.ws.literals[..usize::from(self.ws.literal_count)]
-            .iter()
-            .position(|&v| v == value);
-        match known {
-            Some(index) => Ok(Entry::Literal {
-                slot: self.port.constant_base() + index as u8,
-                value,
-            }),
+        match self.literal_slot(value) {
+            Some(slot) => Ok(Entry::Literal { slot, value }),
             None => {
                 // More literals than constant slots: load it where it goes.
                 let home = self.home(position);
@@ -865,17 +955,30 @@ impl Translator<'_, '_> {
         let mut ip = 0;
         while let Ok((instruction, next)) = decode_next(code, ip) {
             if let Some(value) = literal_of(instruction).filter(|&v| v > 255) {
-                let count = usize::from(self.ws.literal_count);
-                if !self.ws.literals[..count].contains(&value)
-                    && count < usize::from(self.port.constant_slots)
-                {
-                    self.ws.literals[count] = value;
-                    self.ws.literal_count += 1;
-                    let slot = self.port.constant_base() + count as u8;
-                    self.emit(op::LOADK32, slot, 0, 0)?;
-                    self.sink.emit(value)?;
+                self.prologue_constant(value)?;
+            }
+            ip = next;
+        }
+        // Reuse spare slots for small literals that feed a GPIO write or
+        // sleep. These calls would otherwise materialize the operand at the
+        // call site. Wide literals keep their existing priority.
+        let mut previous = None;
+        let mut ip = 0;
+        while self.ws.literal_count < self.port.constant_slots {
+            let Ok((instruction, next)) = decode_next(code, ip) else {
+                break;
+            };
+            let id = match instruction {
+                Op::CallU8(id) => Some(u16::from(id)),
+                Op::CallU16(id) => Some(id),
+                _ => None,
+            };
+            if matches!(id, Some(CAP_GPIO_WRITE | CAP_TIME_SLEEP_MS)) {
+                if let Some(value) = previous {
+                    self.prologue_constant(value)?;
                 }
             }
+            previous = literal_of(instruction).filter(|&value| value <= 255);
             ip = next;
         }
         let prologue = self.sink.len;
