@@ -20762,8 +20762,8 @@
         "markov-chain-dt28-neutral-conformance"
       ],
       "branch": "feat/jvm-markov-chain-dt28-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24546,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24546",
       "notes": "Missing established Java slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
@@ -20774,8 +20774,8 @@
         "markov-chain-dt28-neutral-conformance"
       ],
       "branch": "feat/jvm-markov-chain-dt28-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24546,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24546",
       "notes": "Missing established Kotlin slot; consume deterministic math and injected-draw fixtures, keeping host RNG adapter separate."
     },
     {
