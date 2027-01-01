@@ -44,10 +44,20 @@ void main() {
   });
 
   group('5-Class Security Showcase', () {
-    test('1. ASCII-only normalization rejects Kelvin lookalike U+212A', () {
+    test(
+        '1. ASCII-only normalization rejects Kelvin lookalike U+212A and lone surrogates',
+        () {
       expect(
         () => normalizeSymbology('upca\u212a'),
         throwsA(isA<UnsupportedSymbologyError>()),
+      );
+      expect(
+        () => normalizeSymbology('code39\uD800'),
+        throwsA(isA<UnsupportedSymbologyError>()),
+      );
+      expect(
+        () => buildSceneForSymbology('code39', 'HELLO\uD800'),
+        throwsA(isA<EncoderFailureError>()),
       );
       expect(normalizeSymbology('  CODE-128  '), equals(Symbology.code128));
     });

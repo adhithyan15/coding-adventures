@@ -114,6 +114,8 @@ PaintScene buildScene(String data, [Barcode1DOptions? options]) {
     throw EncoderFailureError(symbology);
   } on Barcode1DV1Error {
     throw const LayoutFailureError();
+  } on ArgumentError {
+    throw EncoderFailureError(symbology);
   }
 }
 
