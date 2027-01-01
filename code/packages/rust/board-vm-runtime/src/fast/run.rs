@@ -328,6 +328,10 @@ impl Machine<'_> {
     /// "Closing rewrites the copies": every slot the masks name that equals
     /// the closed handle becomes its generation-0 tombstone.
     #[inline(never)]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "arm"),
+        link_section = ".data.board_vm_tombstone"
+    )]
     fn tombstone(&mut self, handle: Handle, locals: u32, stack: u32) {
         let closed = encode_handle(handle);
         let tombstone = u32::from(handle.index);

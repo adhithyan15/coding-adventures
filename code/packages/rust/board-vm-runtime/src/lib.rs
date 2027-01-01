@@ -2780,6 +2780,17 @@ where
     /// either undrives both). The same holds across kinds: a bus opened over
     /// a GPIO handle's pin, or a GPIO handle on a bus line, would each be
     /// undriven by the other's close.
+    // The fast GPIO path calls this from the RAM dispatch loop. This
+    // policy uses Arm SRAM and does not consume Xtensa instruction RAM.
+    #[cfg_attr(
+        all(
+            feature = "fast-form",
+            feature = "hot-path-in-ram",
+            target_arch = "arm"
+        ),
+        inline(never),
+        link_section = ".data.board_vm_free_slot_for"
+    )]
     fn free_slot_for(
         &self,
         kind: HandleKind,
@@ -2834,6 +2845,14 @@ where
     /// `spi.transfer`), never in the dispatch loop. An ADC read
     /// ([`PinUse::Sample`]) is refused on any held pin and holds nothing.
     #[inline(never)]
+    #[cfg_attr(
+        all(
+            feature = "fast-form",
+            feature = "hot-path-in-ram",
+            target_arch = "arm"
+        ),
+        link_section = ".data.board_vm_pin_busy"
+    )]
     fn pin_busy(&self, pin: u16, taker: PinUse) -> bool {
         let held_by = |held: PinUse| !taker.shares_with(held);
         if self.pwm_driven.contains(pin) && held_by(PinUse::Pwm) {
