@@ -14,6 +14,9 @@
 
 use matrix_ir::DType;
 
+#[cfg(test)]
+mod matmul_row_pairs_tests;
+
 /// Helper: read N f32 values from bytes.
 pub fn read_f32_vec(bytes: &[u8], n: usize) -> Vec<f32> {
     debug_assert_eq!(bytes.len(), n * 4, "f32 buffer wrong size");
