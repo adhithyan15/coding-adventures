@@ -130,7 +130,31 @@ impl SatTactic {
             }
         }
 
-        let desugared: Vec<Predicate> = assertions.iter().map(desugar_bool_connectives).collect();
+        // Pre-check NNF/desugaring expansion size in O(n) BEFORE constructing
+        // desugared ASTs: nested `Ite(c, t, e)` duplicates `c` across two
+        // `Implies` branches just as nested `Iff` duplicates both operands.
+        let mut pre_total = 0usize;
+        for p in assertions {
+            pre_total = pre_total.saturating_add(nnf_size_bound(p));
+        }
+        if pre_total > MAX_NNF_NODES {
+            return (
+                SolverResult::Unknown(format!(
+                    "predicate would expand past MAX_NNF_NODES ({MAX_NNF_NODES}) nodes during \
+                     boolean desugaring / NNF conversion; refusing exponential expansion"
+                )),
+                None,
+            );
+        }
+
+        let mut desugar_budget = MAX_NNF_NODES;
+        let mut desugared: Vec<Predicate> = Vec::with_capacity(assertions.len());
+        for p in assertions {
+            match desugar_bool_connectives(p, &mut desugar_budget) {
+                Ok(d) => desugared.push(d),
+                Err(reason) => return (SolverResult::Unknown(reason), None),
+            }
+        }
 
         for p in &desugared {
             if depth_of(p) > MAX_PREDICATE_DEPTH {
@@ -190,37 +214,55 @@ impl SatTactic {
 }
 
 /// Desugar pure-Boolean `Eq`, `NEq`, and `Ite` into `Iff`, `Not(Iff)`, and
-/// `And([Implies(c, t), Implies(Not(c), e)])` so `to_nnf` + `to_cnf` handle the
-/// full `QF_Bool` signature. Non-Boolean atoms (such as `Le`) pass through
-/// untouched so `collect_clauses` continues to classify them as `Unknown`.
-fn desugar_bool_connectives(p: &Predicate) -> Predicate {
-    match p {
-        Predicate::And(parts) => Predicate::And(parts.iter().map(desugar_bool_connectives).collect()),
-        Predicate::Or(parts) => Predicate::Or(parts.iter().map(desugar_bool_connectives).collect()),
-        Predicate::Not(inner) => Predicate::Not(Box::new(desugar_bool_connectives(inner))),
+/// `And([Implies(c, t), Implies(Not(c), e)])` under an explicit node `budget`
+/// so nested `Ite` conditions cannot trigger exponential allocation.
+fn desugar_bool_connectives(p: &Predicate, budget: &mut usize) -> Result<Predicate, String> {
+    if *budget == 0 {
+        return Err(format!(
+            "boolean desugaring exceeded MAX_NNF_NODES ({MAX_NNF_NODES}) node budget"
+        ));
+    }
+    *budget -= 1;
+    Ok(match p {
+        Predicate::And(parts) => Predicate::And(
+            parts
+                .iter()
+                .map(|q| desugar_bool_connectives(q, budget))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Predicate::Or(parts) => Predicate::Or(
+            parts
+                .iter()
+                .map(|q| desugar_bool_connectives(q, budget))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Predicate::Not(inner) => Predicate::Not(Box::new(desugar_bool_connectives(inner, budget)?)),
         Predicate::Implies(a, b) => Predicate::Implies(
-            Box::new(desugar_bool_connectives(a)),
-            Box::new(desugar_bool_connectives(b)),
+            Box::new(desugar_bool_connectives(a, budget)?),
+            Box::new(desugar_bool_connectives(b, budget)?),
         ),
         Predicate::Iff(a, b) | Predicate::Eq(a, b) => Predicate::Iff(
-            Box::new(desugar_bool_connectives(a)),
-            Box::new(desugar_bool_connectives(b)),
+            Box::new(desugar_bool_connectives(a, budget)?),
+            Box::new(desugar_bool_connectives(b, budget)?),
         ),
         Predicate::NEq(a, b) => Predicate::Not(Box::new(Predicate::Iff(
-            Box::new(desugar_bool_connectives(a)),
-            Box::new(desugar_bool_connectives(b)),
+            Box::new(desugar_bool_connectives(a, budget)?),
+            Box::new(desugar_bool_connectives(b, budget)?),
         ))),
         Predicate::Ite(c, t, e) => {
-            let cs = desugar_bool_connectives(c);
-            let ts = desugar_bool_connectives(t);
-            let es = desugar_bool_connectives(e);
+            // Desugar `c` twice through `budget` rather than cloning an arbitrarily
+            // large subtree free of charge.
+            let cs_pos = desugar_bool_connectives(c, budget)?;
+            let cs_neg = desugar_bool_connectives(c, budget)?;
+            let ts = desugar_bool_connectives(t, budget)?;
+            let es = desugar_bool_connectives(e, budget)?;
             Predicate::And(vec![
-                Predicate::Implies(Box::new(cs.clone()), Box::new(ts)),
-                Predicate::Implies(Box::new(Predicate::Not(Box::new(cs))), Box::new(es)),
+                Predicate::Implies(Box::new(cs_pos), Box::new(ts)),
+                Predicate::Implies(Box::new(Predicate::Not(Box::new(cs_neg))), Box::new(es)),
             ])
         }
         other => other.clone(),
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +290,13 @@ fn nnf_size_bound(p: &Predicate) -> usize {
         // A leaf may come out wrapped in a `Not` (a negated copy inside an
         // `Iff` expansion), so it is charged two nodes.
         Predicate::Bool(_) | Predicate::Var(_) | Predicate::Int(_) | Predicate::Real(_) => 2,
-        Predicate::Iff(a, b) => sum(&[a, b]).saturating_mul(2),
+        Predicate::Iff(a, b) | Predicate::Eq(a, b) | Predicate::NEq(a, b) => {
+            sum(&[a, b]).saturating_mul(2)
+        }
+        Predicate::Ite(c, t, e) => 6usize
+            .saturating_add(nnf_size_bound(c).saturating_mul(2))
+            .saturating_add(nnf_size_bound(t))
+            .saturating_add(nnf_size_bound(e)),
         Predicate::And(parts) | Predicate::Or(parts) | Predicate::Add(parts) => {
             sum(&parts.iter().collect::<Vec<_>>())
         }
@@ -256,15 +304,13 @@ fn nnf_size_bound(p: &Predicate) -> usize {
         Predicate::Not(inner) | Predicate::Mul { term: inner, .. } => sum(&[inner]),
         Predicate::Forall { body, .. } | Predicate::Exists { body, .. } => sum(&[body]),
         Predicate::Implies(a, b)
-        | Predicate::Eq(a, b)
-        | Predicate::NEq(a, b)
         | Predicate::Sub(a, b)
         | Predicate::Le(a, b)
         | Predicate::Lt(a, b)
         | Predicate::Ge(a, b)
         | Predicate::Gt(a, b)
         | Predicate::Select { arr: a, idx: b } => sum(&[a, b]),
-        Predicate::Ite(a, b, c) | Predicate::Store { arr: a, idx: b, val: c } => sum(&[a, b, c]),
+        Predicate::Store { arr: a, idx: b, val: c } => sum(&[a, b, c]),
         // `Predicate` is non-exhaustive. A variant added later has an
         // unknown expansion, so it gets no bound at all: refuse rather than
         // under-count.
@@ -833,5 +879,19 @@ mod tests {
             }
             _ => 0,
         }
+    }
+
+    #[test]
+    fn nested_ite_conditions_cannot_bypass_max_nnf_nodes_budget() {
+        // 35 nested `ite` conditions would expand to 2^35 nodes without pre-desugar budgeting.
+        let x = Predicate::Var("x".into());
+        let mut expr = x.clone();
+        for _ in 0..35 {
+            expr = Predicate::Ite(Box::new(expr), Box::new(x.clone()), Box::new(x.clone()));
+        }
+        let vars = vec!["x".to_string()];
+        let (res, cert) = SatTactic::solve_certified(&[expr], &vars);
+        assert!(matches!(res, SolverResult::Unknown(_)));
+        assert!(cert.is_none());
     }
 }

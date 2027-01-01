@@ -433,8 +433,9 @@ impl Engine {
             );
         }
 
-        // Classify the formula by sorts present.
-        let has_int = self.sort_env.values().any(|s| matches!(s, Sort::Int));
+        // Classify the formula by sorts present (including ground Int/BV literals).
+        let has_int = self.sort_env.values().any(|s| matches!(s, Sort::Int))
+            || self.assertions.iter().any(mentions_int_syntax);
         let has_bool = self.sort_env.values().any(|s| matches!(s, Sort::Bool));
         // Bit-vector *syntax* counts too: `(= #b01 #b01)` mentions no
         // BitVec variable but must never reach the LIA tactic.
@@ -553,7 +554,7 @@ impl Engine {
 
     /// Solve a pure-Bool formula via the SAT tactic after sort-checking every
     /// assertion against `self.sort_env` (preventing undeclared variables or
-    /// ground integer atoms from reaching `SatTactic`).
+    /// non-Bool assertions from reaching `SatTactic`).
     fn solve_sat_certified(&self) -> (SolverResult, Option<UnsatCertificate>) {
         for p in &self.assertions {
             if depth_of(p) > MAX_PREDICATE_DEPTH {
@@ -563,18 +564,6 @@ impl Engine {
                     )),
                     None,
                 );
-            }
-            // If an assertion over 0 variables contains ground integer terms
-            // (e.g. `(<= 1 2)` when `sort_env` has no `Int` variables), route
-            // ground arithmetic assertions to `LiaTactic` rather than `SatTactic`.
-            if mentions_int_syntax(p) {
-                if let Some(why) = lia_fragment_violation(p, &self.sort_env) {
-                    return (
-                        SolverResult::Unknown(format!("outside the LIA fragment: {why}")),
-                        None,
-                    );
-                }
-                return (self.solve_lia(true), None);
             }
             match infer_sort(p, &self.sort_env) {
                 Ok(Sort::Bool) => {}
@@ -645,6 +634,11 @@ fn mentions_int_syntax(p: &Predicate) -> bool {
     let mut stack = vec![p];
     while let Some(q) = stack.pop() {
         match q {
+            // SMT-LIB indexed BV identifiers such as `(_ bv0 8)` or `(_ extract 3 0)`
+            // carry integer index parameters, not LIA arithmetic terms.
+            Predicate::Apply { f, args } if f == "_" => {
+                stack.extend(args.iter().filter(|a| !matches!(a, Predicate::Int(_))));
+            }
             Predicate::Int(_)
             | Predicate::Add(_)
             | Predicate::Sub(..)
@@ -771,33 +765,16 @@ fn default_value_for_sort(sort: &Sort) -> Option<Value> {
 }
 
 /// Return `true` if `p` contains a quantifier anywhere.
+/// Walks with an explicit heap stack so over-deep trees never overflow the thread stack.
 fn has_quantifier(p: &Predicate) -> bool {
-    match p {
-        Predicate::Forall { .. } | Predicate::Exists { .. } => true,
-        Predicate::And(parts) | Predicate::Or(parts) | Predicate::Add(parts) => {
-            parts.iter().any(has_quantifier)
+    let mut stack = vec![p];
+    while let Some(q) = stack.pop() {
+        match q {
+            Predicate::Forall { .. } | Predicate::Exists { .. } => return true,
+            _ => stack.extend(children(q)),
         }
-        Predicate::Not(inner) | Predicate::Mul { term: inner, .. } => has_quantifier(inner),
-        Predicate::Implies(a, b)
-        | Predicate::Iff(a, b)
-        | Predicate::Eq(a, b)
-        | Predicate::NEq(a, b)
-        | Predicate::Sub(a, b)
-        | Predicate::Le(a, b)
-        | Predicate::Lt(a, b)
-        | Predicate::Ge(a, b)
-        | Predicate::Gt(a, b) => has_quantifier(a) || has_quantifier(b),
-        Predicate::Ite(c, t, e) => {
-            has_quantifier(c) || has_quantifier(t) || has_quantifier(e)
-        }
-        Predicate::Apply { args, .. } => args.iter().any(has_quantifier),
-        Predicate::Select { arr, idx } => has_quantifier(arr) || has_quantifier(idx),
-        Predicate::Store { arr, idx, val } => {
-            has_quantifier(arr) || has_quantifier(idx) || has_quantifier(val)
-        }
-        // Atoms
-        _ => false,
     }
+    false
 }
 
 /// Evaluate a predicate to a boolean under a model.
@@ -1259,5 +1236,38 @@ mod tests {
             Box::new(Predicate::Int(10)),
         );
         assert!(eval_bool(&p, &m));
+    }
+
+    #[test]
+    fn ground_int_assertions_validate_all_sibling_assertions_and_iterative_quantifier_walk() {
+        // 1. `(<= 1 2)` followed by ill-sorted `(= 2 false)` or undeclared var must return Unknown, never Unsat/Sat.
+        let mut e1 = Engine::new();
+        e1.assert(Predicate::Le(Box::new(Predicate::Int(1)), Box::new(Predicate::Int(2))));
+        e1.assert(Predicate::Eq(Box::new(Predicate::Int(2)), Box::new(Predicate::Bool(false))));
+        assert!(matches!(e1.check_sat(), SolverResult::Unknown(_)));
+
+        let mut e2 = Engine::new();
+        e2.assert(Predicate::Le(Box::new(Predicate::Int(2)), Box::new(Predicate::Int(1))));
+        e2.assert(Predicate::Var("undeclared_x".into()));
+        assert!(matches!(e2.check_sat(), SolverResult::Unknown(_)));
+
+        // 2. Mixed ground BV + ground Int must be rejected as mixed BV+LIA.
+        let mut e3 = Engine::new();
+        e3.assert(Predicate::Eq(
+            Box::new(Predicate::Var("#b01".into())),
+            Box::new(Predicate::Var("#b01".into())),
+        ));
+        e3.assert(Predicate::Le(Box::new(Predicate::Int(1)), Box::new(Predicate::Int(2))));
+        assert!(matches!(e3.check_sat(), SolverResult::Unknown(_)));
+
+        // 3. Over-deep programmatic tree (> MAX_PREDICATE_DEPTH) must not overflow stack in `has_quantifier`.
+        let mut deep = Predicate::Bool(true);
+        for _ in 0..2000 {
+            deep = Predicate::Not(Box::new(deep));
+        }
+        let mut e4 = Engine::new();
+        e4.assert(Predicate::Le(Box::new(Predicate::Int(1)), Box::new(Predicate::Int(2))));
+        e4.assert(deep);
+        assert!(matches!(e4.check_sat(), SolverResult::Unknown(_)));
     }
 }
