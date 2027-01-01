@@ -19401,8 +19401,8 @@
       "status": "pr-open",
       "depends_on": [],
       "branch": "feat/dart-brainfuck-interpreter-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24541,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24541",
       "notes": "The brainfuck core identity exists in 11/15 lanes; Dart, Java, Kotlin, and Swift are missing. Reconcile bounded versus wrapping tape pointers, 30,000 wrapping byte cells, EOF, bracket prevalidation, explicit step and output ceilings, and in-memory input/output API into neutral fixtures before ports. This is distinct from the Brainfuck-to-Wasm compiler identity."
     },
     {
@@ -19424,8 +19424,8 @@
         "brainfuck-language-neutral-interpreter-conformance"
       ],
       "branch": "feat/dart-brainfuck-interpreter-lane-parity",
-      "pr_number": null,
-      "pr_url": null,
+      "pr_number": 24541,
+      "pr_url": "https://github.com/adhithyan15/coding-adventures/pull/24541",
       "notes": "One missing high-consensus core interpreter slot. Implement a bounded pure interpreter using the neutral fixtures, native tests, dart analyze, coverage, and BUILD. Keep Wasm compilation separate."
     },
     {
