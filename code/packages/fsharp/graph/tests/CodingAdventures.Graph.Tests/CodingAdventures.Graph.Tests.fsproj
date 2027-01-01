@@ -15,5 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="../../CodingAdventures.Graph.fsproj" />
     <Compile Include="GraphTests.fs" />
+    <Compile Include="BipartiteTests.fs" />
   </ItemGroup>
 </Project>

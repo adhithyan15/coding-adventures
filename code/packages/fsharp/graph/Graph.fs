@@ -521,6 +521,42 @@ module GraphAlgorithms =
 
         found
 
+    // Every undirected edge must join opposite colors. Starting a fresh
+    // queue at each uncolored vertex covers disconnected components and
+    // isolates; a loop immediately sees its own color and fails. We use a
+    // dictionary lookup rather than false as an "unvisited" sentinel, since
+    // false is itself one of the two assigned colors. The dictionary shares
+    // Graph<'T>'s default equality semantics for labels.
+    //
+    // This traversal uses explicit queue storage instead of call-stack depth.
+    // Neighbors sorts list buckets or scans matrix rows, so its total cost
+    // includes those representation-specific operations.
+    let isBipartite (graph: Graph<'T>) =
+        let colors = Dictionary<'T, bool>()
+        let mutable conflict = false
+
+        for start in graph.Nodes() do
+            if not conflict && not (colors.ContainsKey(start)) then
+                colors.[start] <- false
+                let queue = ResizeArray<'T>()
+                queue.Add(start)
+                let mutable head = 0
+
+                while not conflict && head < queue.Count do
+                    let node = queue.[head]
+                    head <- head + 1
+                    let nodeColor = colors.[node]
+                    for neighbor in graph.Neighbors(node) do
+                        if not conflict then
+                            match colors.TryGetValue(neighbor) with
+                            | true, assigned when assigned = nodeColor -> conflict <- true
+                            | true, _ -> ()
+                            | false, _ ->
+                                colors.[neighbor] <- not nodeColor
+                                queue.Add(neighbor)
+
+        not conflict
+
     let private buildPath (parents: Dictionary<'T, 'T option>) (start: 'T) (finish: 'T) =
         let comparer = EqualityComparer<'T>.Default
         let path = ResizeArray<'T>()
