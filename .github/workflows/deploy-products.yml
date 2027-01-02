@@ -236,6 +236,73 @@ jobs:
           if grep -R "forme-asset:" code/sites/products/dist; then exit 1; fi
           if grep -R "<script" code/sites/products/dist; then exit 1; fi
 
+      - name: Prove write-free target plan
+        working-directory: code/sites/products
+        env:
+          # The dry run only reads repository metadata, but authenticating its
+          # GitHub API requests avoids the shared unauthenticated rate limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm run --silent deploy:dry-run > "$RUNNER_TEMP/products-deploy-plan.json"
+          # PF-011: the plan may only touch products/, factory/ and about/ (no
+          # updates or deletes of any preserved sibling route).
+          npm run --silent deploy:check-plan -- "$RUNNER_TEMP/products-deploy-plan.json"
+
+      - name: Prove filesystem rollback contract
+        working-directory: code/packages/typescript/forme-deploy-runner-fs-adapter
+        run: npm test
+
+      - name: Upload exact deploy input
+        if: (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forme-products-deploy-input
+          path: code/sites/products/.forme/deploy-input
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      # The built site, for the quality jobs below. Uploaded on every event
+      # (quality gates run on PRs too); the deploy job keeps using only the
+      # deploy-input artifact, never this one.
+      - name: Upload built site for quality jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forme-products-dist
+          path: code/sites/products/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # PF00 5.4 gate 1: the blog's FM-B070 harness (median of five Lighthouse
+  # samples, accessibility 1.00, performance >= 0.95, byte ceilings, no-JS
+  # fallback, strict CSP) pointed at the built catalog and a product page.
+  # Runs in parallel with responsive-geometry off the same dist artifact, so a
+  # flake here never re-runs the multi-hour audit (or vice versa).
+  browser-budgets:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: forme-products-dist
+          path: code/sites/products/dist
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: code/sites/products/package-lock.json
+
       # Chrome for Testing, downloaded by our own code and checked against a
       # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
       # shared libraries come through apt-install.sh, which prunes vendor apt
@@ -271,9 +338,6 @@ jobs:
         working-directory: code/sites/blog
         run: npm run bootstrap
 
-      # PF00 5.4 gate 1: the blog's FM-B070 harness (median of five Lighthouse
-      # samples, accessibility 1.00, performance >= 0.95, byte ceilings, no-JS
-      # fallback, strict CSP) pointed at the built catalog and a product page.
       - name: Enforce products browser and static-fallback budgets
         working-directory: code/sites/blog
         env:
@@ -281,6 +345,73 @@ jobs:
           CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
           FORME_EXPECTED_CHROME_VERSION: 154.0.8037.92
         run: npm run quality:products
+
+  # PF02a: every built HTML route at 320/360/390/768/1280 CSS px, blocking.
+  # Exit 0 PASS; 1 FAIL; 2 INCOMPLETE; 3 usage/environment error.
+  # This audit is the long pole of the old build job (5h39m on the run that
+  # timed out at the 6h cap in #24509). It runs in parallel with
+  # browser-budgets off the same dist artifact. Route growth will breach the
+  # 6h cap again: the follow-up is sharding the audit itself (it needs a
+  # route-shard flag; --max-routes only bounds), tracked on #24509.
+  responsive-geometry:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 360  # GitHub cap; see the sharding note above.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: forme-products-dist
+          path: code/sites/products/dist
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: code/sites/products/package-lock.json
+
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
+      - name: Install reviewed Chrome for Testing
+        id: chrome
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
+        with:
+          chrome-version: 154.0.8037.92
+          install-dependencies: true
+
+      - name: Install the reviewed Chrome SUID sandbox
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          FORME_CHROME_SANDBOX_SHA256: 24beb85e4149c65db5bf40fa307721143d0883ab8952e60dde1158606f644dee
+        run: |
+          sandbox_source="$(dirname "$CHROME_PATH")/chrome_sandbox"
+          sandbox_target=/usr/local/sbin/forme-chrome-sandbox
+          test -f "$sandbox_source"
+          test ! -L "$sandbox_source"
+          test "$(stat -c '%F %h' "$sandbox_source")" = "regular file 1"
+          test "$(sha256sum "$sandbox_source" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+          sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"
+          sudo chmod 4755 "$sandbox_target"
+          test "$(stat -c '%F %h %U:%G %a' "$sandbox_target")" = \
+            "regular file 1 root:root 4755"
+          test "$(sha256sum "$sandbox_target" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+
+      - name: Bootstrap the web-quality harness (blog package)
+        working-directory: code/sites/blog
+        run: npm run bootstrap
 
       # PF02a negative controls: the real audit must FAIL each hand-written bad
       # fixture and PASS the clean one.  Without CHROME_PATH they skip (NOT_RUN),
@@ -292,8 +423,6 @@ jobs:
           CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
         run: npx vitest run responsive-audit.fixtures.test.ts
 
-      # PF02a: every built HTML route at 320/360/390/768/1280 CSS px, blocking.
-      # Exit 0 PASS; 1 FAIL; 2 INCOMPLETE; 3 usage/environment error.
       - name: Enforce every-page responsive geometry (PF02a)
         working-directory: code/sites/blog
         env:
@@ -313,37 +442,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Prove write-free target plan
-        working-directory: code/sites/products
-        env:
-          # The dry run only reads repository metadata, but authenticating its
-          # GitHub API requests avoids the shared unauthenticated rate limit.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          npm run --silent deploy:dry-run > "$RUNNER_TEMP/products-deploy-plan.json"
-          # PF-011: the plan may only touch products/, factory/ and about/ (no
-          # updates or deletes of any preserved sibling route).
-          npm run --silent deploy:check-plan -- "$RUNNER_TEMP/products-deploy-plan.json"
-
-      - name: Prove filesystem rollback contract
-        working-directory: code/packages/typescript/forme-deploy-runner-fs-adapter
-        run: npm test
-
-      - name: Upload exact deploy input
-        if: (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: forme-products-deploy-input
-          path: code/sites/products/.forme/deploy-input
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-
   # The only job that can write to the repository. It runs no npm and no build
   # code: it checks the built files against their manifest and pushes them.
   deploy:
     if: (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
-    needs: build
+    # All three jobs: the built deploy input plus both quality gates.
+    needs: [build, browser-budgets, responsive-geometry]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
