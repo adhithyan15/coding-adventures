@@ -49,6 +49,12 @@ the manifest. Reopen with the same profile and resubmit the exact request
 after interrupted or unresolved publication. The latest committed request is
 acknowledged without reading its page.
 
+Use `paged_state::PairedPagedState` for a V3 store that commits the router
+and one selected expert together. The selector sees the prior router
+weights. Both update callbacks receive the chosen page index and
+their own role-specific buffers. See [NN38g](../../../specs/NN38g-rust-paired-paged-state.md)
+for the wire format and retry contract.
+
 The host defines optimizer arithmetic, training and data identity, and the
 request fingerprint. The [paged-state spec](../../../specs/NN38a-rust-paged-state.md)
 defines record extents, working-set limits, publication outcomes, and how an

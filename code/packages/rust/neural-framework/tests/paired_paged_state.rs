@@ -525,3 +525,114 @@ fn v1_golden_manifest_retains_initialized_and_selected_update_bytes() {
         Err(Error::InvalidManifest)
     ));
 }
+
+#[test]
+fn maximal_roster_reopens_and_updates_the_last_expert_only() {
+    let memory = Memory::default();
+    let maximal = PairedProfile {
+        experts: 255,
+        router_width: 1,
+        expert_width: 1,
+        ..profile()
+    };
+    drop(
+        PairedPagedState::initialize(memory.clone(), maximal, |page, weights, _| {
+            weights[0] = f64::from(page);
+            Ok(())
+        })
+        .unwrap(),
+    );
+    assert_eq!(
+        memory.0.borrow().manifest.as_ref().unwrap().len(),
+        126 + 72 * 256 + 32
+    );
+    let mut state = PairedPagedState::open(memory.clone(), maximal).unwrap();
+    memory.0.borrow_mut().visits.clear();
+    assert_eq!(
+        state
+            .update_pair(request(1), |_| Ok(255), |_, _, _| Ok(()), |_, _, _| Ok(()))
+            .unwrap()
+            .expert,
+        255
+    );
+    assert_eq!(
+        memory.0.borrow().visits,
+        [
+            Visit::Read(0, 0, 40),
+            Visit::Stage(0, 1, 40),
+            Visit::Read(255, 0, 40),
+            Visit::Stage(255, 1, 40),
+            Visit::Publish,
+        ]
+    );
+}
+
+#[test]
+fn v3_refuses_malformed_headers_before_page_access() {
+    let memory = Memory::default();
+    drop(initial(memory.clone()));
+    let raw = memory.0.borrow().manifest.clone().unwrap();
+    let mut bad_digest = raw.clone();
+    bad_digest[94] ^= 1;
+    let mut bad_width = raw.clone();
+    bad_width[12..16].fill(0);
+    rehash(&mut bad_width);
+    let mut bad_empty_identity = raw.clone();
+    bad_empty_identity[94] = 1;
+    rehash(&mut bad_empty_identity);
+    let mut bad_extent = raw.clone();
+    bad_extent.push(0);
+    rehash(&mut bad_extent);
+    memory.0.borrow_mut().visits.clear();
+    for invalid in [
+        raw[..12].to_vec(),
+        bad_digest,
+        bad_width,
+        bad_empty_identity,
+        bad_extent,
+    ] {
+        memory.0.borrow_mut().manifest = Some(invalid);
+        assert!(matches!(
+            PairedPagedState::open(memory.clone(), profile()),
+            Err(Error::InvalidManifest)
+        ));
+    }
+    assert!(memory.0.borrow().visits.is_empty());
+}
+
+#[test]
+fn each_callback_can_refuse_without_publishing() {
+    let memory = Memory::default();
+    let mut state = initial(memory.clone());
+    let previous = memory.0.borrow().manifest.clone();
+    assert!(matches!(
+        state.update_pair(
+            request(1),
+            |_| Err("select"),
+            |_, _, _| unreachable!(),
+            |_, _, _| unreachable!()
+        ),
+        Err(Error::Callback("select"))
+    ));
+    assert!(matches!(
+        state.update_pair(
+            request(1),
+            |_| Ok(2),
+            |_, _, _| Err("router"),
+            |_, _, _| unreachable!()
+        ),
+        Err(Error::Callback("router"))
+    ));
+    assert!(matches!(
+        state.update_pair(
+            request(1),
+            |_| Ok(2),
+            |_, _, _| Ok(()),
+            |_, _, _| Err("expert")
+        ),
+        Err(Error::Callback("expert"))
+    ));
+    assert_eq!(memory.0.borrow().manifest, previous);
+    assert_eq!(state.cursor().unwrap(), 0);
+    assert_eq!(advance(&mut state, request(1)).unwrap().expert, 2);
+}

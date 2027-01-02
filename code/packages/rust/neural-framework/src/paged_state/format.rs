@@ -15,8 +15,8 @@ pub(super) const MANIFEST_MAX_BYTES: usize =
 #[derive(Clone, Copy)]
 pub(super) struct PageRecord {
     pub revision: u64,
-    weights_digest: [u8; 32],
-    page_digest: [u8; 32],
+    pub(super) weights_digest: [u8; 32],
+    pub(super) page_digest: [u8; 32],
 }
 
 #[derive(Clone)]
@@ -132,7 +132,7 @@ fn manifest_length(pages: u16) -> usize {
     MANIFEST_HEADER + PAGE_RECORD_BYTES * usize::from(pages) + DIGEST_BYTES
 }
 
-fn take<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], Error> {
+pub(super) fn take<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], Error> {
     let (value, rest) = input
         .split_first_chunk::<N>()
         .ok_or(Error::InvalidManifest)?;

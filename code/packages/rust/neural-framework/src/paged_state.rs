@@ -337,3 +337,7 @@ fn manifest_bytes(backing: &mut impl Backing) -> Result<Option<Vec<u8>>, Error> 
         Some(_) => Err(Error::InvalidManifest),
     }
 }
+
+mod paired;
+
+pub use paired::{PairedPagedState, PairedProfile, PairedRequest, PairedUpdate};
