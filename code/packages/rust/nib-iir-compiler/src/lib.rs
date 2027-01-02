@@ -306,17 +306,71 @@ impl Compiler {
             self.compile_block(block, types, &mut env, &mut body)?;
         }
 
-        // Defensive trailing `ret_void` so a function without an explicit
-        // return doesn't fall off the end at runtime.  The aarch64-backend
-        // emits a defensive epilogue too, but a well-formed IIR should
-        // always end in some `ret*`.  Funnelled through `emit_to` so the
-        // source_map stays in lockstep (tagged with the fn_decl's loc,
-        // set above).
-        if !body.iter().any(|i| i.op.starts_with("ret")) {
-            self.emit_to(&mut body, IIRInstr::new("ret_void", None, vec![], "void"));
-        }
+        // NIB00 N11: a void `main` "returns" 0 to the harness. The AOT
+        // chain expects `main` to return an integer exit code (Oct's void
+        // `main` is materialised the same way in `oct-iir-compiler`), so a
+        // void `main` is materialised here as `i64` returning 0. Without
+        // this the native/LLVM columns read garbage, WASM yields no exit
+        // code, and JVM fails to link (P0 #21480).
+        let actual_return_type: String = if name == "main" && ret_ty == "void" {
+            // Rewrite every `ret_void` (an explicit `return;` or the
+            // defensive trailing one) to `const 0; ret 0`, so an early
+            // `return;` exits 0 too. `self.source_map` is in lockstep with
+            // `body` (one entry per instruction via `emit_to`), so give
+            // both replacement instructions the original's position.
+            // Fail loudly (not silently truncated by `zip`) if a future
+            // edit ever breaks that lockstep.
+            debug_assert_eq!(body.len(), self.source_map.len());
+            let old_locs = std::mem::take(&mut self.source_map);
+            let mut new_body: Vec<IIRInstr> = Vec::with_capacity(body.len() + 2);
+            let mut new_locs = Vec::with_capacity(body.len() + 2);
+            for (instr, loc) in body.into_iter().zip(old_locs) {
+                if instr.op == "ret_void" {
+                    let v = self.fresh_var();
+                    new_body.push(IIRInstr::new(
+                        "const",
+                        Some(v.clone()),
+                        vec![Operand::Int(0)],
+                        "i64",
+                    ));
+                    new_locs.push(loc);
+                    new_body.push(IIRInstr::new("ret", None, vec![Operand::Var(v)], "i64"));
+                    new_locs.push(loc);
+                } else {
+                    new_body.push(instr);
+                    new_locs.push(loc);
+                }
+            }
+            body = new_body;
+            self.source_map = new_locs;
+            if !body.iter().any(|i| i.op.starts_with("ret")) {
+                let v = self.fresh_var();
+                let loc = self.current_loc.get();
+                self.source_map.push(loc);
+                body.push(IIRInstr::new(
+                    "const",
+                    Some(v.clone()),
+                    vec![Operand::Int(0)],
+                    "i64",
+                ));
+                self.source_map.push(loc);
+                body.push(IIRInstr::new("ret", None, vec![Operand::Var(v)], "i64"));
+            }
+            "i64".to_string()
+        } else {
+            // Defensive trailing `ret_void` so a function without an explicit
+            // return doesn't fall off the end at runtime. The aarch64-backend
+            // emits a defensive epilogue too, but a well-formed IIR should
+            // always end in some `ret*`. Funnelled through `emit_to` so the
+            // source_map stays in lockstep (tagged with the fn_decl's loc,
+            // set above).
+            if !body.iter().any(|i| i.op.starts_with("ret")) {
+                self.emit_to(&mut body, IIRInstr::new("ret_void", None, vec![], "void"));
+            }
+            ret_ty
+        };
 
-        let mut iir_fn = IIRFunction::new(&name, params, &ret_ty, body);
+        let mut iir_fn = IIRFunction::new(&name, params, &actual_return_type, body);
         // Override `IIRFunction::new`'s automatic `infer_type_status` —
         // it returns `PartiallyTyped` because Nib's control-flow ops
         // (`label`, `jmp`, `jmp_if_false`, `ret_void`) use `"void"`
@@ -2390,6 +2444,54 @@ mod tests {
         let body = &m.functions[0].instructions;
         assert!(body.iter().any(|i| i.op == "const"));
         assert!(body.iter().any(|i| i.op == "ret"));
+    }
+
+    #[test]
+    fn void_main_materialises_as_i64_zero() {
+        // P0 #21480 (NIB00 N11): a void `main` "returns" 0. The AOT chain
+        // needs an integer exit code, so the frontend materialises it as
+        // `i64` returning 0 (mirrors `oct-iir-compiler`).
+        for src in ["fn main() { }", "fn main() { let x: u8 = 1; }"] {
+            let m = compile_source(src, "test").expect("ok");
+            let main = m.functions.iter().find(|f| f.name == "main").expect("main");
+            assert_eq!(main.return_type, "i64", "{src}");
+            assert!(
+                !main.instructions.iter().any(|i| i.op == "ret_void"),
+                "void main must not keep ret_void; got {src}: {:?}",
+                main.instructions
+            );
+            let last = main.instructions.last().expect("body");
+            assert_eq!(last.op, "ret", "{src}: {last:?}");
+            assert_eq!(last.type_hint, "i64", "{src}: {last:?}");
+            let const_zero = main.instructions.iter().find(|i| {
+                i.op == "const"
+                    && i.srcs.first().and_then(|s| match s {
+                        Operand::Int(0) => Some(true),
+                        _ => None,
+                    }) == Some(true)
+            });
+            assert!(
+                const_zero.is_some(),
+                "{src}: no const 0 in {:?}",
+                main.instructions
+            );
+        }
+    }
+
+    #[test]
+    fn void_main_with_static_still_returns_zero_after_seeding() {
+        // P0 #21480 static variant: `static` seeding runs in `main` before
+        // the synthesised `const 0; ret 0`, so the exit stays 0.
+        let m = compile_source("static s: u8 = 5; fn main() { }", "test").expect("ok");
+        let main = m.functions.iter().find(|f| f.name == "main").expect("main");
+        assert_eq!(main.return_type, "i64");
+        let ops: Vec<&str> = main.instructions.iter().map(|i| i.op.as_str()).collect();
+        assert!(ops.contains(&"global_store"), "statics must seed: {ops:?}");
+        assert!(ops.contains(&"ret"), "void main must return: {ops:?}");
+        assert!(!ops.contains(&"ret_void"), "no ret_void: {ops:?}");
+        let store_pos = ops.iter().position(|o| *o == "global_store").unwrap();
+        let ret_pos = ops.iter().rposition(|o| *o == "ret").unwrap();
+        assert!(store_pos < ret_pos, "seed before return: {ops:?}");
     }
 
     #[test]

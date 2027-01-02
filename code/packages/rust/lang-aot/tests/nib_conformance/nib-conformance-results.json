@@ -6508,11 +6508,7 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -6567,11 +6563,7 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -6582,11 +6574,7 @@
           ]
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "vm": {
           "class": "pass"
@@ -15018,25 +15006,13 @@
           "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "vm": {
           "class": "pass"
@@ -15069,25 +15045,13 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "vm": {
           "class": "pass"
@@ -19369,25 +19333,13 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "vm": {
           "class": "pass"
@@ -19494,25 +19446,13 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0 (void main), got a nonzero value",
-          "issues": [
-            "#21480"
-          ]
+          "class": "pass"
         },
         "vm": {
           "class": "pass"

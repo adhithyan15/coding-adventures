@@ -2501,6 +2501,30 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — #21480: a void `main` exits 0 on every backend (NIB00 N11 pins
+    // `r = 0` for void `main`; the oracle `nib-semantics` yields `u8` 0).
+    // The frontend materialises it as `i64` 0 so the AOT chain sees an
+    // integer exit code (mirrors Oct's void `main`).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() { }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21480 static variant: `static` seeding runs at the top of
+    // `main` before the synthesised `const 0; ret 0`, so the exit stays 0.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "static s: u8 = 5; fn main() { }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Oct — `let` + `if` + comparison; `main` is void so the process exits 0.
     Prog {
         lang: Language::Oct,
@@ -17422,8 +17446,9 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
         // `bool` return / static / argument / `&&` rows on all eight columns
         // (48 cells); #21472's paren family adds ten rows on all eight
-        // columns (80 cells).
-        (Language::Nib, 95, 756),
+        // columns (80 cells); #21480 adds two void-`main` rows (bare and
+        // static-seeded) on all eight columns (16 cells).
+        (Language::Nib, 97, 772),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
