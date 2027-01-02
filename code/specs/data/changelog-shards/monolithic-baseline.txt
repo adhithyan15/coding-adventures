@@ -4234,7 +4234,6 @@ code/packages/rust/md5-native-jni
 code/packages/rust/memory-store
 code/packages/rust/mermaid-diagram-ir-json
 code/packages/rust/mermaid-lexer
-code/packages/rust/metal-compute
 code/packages/rust/micro-qr
 code/packages/rust/microbenchmark
 code/packages/rust/microwatt-powerisa-simulator
