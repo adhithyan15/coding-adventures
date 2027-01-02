@@ -228,3 +228,21 @@ order and all staged writes in placed order. The endpoint checks native
 execution support, physical resources and completion separately. See
 [the contiguous region spec](../../../specs/MX02-contiguous-compute-region.md)
 for the ownership rules.
+
+For an ordered disjoint list, `check_disjoint_compute_regions` validates the
+whole graph once and replays ownership once through the end of the final
+range. Each outcome follows the single-region contract. For example:
+
+```rust,ignore
+let requests = [(first_start..first_end, executor), (next_start..next_end, executor)];
+let checks = graph.check_disjoint_compute_regions(&requests)?;
+for ((range, executor), outcome) in checks.requests().iter().zip(checks.results()) {
+    // Use each range, executor and outcome together with checks.graph().
+}
+```
+
+Touching ranges and gaps are allowed. If a range fails, later ranges still
+receive the outcome for the original placement history. The report borrows
+the graph and request list. Each placed record is replayed at most once.
+The ordinary graph validator retains its separate costs, including scanning
+the current binding map when releasing an address.

@@ -44,7 +44,10 @@
 mod placement;
 
 mod contiguous_compute;
-pub use contiguous_compute::{ContiguousComputeRegion, ContiguousComputeRegionError};
+pub use contiguous_compute::{
+    ContiguousComputeRegion, ContiguousComputeRegionError, DisjointRegionChecks,
+    DisjointRegionShapeError,
+};
 
 mod graph;
 mod validate;
