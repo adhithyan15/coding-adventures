@@ -671,8 +671,10 @@ impl EdsacSimulator {
                 io_code = Some(code);
             }
             Opcode::F => {
-                self.state.memory[address] =
-                    (self.state.memory[address] & 0x0fff) | ((self.state.last_output as u32) << 12);
+                // Replace only the five output-code bits; an even cell's
+                // sandwich digit and every other untouched bit stay in place.
+                self.state.memory[address] = (self.state.memory[address] & !0x1f000)
+                    | ((self.state.last_output as u32) << 12);
                 io_code = Some(self.state.last_output);
             }
             Opcode::X => {}

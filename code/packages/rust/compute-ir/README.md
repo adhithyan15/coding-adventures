@@ -192,6 +192,20 @@ compute-ir v0.1.0
 
 Only `matrix-ir` (path dependency, also zero-dep).  No external crates.
 
+## Placement diagnostics
+
+`graph.placement_score()?` reports each executor's logical buffer
+peak, transfer totals by direction, and a data-dependency critical
+path through the timed operations. It reads the existing placement and
+reuses its estimates. Allocations and frees have no timing annotation.
+An estimated zero remains visible as a real estimate.
+
+The serial estimate adds the annotated operations in schedule order.
+The critical path follows computed or copied values and gives an
+optimistic dependency bound. Compare it with the serial estimate to
+find independent work. Device queues, shared links, scratch, staging,
+and transfers outside of the placed schedule require separate evidence.
+
 ## Out of scope (V1)
 
 Reserved for later versions:

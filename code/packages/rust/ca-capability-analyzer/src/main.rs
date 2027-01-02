@@ -7,6 +7,7 @@
 
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::exit;
 
@@ -115,7 +116,9 @@ fn main() {
                 exit(0);
             }
             Err(e) => {
-                eprintln!("Error generating certificate: {e}");
+                let _ = std::io::stderr().write_all(
+                    format!("Error generating certificate: {e}\n").as_bytes(),
+                );
                 exit(2);
             }
         }
@@ -124,14 +127,19 @@ fn main() {
     if let Some(cert_path) = verify_cert_path {
         match verify_effect_manifest_proof(&dir, &cert_path) {
             Ok(res) => {
-                println!(
-                    "PASS: effect certificate for '{}' verified (label: {}, entry_points: {}, declared_effects: {})",
-                    res.package, res.label, res.entry_points_count, res.declared_effects_count
+                let _ = std::io::stdout().write_all(
+                    format!(
+                        "PASS: effect certificate for '{}' verified (label: {}, entry_points: {}, declared_effects: {})\n",
+                        res.package, res.label, res.entry_points_count, res.declared_effects_count
+                    )
+                    .as_bytes(),
                 );
                 exit(0);
             }
             Err(e) => {
-                eprintln!("FAIL: effect certificate verification failed: {e}");
+                let _ = std::io::stderr().write_all(
+                    format!("FAIL: effect certificate verification failed: {e}\n").as_bytes(),
+                );
                 exit(1);
             }
         }

@@ -19,7 +19,8 @@
 //   * every refusal reason, each from a word that triggers it.
 // ---------------------------------------------------------------------------
 
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./support/expect.ts";
 
 import {
   HEADLINE_WORD_SCRIPTS as BOOK_HEADLINE_WORD_SCRIPTS,

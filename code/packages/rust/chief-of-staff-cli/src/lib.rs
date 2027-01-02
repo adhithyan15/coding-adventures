@@ -262,6 +262,10 @@ const VALUE_FREE_PARSE_ERRORS: &[&str] = &[
     "conflicting_flags",
     "missing_dependency_flag",
     "too_few_arguments",
+    // These two name only the spec's own flag (or the builtin `--help` /
+    // `--version`), never the value that was attached or omitted.
+    "missing_value",
+    "unexpected_value",
 ];
 
 fn redacted_parse_error(error: &cli_builder::CliBuilderError) -> String {

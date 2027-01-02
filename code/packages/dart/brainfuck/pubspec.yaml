@@ -1,0 +1,12 @@
+name: coding_adventures_brainfuck
+description: Pure, bounded BF08 Brainfuck byte-tape interpreter for Dart.
+version: 0.1.0
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/brainfuck
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  coverage: ^1.7.0
+  test: ^1.25.0

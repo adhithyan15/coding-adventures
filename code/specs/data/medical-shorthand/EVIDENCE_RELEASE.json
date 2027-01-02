@@ -1,0 +1,47 @@
+{
+  "archive": {
+    "bytes": 59035632,
+    "path": "medical-byte-reader-evidence-v1.zip",
+    "sha256": "a83c14386aeba9fd744b654afe3eca1e3a9c07d1c5e2586882f1cce55a3855c7"
+  },
+  "clinical_validation": false,
+  "epochs": {
+    "full-million-curriculum-v1": {
+      "bytes": 57361466,
+      "files": 1541,
+      "manifest_bytes": 436399,
+      "manifest_path": "manifests/full-million-curriculum-v1.json",
+      "manifest_sha256": "0359df2f11902a015d510bf0c06d8bbcd04c74c2e6c71e972edf85345d0022c2",
+      "source_revision": "a4cc5494f4b639a8a4d292cb3ea18513649877d4"
+    },
+    "layout-repair-v2": {
+      "bytes": 114914944,
+      "files": 1889,
+      "manifest_bytes": 537366,
+      "manifest_path": "manifests/layout-repair-v2.json",
+      "manifest_sha256": "d973aa0b3e2e1545c505c8f0952e30093e6e1826ad99d6fa77f32e3c14474ef2",
+      "source_revision": "a4cc5494f4b639a8a4d292cb3ea18513649877d4"
+    },
+    "showcase-v2": {
+      "bytes": 8870440,
+      "files": 714,
+      "manifest_bytes": 202078,
+      "manifest_path": "manifests/showcase-v2.json",
+      "manifest_sha256": "32b3ee2bf5439b7d3e96d04a827306040497b9286c6184e9dc2b3151a8b0e3e2",
+      "source_revision": "a4cc5494f4b639a8a4d292cb3ea18513649877d4"
+    },
+    "source-million-v1": {
+      "bytes": 34300216,
+      "files": 1383,
+      "manifest_bytes": 392765,
+      "manifest_path": "manifests/source-million-v1.json",
+      "manifest_sha256": "f1479e965d3c95ebd9ed33236a5422d73951c1af3894b31e909c61608b033b0a",
+      "source_revision": "a4cc5494f4b639a8a4d292cb3ea18513649877d4"
+    }
+  },
+  "format": "medical_evidence_registry_v1",
+  "publication_status": "verified_published",
+  "repo_type": "dataset",
+  "repository": "adhithyan15/medical-byte-reader-evidence",
+  "revision": "7acc4845ec37b6572f63a08d46add9c660e16250"
+}

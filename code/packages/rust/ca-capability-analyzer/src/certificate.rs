@@ -380,7 +380,7 @@ fn require_default_lib_root(package_dir: &Path) -> Result<(), String> {
 }
 
 /// Recompute every certificate field from disk, without judging cleanliness.
-fn expected_certificate(package_dir: &Path, manifest: &ManifestData) -> Result<EffectCertificate, String> {
+fn expected_effect_proof(package_dir: &Path, manifest: &ManifestData) -> Result<EffectCertificate, String> {
     require_default_lib_root(package_dir)?;
     let declared_effects = declared_effects_of(manifest);
     let mut entry_points = discover_public_entry_points(package_dir)?;
@@ -422,7 +422,7 @@ pub fn generate_certificate(package_dir: &Path) -> Result<EffectCertificate, Str
             report.violations.len()
         ));
     }
-    expected_certificate(package_dir, &manifest)
+    expected_effect_proof(package_dir, &manifest)
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +473,10 @@ fn req_str_array(
 /// Parse effect certificate JSON into `EffectCertificate` (strict: exact field
 /// set, exact types, no duplicate keys).
 pub fn parse_certificate(json_str: &str) -> Result<EffectCertificate, String> {
+    parse_effect_proof(json_str)
+}
+
+fn parse_effect_proof(json_str: &str) -> Result<EffectCertificate, String> {
     let val = JsonValue::parse(json_str).map_err(|e| format!("Invalid certificate JSON: {e}"))?;
     let obj = exact_object(
         &val,
@@ -569,19 +573,19 @@ pub fn verify_effect_manifest_proof(
         return Err(format!("Certificate file does not exist: {}", cert_path.display()));
     }
 
-    let cert_meta = fs::metadata(cert_path)
+    let raw_meta = fs::metadata(cert_path)
         .map_err(|e| format!("Failed to read metadata for {}: {e}", cert_path.display()))?;
-    if cert_meta.len() > MAX_MANIFEST_SIZE_BYTES {
+    if raw_meta.len() > MAX_MANIFEST_SIZE_BYTES {
         return Err(format!(
             "Certificate exceeds maximum allowed size of {MAX_MANIFEST_SIZE_BYTES} bytes"
         ));
     }
 
-    let cert_content = fs::read_to_string(cert_path)
+    let raw_content = fs::read_to_string(cert_path)
         .map_err(|e| format!("Failed to read certificate {}: {e}", cert_path.display()))?;
 
     // 1. Strict parse.
-    let cert = parse_certificate(&cert_content)?;
+    let proof = parse_effect_proof(&raw_content)?;
 
     // 2. Generated capability module on disk matches manifest.
     match crate::generator::check_module_on_disk(package_dir) {
@@ -596,93 +600,93 @@ pub fn verify_effect_manifest_proof(
     }
 
     let manifest = load_manifest(package_dir).map_err(|e| format!("Failed to load manifest: {e}"))?;
-    let expected = expected_certificate(package_dir, &manifest)?;
+    let expected = expected_effect_proof(package_dir, &manifest)?;
 
     // 3. Digests.
-    if expected.manifest_digest != cert.manifest_digest {
+    if expected.manifest_digest != proof.manifest_digest {
         return Err(format!(
             "Certificate manifest_digest mismatch: expected '{}', computed '{}'",
-            cert.manifest_digest, expected.manifest_digest
+            proof.manifest_digest, expected.manifest_digest
         ));
     }
-    if expected.source_digest != cert.source_digest {
+    if expected.source_digest != proof.source_digest {
         return Err(format!(
             "Certificate source_digest mismatch: expected '{}', computed '{}'",
-            cert.source_digest, expected.source_digest
+            proof.source_digest, expected.source_digest
         ));
     }
 
     // 4. Package and declared effects.
-    if cert.package != expected.package {
+    if proof.package != expected.package {
         return Err(format!(
             "Certificate package '{}' does not match manifest package '{}'",
-            cert.package, expected.package
+            proof.package, expected.package
         ));
     }
-    if cert.declared_effects != expected.declared_effects {
+    if proof.declared_effects != expected.declared_effects {
         return Err(format!(
             "Certificate declared_effects mismatch: cert declared {:?}, manifest declared {:?}",
-            cert.declared_effects, expected.declared_effects
+            proof.declared_effects, expected.declared_effects
         ));
     }
 
     // 5. Entry points, positionally.
-    if expected.entry_points.len() != cert.entry_points.len() {
+    if expected.entry_points.len() != proof.entry_points.len() {
         return Err(format!(
             "Entry points count mismatch: found {} in source, certificate declared {}",
             expected.entry_points.len(),
-            cert.entry_points.len()
+            proof.entry_points.len()
         ));
     }
-    for (src_ep, cert_ep) in expected.entry_points.iter().zip(cert.entry_points.iter()) {
-        if src_ep.name != cert_ep.name {
-            let listed = cert.entry_points.iter().any(|c| c.name == src_ep.name);
+    for (src_ep, proof_ep) in expected.entry_points.iter().zip(proof.entry_points.iter()) {
+        if src_ep.name != proof_ep.name {
+            let listed = proof.entry_points.iter().any(|c| c.name == src_ep.name);
             return Err(if listed {
                 format!(
                     "Entry point order mismatch: source has '{}' where certificate has '{}'",
-                    src_ep.name, cert_ep.name
+                    src_ep.name, proof_ep.name
                 )
             } else {
                 format!("Uncertified public entry point '{}' found in source", src_ep.name)
             });
         }
-        if src_ep.signature != cert_ep.signature {
+        if src_ep.signature != proof_ep.signature {
             return Err(format!(
                 "Entry point '{}' signature mismatch: source has '{}', cert declared '{}'",
-                src_ep.name, src_ep.signature, cert_ep.signature
+                src_ep.name, src_ep.signature, proof_ep.signature
             ));
         }
-        if cert_ep.effects != src_ep.effects {
+        if proof_ep.effects != src_ep.effects {
             if expected.declared_effects.is_empty() {
                 return Err(format!(
                     "Pure package entry point '{}' claims non-empty effects: {:?}",
-                    cert_ep.name, cert_ep.effects
+                    proof_ep.name, proof_ep.effects
                 ));
             }
             return Err(format!(
                 "Entry point '{}' effects {:?} must equal declared_effects {:?} (no per-entry attribution exists)",
-                cert_ep.name, cert_ep.effects, src_ep.effects
+                proof_ep.name, proof_ep.effects, src_ep.effects
             ));
         }
     }
 
     // 6. Roots and banned-construct exceptions (including justification text).
-    if cert.unconditional_roots != expected.unconditional_roots {
+    if proof.unconditional_roots != expected.unconditional_roots {
         return Err(format!(
             "unconditional_roots must be empty (nothing computes roots), certificate has {:?}",
-            cert.unconditional_roots
+            proof.unconditional_roots
         ));
     }
-    let mut cert_ex = cert.banned_construct_exceptions.clone();
-    cert_ex.sort_by(|a, b| a.construct.cmp(&b.construct));
-    if cert_ex.len() != expected.banned_construct_exceptions.len() {
+    let mut proof_ex = proof.banned_construct_exceptions.clone();
+    proof_ex.sort_by(|a, b| a.construct.cmp(&b.construct));
+    if proof_ex.len() != expected.banned_construct_exceptions.len() {
         return Err(format!(
             "Banned construct exceptions count mismatch: manifest has {}, cert has {}",
             expected.banned_construct_exceptions.len(),
-            cert_ex.len()
+            proof_ex.len()
         ));
     }
-    for (c, m) in cert_ex.iter().zip(expected.banned_construct_exceptions.iter()) {
+    for (c, m) in proof_ex.iter().zip(expected.banned_construct_exceptions.iter()) {
         if c != m {
             return Err(format!(
                 "Certificate declares unverified banned exception '{}:{}' (differs from manifest entry '{}:{}')",
@@ -702,19 +706,19 @@ pub fn verify_effect_manifest_proof(
     }
 
     // 8. Honest label.
-    if cert.label != expected.label {
+    if proof.label != expected.label {
         return Err(format!(
             "Invalid certificate label '{}' (expected 'proved' for verified capability confinement)",
-            cert.label
+            proof.label
         ));
     }
 
     Ok(CertVerificationResult {
-        package: cert.package,
-        label: cert.label,
-        source_digest: cert.source_digest,
-        manifest_digest: cert.manifest_digest,
-        entry_points_count: cert.entry_points.len(),
-        declared_effects_count: cert.declared_effects.len(),
+        package: proof.package,
+        label: proof.label,
+        source_digest: proof.source_digest,
+        manifest_digest: proof.manifest_digest,
+        entry_points_count: proof.entry_points.len(),
+        declared_effects_count: proof.declared_effects.len(),
     })
 }

@@ -1860,7 +1860,10 @@ where
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
-        max_retries: 100,
+        // The generator below owns its retries: it redraws 100 times itself
+        // before it reports exhaustion.  The engine must not multiply that,
+        // or one exhausted case costs 101 * 100 draws and `discarded` lies.
+        max_retries: 0,
         max_shrink_steps: 1000,
         is_ci: std::env::var("CI").is_ok(),
     };
@@ -2281,7 +2284,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {

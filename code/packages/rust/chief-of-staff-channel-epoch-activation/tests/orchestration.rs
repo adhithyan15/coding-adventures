@@ -774,3 +774,183 @@ fn candidate_construction_reports_exhaustion_before_an_unexpected_successor() {
         "epoch_exhausted"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Sequence-scoped abandon
+//
+// Recovery must give back only the reservation the caller made. These tests
+// pin the three states a caller can find, and the race between finding one and
+// writing it.
+// ---------------------------------------------------------------------------
+
+/// Migrate the fixture's channel to D18S version 2 at epoch zero.
+fn migrated(fixture: &Fixture) -> EpochActivationStore<'_, InMemoryKeyCustody> {
+    let store = fixture.store();
+    store
+        .migrate_epoch_state(
+            &fixture.definition,
+            Some(&ChannelMasterKey::from_bytes(CURRENT_CMK)),
+        )
+        .unwrap();
+    store
+}
+
+/// Make one publish reservation and return its sequence.
+fn reserve(
+    store: &EpochActivationStore<'_, InMemoryKeyCustody>,
+    definition: &ChannelDefinition,
+    id: u8,
+) -> Sequence {
+    store
+        .reserve_publish_using_active_epoch(
+            definition,
+            ActiveEpochAppendRequest {
+                message_id: message_id(id),
+                timestamp_ns: u64::from(id),
+                originator_id: b"originator".to_vec(),
+                content_type: "text/plain".to_owned(),
+            },
+            b"payload",
+        )
+        .unwrap()
+        .header()
+        .fields()
+        .sequence()
+}
+
+fn pending_sequence(store: &EpochActivationStore<'_, InMemoryKeyCustody>) -> Option<Sequence> {
+    store
+        .state()
+        .unwrap()
+        .pending_header()
+        .map(|header| header.fields().sequence())
+}
+
+#[test]
+fn abandon_pending_at_the_pending_sequence_clears_it() {
+    let fixture = Fixture::new();
+    let store = migrated(&fixture);
+    let sequence = reserve(&store, &fixture.definition, 1);
+
+    assert!(store.abandon_pending_at(sequence).unwrap());
+    assert_eq!(pending_sequence(&store), None);
+    assert_eq!(store.state().unwrap().next_sequence(), Sequence(1));
+}
+
+#[test]
+fn abandon_pending_at_a_stale_sequence_leaves_a_newer_reservation() {
+    let fixture = Fixture::new();
+    let store = migrated(&fixture);
+    let stale = reserve(&store, &fixture.definition, 1);
+    assert!(store.abandon_pending_at(stale).unwrap());
+    let newer = reserve(&store, &fixture.definition, 2);
+
+    assert!(!store.abandon_pending_at(stale).unwrap());
+    assert_eq!(pending_sequence(&store), Some(newer));
+    assert_eq!(store.state().unwrap().next_sequence(), Sequence(2));
+}
+
+#[test]
+fn abandon_pending_at_with_nothing_pending_returns_false() {
+    let fixture = Fixture::new();
+    let store = migrated(&fixture);
+
+    assert!(!store.abandon_pending_at(Sequence(0)).unwrap());
+    assert_eq!(pending_sequence(&store), None);
+    assert_eq!(store.state().unwrap().next_sequence(), Sequence(0));
+}
+
+/// An injected backend where, once armed, another writer gets in between the
+/// caller's read and its CAS: just before the next `put` reaches storage, the
+/// rival abandons the pending reservation and makes its own. The caller's CAS
+/// then carries a stale revision and loses for real.
+struct RivalReplacesReservationBackend<'a> {
+    fixture: &'a Fixture,
+    armed: AtomicBool,
+}
+
+impl StorageBackend for RivalReplacesReservationBackend<'_> {
+    fn initialize(&self) -> Result<(), StorageError> {
+        self.fixture.backend.initialize()
+    }
+
+    fn get(&self, namespace: &str, key: &str) -> Result<Option<StorageRecord>, StorageError> {
+        self.fixture.backend.get(namespace, key)
+    }
+
+    fn put(&self, input: StoragePutInput) -> Result<StorageRecord, StorageError> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            let rival = self.fixture.store();
+            assert!(rival.abandon_pending().unwrap().is_some());
+            reserve(&rival, &self.fixture.definition, 2);
+        }
+        self.fixture.backend.put(input)
+    }
+
+    fn delete(
+        &self,
+        namespace: &str,
+        key: &str,
+        if_revision: Option<&Revision>,
+    ) -> Result<(), StorageError> {
+        self.fixture.backend.delete(namespace, key, if_revision)
+    }
+
+    fn list(
+        &self,
+        namespace: &str,
+        options: StorageListOptions,
+    ) -> Result<StoragePage, StorageError> {
+        self.fixture.backend.list(namespace, options)
+    }
+
+    fn stat(&self, namespace: &str, key: &str) -> Result<Option<StorageStat>, StorageError> {
+        self.fixture.backend.stat(namespace, key)
+    }
+
+    fn acquire_lease(&self, name: &str, ttl_ms: u64) -> Result<Option<StorageLease>, StorageError> {
+        self.fixture.backend.acquire_lease(name, ttl_ms)
+    }
+}
+
+#[test]
+fn abandon_pending_at_rechecks_the_sequence_after_losing_the_race() {
+    let fixture = Fixture::new();
+    let sequence = reserve(&migrated(&fixture), &fixture.definition, 1);
+    let backend = RivalReplacesReservationBackend {
+        fixture: &fixture,
+        armed: AtomicBool::new(false),
+    };
+    let store =
+        EpochActivationStore::new_for_testing(&backend, &fixture.custody, channel_id()).unwrap();
+    backend.armed.store(true, Ordering::SeqCst);
+
+    assert!(!store.abandon_pending_at(sequence).unwrap());
+    assert!(!backend.armed.load(Ordering::SeqCst), "the rival never ran");
+    assert_eq!(pending_sequence(&store), Some(Sequence(1)));
+    assert_eq!(store.state().unwrap().next_sequence(), Sequence(2));
+}
+
+#[test]
+fn abandon_pending_at_gives_up_after_sixteen_lost_races() {
+    let fixture = Fixture::new();
+    let backend = StateCasConflictBackend::default();
+    ChannelDefinitionStore::new(&backend)
+        .create(&fixture.definition)
+        .unwrap();
+    let store =
+        EpochActivationStore::new_for_testing(&backend, &fixture.custody, channel_id()).unwrap();
+    store
+        .migrate_epoch_state(
+            &fixture.definition,
+            Some(&ChannelMasterKey::from_bytes(CURRENT_CMK)),
+        )
+        .unwrap();
+    let sequence = reserve(&store, &fixture.definition, 1);
+    backend.reject_state_cas();
+
+    let error = store.abandon_pending_at(sequence).unwrap_err();
+    assert_eq!(error.code(), "concurrent_update");
+    assert_eq!(pending_sequence(&store), Some(sequence));
+    assert_eq!(store.state().unwrap().next_sequence(), Sequence(1));
+}

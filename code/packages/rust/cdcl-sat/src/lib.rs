@@ -65,7 +65,7 @@
 //! | [`dimacs`] | `Cnf`, the strict DIMACS reader, the writer |
 //! | `heap` | the VSIDS activity heap (internal) |
 //! | [`luby`] | the Luby restart sequence |
-//! | [`proof`] | DRAT proofs the solver records for `drat-check` (VER11) |
+//! | [`proof`] | DRAT and LRAT proofs the solver records for `drat-check` and `lrat-check` (VER11) |
 
 #![warn(missing_docs)]
 #![warn(rust_2018_idioms)]
@@ -83,7 +83,7 @@ pub use dimacs::{
     MAX_VARS_LIMIT,
 };
 pub use lit::{LBool, Lit, Var};
-pub use proof::{DratProof, ProofStep};
+pub use proof::{ClauseId, DratProof, LratProof, LratStep, ProofStep};
 pub use solver::{SolveResult, Solver, Stats};
 
 impl Solver {
@@ -99,6 +99,21 @@ impl Solver {
         let mut s = Solver::new();
         s.enable_proof();
         Solver::load(s, cnf)
+    }
+
+    /// As [`Solver::from_cnf`], recording **both** a DRAT proof and an LRAT
+    /// proof from the start (VER11 sections 4 and 8). The formula's clauses
+    /// are added in order, so the LRAT numbering is the DIMACS numbering.
+    pub fn from_cnf_with_proofs(cnf: &Cnf) -> Solver {
+        let mut s = Solver::new();
+        s.enable_proof();
+        s.enable_lrat();
+        Solver::load(s, cnf)
+    }
+
+    /// Backwards-compatible alias for [`Solver::from_cnf_with_proofs`].
+    pub fn from_cnf_with_certificates(cnf: &Cnf) -> Solver {
+        Solver::from_cnf_with_proofs(cnf)
     }
 
     fn load(mut s: Solver, cnf: &Cnf) -> Solver {

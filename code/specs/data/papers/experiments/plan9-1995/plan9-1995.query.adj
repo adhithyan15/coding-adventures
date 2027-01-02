@@ -1,0 +1,18 @@
+% Replay the positive ABAB result and separate AABB tie; neither is a kernel claim.
+import "plan9-1995.rulebook.adj"
+use plan9_namespace_vocab
+observe serial_abab_installs(4)
+    source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+    quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+observe retained_abab_installs(2)
+    source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+    quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+observe serial_aabb_installs(2)
+    source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+    quote "    \"aabb_tie\": {\n      \"installations_saved\": 0,\n      \"retained_installations\": 2,\n      \"retained_peak_mappings\": 2,\n      \"schedule\": \"AABB\",\n      \"serial_installations\": 2,\n      \"serial_peak_mappings\": 1,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184540 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+observe retained_aabb_installs(2)
+    source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+    quote "    \"aabb_tie\": {\n      \"installations_saved\": 0,\n      \"retained_installations\": 2,\n      \"retained_peak_mappings\": 2,\n      \"schedule\": \"AABB\",\n      \"serial_installations\": 2,\n      \"serial_peak_mappings\": 1,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184540 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+? retained_saves_on_abab
+? retained_always_saves
+? aabb_is_installation_tie

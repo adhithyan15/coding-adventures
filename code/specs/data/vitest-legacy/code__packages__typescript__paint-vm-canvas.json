@@ -1,8 +1,0 @@
-{
-  "manifest": "code/packages/typescript/paint-vm-canvas/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "jsdom",
-    "vitest"
-  ]
-}

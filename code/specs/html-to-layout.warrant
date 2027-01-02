@@ -1,0 +1,232 @@
+-- html-to-layout: the limits and validation rules of rust/html-to-layout, the
+-- adapter that cascades page-controlled CSS over an HTML render tree.
+--
+-- No evidence.bindings yet: this document is admitted, parsed and type-checked
+-- only.  Every statement below is exercised by a test in the crate
+-- (src/tests/limit_boundaries.rs, cascade.rs, behaviour.rs, sat_bounds.rs and
+-- tests/).
+--
+-- The rule for over-large input is the CSS one: a number is clamped, a
+-- construct that is too complex is invalid (it matches nothing and applies
+-- nothing), and a whole input that is too big is refused with an error.
+--
+-- Recorded, not faked:
+--   * the render tree and the layout tree are not expressible here, so the
+--     nesting limit is stated on depths;
+--   * `parse_stylesheet` takes a UTF-8 string in Rust; the error carries a
+--     message, so a binding can only observe accepted or rejected;
+--   * no heap, step or depth bounds are claimed.  Parsing holds roughly 560
+--     bytes of heap per source byte (issue #23272), bounded by the size limit
+--     but not measured by a harness;
+--   * the shared grid engine records occupancy per cell, so layout time grows
+--     with the square of the track limit (issue #23123).
+--   * history (`is_visited`) changes colours only, including where the work
+--     budget runs out, and open dialogs sit above every authored z-index; neither is expressible over these operations, so both
+--     are pinned by tests (cwe_200, cwe_451).
+-- Weakness classes: code/specs/html-to-layout.hardening.json.
+warrant html_to_layout v1
+  error StyleError = TOO_LARGE | TOO_MANY
+
+  -- ---- limits ---------------------------------------------------------------
+  model max_stylesheet_bytes() -> Nat = 1048576
+  model max_style_attribute_bytes() -> Nat = 65536
+  model max_style_rules() -> U64 = 16384u64
+  model max_stylesheets() -> U64 = 256u64
+  model max_compounds() -> U64 = 128u64
+  model max_selector_parts() -> U64 = 1024u64
+  model max_value_tokens() -> U64 = 4096u64
+  model max_var_depth() -> U64 = 16u64
+  model max_var_substitutions() -> U64 = 1024u64
+  model max_content_parts() -> U64 = 256u64
+  model max_generated_text_bytes() -> U64 = 65536u64
+  model max_tree_depth() -> U64 = 128u64
+  -- Chromium's long-standing figure; CSS Grid allows clamping an over-large
+  -- grid.  10,000 (Gecko) would let one item cover 100,000,000 cells.
+  model max_grid_tracks() -> U64 = 1000u64
+  -- Computed lengths, font sizes (both px) and line-height multipliers are
+  -- clamped, and are never infinite or NaN.
+  model max_length() -> U64 = 33554432u64
+  model max_font_size() -> U64 = 10000u64
+  model max_line_height() -> U64 = 1000u64
+
+  -- One unit is a simple selector tried against an element; long class lists,
+  -- attribute values and declaration values cost more.  When the units run out
+  -- no further author rule is applied to the document.
+  model max_match_work() -> U64 = 134217728u64
+  model max_image_map_areas() -> U64 = 16384u64
+  model max_image_map_bytes() -> U64 = 4194304u64
+  model max_custom_property_bytes() -> U64 = 131072u64
+  model max_var_expansion_bytes() -> U64 = 131072u64
+
+  model smaller(a: U64, b: U64) -> U64 = if a < b then a else b
+
+  -- ---- operations -----------------------------------------------------------
+  op check_stylesheet_size(source: Bytes) -> Result<Nat, StyleError>
+  op check_style_attribute_size(source: Bytes) -> Result<Nat, StyleError>
+  op check_counts(rules: U64, stylesheets: U64) -> Result<Bool, StyleError>
+  op selector_is_kept(compounds: U64, parts: U64) -> Bool
+  op value_is_kept(tokens: U64) -> Bool
+  op var_is_resolved(depth: U64, substitutions: U64, tokens: U64) -> Bool
+  op content_is_kept(parts: U64) -> Bool
+  op generated_box_is_kept(bytes: U64) -> Bool
+  op element_depth(authored: U64) -> U64
+  op clamp_grid_start(line: U64 | line >= 1u64) -> U64
+  op clamp_grid_end(line: U64 | line >= 1u64) -> U64
+  op clamp_grid_span(start: U64 | start >= 1u64 and start <= 1000u64, span: U64 | span >= 1u64) -> U64
+  op track_count(repeat: U64 | repeat >= 1u64) -> U64
+  op font_weight(weight: U64) -> Option<U64>
+  op match_is_complete(work: U64) -> Bool
+  op area_records_emitted(areas: U64, images: U64 | areas <= 1000000u64 and images <= 1000000u64) -> U64
+  op area_bytes_fit(bytes: U64) -> Bool
+  op custom_property_is_set(total_bytes: U64) -> Bool
+  op var_copy_is_kept(bytes: U64) -> Bool
+  op add_specificity(total: U32, more: U32) -> U32
+  op clamp_length(px: U64) -> U64
+  op clamp_font_size(px: U64) -> U64
+  op clamp_line_height(multiple: U64) -> U64
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels check_stylesheet_size:
+    source public
+  labels check_style_attribute_size:
+    source public
+  labels check_counts:
+    rules public
+    stylesheets public
+  labels selector_is_kept:
+    compounds public
+    parts public
+  labels value_is_kept:
+    tokens public
+  labels var_is_resolved:
+    depth public
+    substitutions public
+    tokens public
+  labels content_is_kept:
+    parts public
+  labels generated_box_is_kept:
+    bytes public
+  labels element_depth:
+    authored public
+  labels clamp_grid_start:
+    line public
+  labels clamp_grid_end:
+    line public
+  labels clamp_grid_span:
+    start public
+    span public
+  labels track_count:
+    repeat public
+  labels font_weight:
+    weight public
+  labels match_is_complete:
+    work public
+  labels area_records_emitted:
+    areas public
+    images public
+  labels area_bytes_fit:
+    bytes public
+  labels custom_property_is_set:
+    total_bytes public
+  labels var_copy_is_kept:
+    bytes public
+  labels add_specificity:
+    total public
+    more public
+  labels clamp_length:
+    px public
+  labels clamp_font_size:
+    px public
+  labels clamp_line_height:
+    multiple public
+
+  -- ---- untrusted input ------------------------------------------------------
+  input check_stylesheet_size.source:
+    hostile
+    rejects len(source) > max_stylesheet_bytes() with StyleError.TOO_LARGE
+    ensures no_panic, terminates
+
+  input check_style_attribute_size.source:
+    hostile
+    rejects len(source) > max_style_attribute_bytes() with StyleError.TOO_LARGE
+    ensures no_panic, terminates
+
+  input check_counts.rules:
+    hostile
+    rejects rules > max_style_rules() with StyleError.TOO_MANY
+    ensures no_panic, terminates
+
+  input check_counts.stylesheets:
+    hostile
+    rejects stylesheets > max_stylesheets() with StyleError.TOO_MANY
+    ensures no_panic, terminates
+
+  -- ---- known values ---------------------------------------------------------
+  example huge_start_line_is_clamped:
+    clamp_grid_start(1000000000u64) == 1000u64
+  example end_line_may_be_one_past_the_last_track:
+    clamp_grid_end(1000000000u64) == 1001u64
+  example huge_span_is_clamped:
+    clamp_grid_span(1u64, 4000000000u64) == 1000u64
+  example span_stops_at_the_grid_edge:
+    clamp_grid_span(999u64, 5u64) == 2u64
+  example huge_repeat_is_clamped:
+    track_count(1000000000u64) == 1000u64
+  example bold_is_a_weight:
+    font_weight(700u64) == Some(700u64)
+  example zero_is_not_a_weight:
+    font_weight(0u64) == None
+  example too_heavy_is_not_a_weight:
+    font_weight(1001u64) == None
+  example forty_thousand_classes_are_dropped:
+    selector_is_kept(2u64, 80000u64) == false
+  example the_deepest_element:
+    element_depth(3000u64) == 129u64
+
+  -- ---- universal claims -----------------------------------------------------
+  claim selectors_within_both_limits_are_kept:
+    forall compounds: U64, parts: U64. selector_is_kept(compounds, parts) == (compounds <= max_compounds() and parts <= max_selector_parts())
+  claim long_values_are_dropped:
+    forall tokens: U64. value_is_kept(tokens) == (tokens <= max_value_tokens())
+  claim var_expansion_is_bounded:
+    forall depth: U64, substitutions: U64, tokens: U64. var_is_resolved(depth, substitutions, tokens) == (depth <= max_var_depth() and substitutions <= max_var_substitutions() and tokens <= max_value_tokens())
+  claim long_content_lists_are_dropped:
+    forall parts: U64. content_is_kept(parts) == (parts <= max_content_parts())
+  claim long_generated_text_makes_no_box:
+    forall bytes: U64. generated_box_is_kept(bytes) == (bytes <= max_generated_text_bytes())
+  -- Deeper elements become children of the element at depth 128.
+  claim nesting_is_flattened:
+    forall authored: U64. element_depth(authored) == smaller(authored, max_tree_depth() + 1u64)
+  claim start_lines_stay_in_the_grid:
+    forall line: U64 | line >= 1u64. clamp_grid_start(line) == smaller(line, max_grid_tracks())
+  claim end_lines_stay_in_the_grid:
+    forall line: U64 | line >= 1u64. clamp_grid_end(line) == smaller(line, max_grid_tracks() + 1u64)
+  claim spans_end_inside_the_grid:
+    forall start: U64, span: U64 | start >= 1u64 and start <= 1000u64 and span >= 1u64. clamp_grid_span(start, span) == smaller(span, max_grid_tracks() + 1u64 - start)
+  claim track_lists_are_bounded:
+    forall repeat: U64 | repeat >= 1u64. track_count(repeat) == smaller(repeat, max_grid_tracks())
+  claim weights_outside_the_css_range_are_ignored:
+    forall weight: U64. font_weight(weight) == (if weight >= 1u64 and weight <= 1000u64 then Some(weight) else None)
+  claim specificity_saturates:
+    forall total: U32, more: U32. add_specificity(total, more) == unwrap_or(checked_add(total, more), 4294967295u32)
+  claim lengths_are_clamped:
+    forall px: U64. clamp_length(px) == smaller(px, max_length())
+  claim font_sizes_are_clamped:
+    forall px: U64. clamp_font_size(px) == smaller(px, max_font_size())
+  claim line_heights_are_clamped:
+    forall multiple: U64. clamp_line_height(multiple) == smaller(multiple, max_line_height())
+  claim matching_stops_at_the_budget:
+    forall work: U64. match_is_complete(work) == (work <= max_match_work())
+  -- Cost is areas plus images; the output of areas times images is capped.
+  claim area_records_are_bounded:
+    forall areas: U64, images: U64 | areas <= 1000000u64 and images <= 1000000u64. area_records_emitted(areas, images) == smaller(areas * images, max_image_map_areas())
+  claim area_bytes_are_bounded:
+    forall bytes: U64. area_bytes_fit(bytes) == (bytes <= max_image_map_bytes())
+  claim custom_properties_are_bounded:
+    forall total_bytes: U64. custom_property_is_set(total_bytes) == (total_bytes <= max_custom_property_bytes())
+  claim var_copies_are_bounded:
+    forall bytes: U64. var_copy_is_kept(bytes) == (bytes <= max_var_expansion_bytes())

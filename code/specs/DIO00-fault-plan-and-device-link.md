@@ -141,13 +141,35 @@ pub trait Connector {
     /// A new connection epoch. Each call that succeeds returns a larger epoch.
     fn connect(&mut self, wait: Wait) -> Result<Self::Link, ConnectError>;
 }
-pub enum ConnectError { Timeout, NotFound, Busy, AccessDenied, Unsupported, Os(i64) }
+pub enum ConnectError {
+    Timeout, NotFound, Busy, AccessDenied, Unsupported, Os(i64),
+    IdentityChanged,   // a device answered, but not the bound one
+}
+
+/// Staying with one physical device (PRN32 section 11.1).
+pub struct Fingerprint(pub [u8; 32]);   // a keyed or salted hash; Debug hides the bytes
+pub trait Identified { fn fingerprint(&self) -> Option<Fingerprint>; }
+// also for Box<L: Identified> and PacketStream<P: PacketLink + Identified>
+pub struct BoundConnector<C> { .. }     // a Connector over ByteLink + Identified
+impl<C> BoundConnector<C> {
+    pub fn new(inner: C, bound: Option<Fingerprint>) -> Self;
+    pub fn pin_first(inner: C) -> Self;                   // binds to the first device
+    pub fn bind(&mut self, bound: Option<Fingerprint>);   // None: take any device
+    pub fn seen(&self) -> Option<Fingerprint>;            // of the last link made
+}
 
 /// A ByteLink made from a PacketLink: writes are chunked to max_payload,
 /// reads drain one received packet at a time (one buffered remainder).
 pub struct PacketStream<P: PacketLink> { .. }
+impl<P: PacketLink> PacketStream<P> {
+    /// Refuses a `Delivery::Unacked` link and hands it back (DIO02 rule 3).
+    pub fn new(inner: P) -> Result<Self, LossyTransport<P>>;
+    /// The explicit choice to stream over a transport that may lose packets.
+    pub fn new_lossy(inner: P) -> Self;
+}
+pub struct LossyTransport<P>(pub P);      // Debug names the type only
 
-impl ByteLink for Box<dyn ByteLink> { .. }
+impl<L: ByteLink + ?Sized> ByteLink for Box<L> { .. }
 ```
 
 `Delivery` meanings: `Acked`, the peer's transport layer acknowledged the bytes;
@@ -176,7 +198,24 @@ acted on them.**
 8. `PacketStream` buffers at most 64 KiB (`MAX_BUFFERED_PACKET`). A link with a
    larger `max_payload` can be written but reading it is `TooLarge`; a link that
    reports more bytes than the buffer holds is `Protocol`. A disconnect or
-   close discards the buffered remainder.
+   close discards the buffered remainder. A protocol violation (`Protocol`
+   from the packet link on send or receive, or a receive longer than the
+   buffer) kills the stream: the remainder is discarded and every later read
+   and write is `Protocol`. Recovery is a new link. Bytes already in the remainder are
+   handed out whatever `wait` says, since the device is not touched.
+9. A bound `BoundConnector` accepts only a link whose fingerprint equals the
+   bound one; another, or none, is closed (a failing close changes nothing)
+   without being read or written, and is `IdentityChanged`; `seen` keeps the
+   last accepted device. The inner connector's errors pass through unchanged.
+   A device with no fingerprint cannot be bound to: a caller that requires a
+   binding must check that `seen` is `Some`. The adapter that opens the device
+   does the hashing; the serial number itself never leaves it. The hash must
+   be keyed or salted, and its bytes never logged or persisted in plain form.
+10. A connector made with `new(inner, None)` accepts device changes. A caller
+    that means to stay with one device binds right after the first connect,
+    checking that `seen` is `Some`, or uses `pin_first`, which refuses a
+    nameless device and binds to the first named one (and again after
+    `bind(None)`).
 
 ### Reuse
 
@@ -201,6 +240,11 @@ pub enum LinkEffect {
     DropPacket,                     // packet link: send reports success, packet vanishes
     DuplicatePacket,                // packet link: peer sees it twice
     Os(i64),
+    AccessDenied,
+    Protocol,                       // the other end broke the transport's rules
+    IdentityChanged,                // connect only: the connector says so
+    OtherDevice,                    // connect only: an unannounced swap
+    Overclaim,                      // packet recv only: length past the buffer
 }
 pub struct MemoryLink { .. }        // was MemoryTransport
 pub struct MemoryPacketLink { .. }
@@ -211,14 +255,22 @@ impl MemoryLink {
     pub fn push_incoming(&mut self, bytes: &[u8]);
     pub fn written(&self) -> &[u8];
     pub fn faults(&self) -> &FaultPlan<LinkOp, LinkEffect>;
+    pub fn faults_mut(&mut self) -> &mut FaultPlan<LinkOp, LinkEffect>;
+    pub fn disconnect(&mut self);   // the device goes away
+    pub fn is_open(&self) -> bool;
+    pub fn unread(&self) -> usize;
+    pub fn set_fingerprint(&mut self, fingerprint: Option<Fingerprint>);
 }
+impl Identified for MemoryLink { .. }
 ```
 
 A `Slow` that passes the deadline becomes `Timeout`. A read with no data under
 `Wait::Until(t)` advances the clock to `t` and returns `Timeout`; under `NoWait`
 it returns `Ok(0)`. `Disconnect` reports `Progress::AtLeast(after)`; `Partial`
 reports `Exact(accept)`, both clamped to the bytes offered. `Slow` under
-`NoWait` is `Timeout`. An effect that does not apply to an operation is a
+`NoWait` is `Timeout`. `AccessDenied` and `Protocol` move nothing and leave the
+link alive (on `connect`, `Protocol` is a no-op). `OtherDevice` hands out a link
+whose fingerprint differs from the one it would have had. An effect that does not apply to an operation is a
 no-op. Capacity: 32 MiB written; beyond it `TooLarge`; a packet link also keeps
 at most 65,536 packets.
 
@@ -234,6 +286,7 @@ at most 65,536 packets.
 | DL-P6 | `PacketStream` output equals input for any chunking and any `max_payload >= 1` | loses the remainder |
 | DL-P7 | `PacketStream` never sends a packet longer than `max_payload` | off-by-one chunk |
 | DL-P8 | connector epochs strictly increase | reuses the epoch |
+| DL-P9 | a bound connector yields no link to any other device, and says nothing to it | accepts any device |
 
 E3 uses generated operation sequences plus a reference model. E4: the same
 decoded from bytes, with fault plans, for `MemoryLink` and `PacketStream`,

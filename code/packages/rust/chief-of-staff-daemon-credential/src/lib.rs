@@ -15,6 +15,8 @@ mod unix;
 mod windows;
 
 const ENCODED_CREDENTIAL_BYTES: usize = 64;
+// Unix gets the same bound from the shared walk in the secret-file crate.
+#[cfg(windows)]
 const MAX_PATH_BYTES: usize = 4096;
 
 /// Stable, payload-blind credential-file failure.
@@ -24,6 +26,11 @@ pub enum CredentialFileError {
     InvalidPath,
     /// The parent directory chain could not be opened without following links.
     ParentUnavailable,
+    /// Unix: another user could change what is in the credential's directory,
+    /// or could move that directory aside; see [`UnsafeDirectoryReason`].
+    ///
+    /// Nothing was read or created.
+    UnsafeParentDirectory(UnsafeDirectoryReason),
     /// The credential file could not be opened, read, written, or synchronized.
     AccessFailed,
     /// The path resolved to a link, reparse point, directory, or other non-regular object.
@@ -45,11 +52,45 @@ pub enum CredentialFileError {
     RandomnessUnavailable,
 }
 
+/// Why the directories leading to the credential were refused.
+///
+/// The messages never include a path: the operator already knows the one they
+/// configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnsafeDirectoryReason {
+    /// The credential's own directory belongs to neither this user nor root.
+    ParentOwner,
+    /// The credential's own directory is writable by group or others.
+    ParentWritable,
+    /// A directory above it belongs to neither this user nor root.
+    AncestorOwner,
+    /// A directory above it is writable by group or others and is not sticky.
+    AncestorWritable,
+}
+
 impl Display for CredentialFileError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::InvalidPath => "chief credential: invalid path",
             Self::ParentUnavailable => "chief credential: parent unavailable",
+            Self::UnsafeParentDirectory(reason) => match reason {
+                UnsafeDirectoryReason::ParentOwner => {
+                    "chief credential: the credential file's directory is owned by another user; \
+                     it must be owned by the daemon's user or root"
+                }
+                UnsafeDirectoryReason::ParentWritable => {
+                    "chief credential: the credential file's directory is writable by group or \
+                     others; run chmod go-w on it"
+                }
+                UnsafeDirectoryReason::AncestorOwner => {
+                    "chief credential: a directory above the credential file is owned by another \
+                     user; every one must be owned by the daemon's user or root"
+                }
+                UnsafeDirectoryReason::AncestorWritable => {
+                    "chief credential: a directory above the credential file is writable by group \
+                     or others and not sticky; run chmod go-w on it"
+                }
+            },
             Self::AccessFailed => "chief credential: access failed",
             Self::UnsafeFileType => "chief credential: unsafe file type",
             Self::InsecureOwner => "chief credential: insecure owner",
@@ -71,6 +112,12 @@ impl std::error::Error for CredentialFileError {}
 /// overwrites an existing file. It rejects links and non-regular objects, validates existing
 /// ownership and access controls before reading, caps the read at 65 bytes, and returns secret
 /// material in a zeroizing allocation.
+///
+/// On Unix the directories are checked first. Every one from `/` to the
+/// credential must be owned by the effective user or root and must not be
+/// writable by group or others; a sticky directory above the credential's own
+/// directory, such as `/tmp`, is the one exception. Windows does not yet check
+/// who may change the directories.
 ///
 /// On Unix a new credential is finished in a temporary file beside the final name and then
 /// hard-linked into place, so the final name never holds a partial file. The parent's filesystem
@@ -129,6 +176,24 @@ mod tests {
         NEXT.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Create a directory only its owner can use, whatever the umask: the
+    /// loader refuses one that group or others can write.
+    ///
+    /// Only Unix has a mode to set, so the builder is changed only there:
+    /// on Windows a `mut` binding would be unused, which `-D warnings`
+    /// rejects.
+    fn create_private_dir(path: &Path) {
+        #[cfg(unix)]
+        let builder = {
+            let mut builder = fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = fs::DirBuilder::new();
+        builder.create(path).unwrap();
+    }
+
     struct TestDirectory(PathBuf);
 
     impl TestDirectory {
@@ -143,7 +208,7 @@ mod tests {
                 std::process::id(),
                 unique_suffix()
             ));
-            fs::create_dir(&path).unwrap();
+            create_private_dir(&path);
             Self(path)
         }
 
@@ -267,6 +332,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn directory_refusals_name_the_problem_and_the_fix() {
+        let expected = [
+            (
+                UnsafeDirectoryReason::ParentOwner,
+                "chief credential: the credential file's directory is owned by another user; \
+                 it must be owned by the daemon's user or root",
+            ),
+            (
+                UnsafeDirectoryReason::ParentWritable,
+                "chief credential: the credential file's directory is writable by group or \
+                 others; run chmod go-w on it",
+            ),
+            (
+                UnsafeDirectoryReason::AncestorOwner,
+                "chief credential: a directory above the credential file is owned by another \
+                 user; every one must be owned by the daemon's user or root",
+            ),
+            (
+                UnsafeDirectoryReason::AncestorWritable,
+                "chief credential: a directory above the credential file is writable by group \
+                 or others and not sticky; run chmod go-w on it",
+            ),
+        ];
+        for (reason, message) in expected {
+            let error = CredentialFileError::UnsafeParentDirectory(reason);
+            assert_eq!(error.to_string(), message);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn rejects_symlinks_directories_and_broad_permissions() {
@@ -305,7 +400,7 @@ mod tests {
 
         let real_parent = directory.0.join("real-parent");
         let linked_parent = directory.0.join("linked-parent");
-        fs::create_dir(&real_parent).unwrap();
+        create_private_dir(&real_parent);
         symlink(&real_parent, &linked_parent).unwrap();
         assert!(matches!(
             load_or_create_credential(&linked_parent.join("credential")),

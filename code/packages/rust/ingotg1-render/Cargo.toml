@@ -1,0 +1,30 @@
+[package]
+name = "ingotg1-render"
+version = "0.1.0"
+edition = "2021"
+description = "Ingot-G1 frame renderer (GPU00 slice G1-11): runs the whole chip netlist (ingotg1-netlist TopGpu) for one 640x480 VGA frame, recovers the image from the uo_out pins alone, compares it pixel by pixel with the closed-form golden colours of ingotg1-isa, writes PPM and a VCD of one group."
+license = "MIT"
+readme = "README.md"
+
+# A library (pure pin-to-image recovery, colour mapping, PPM and VCD text) and one binary, the
+# only place that writes a file: `ingotg1-render --out <path>` (see required_capabilities.json).
+[lib]
+name = "ingotg1_render"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingotg1-render"
+path = "src/main.rs"
+
+# Runtime dependencies, all in this repository. No third-party crate is added.
+#   gate-netlist-format  the Netlist type returned by build_top
+#   hardware-vm          the HNL simulator error type (TopGpu returns it)
+#   ingotg1-isa          the golden shaders and their closed form (reference::closed_form)
+#   ingotg1-netlist      build_top and TopGpu, the chip under test
+#   vcd-writer           the VCD text of one group
+[dependencies]
+gate-netlist-format = { path = "../gate-netlist-format" }
+hardware-vm = { path = "../hardware-vm" }
+ingotg1-isa = { path = "../ingotg1-isa" }
+ingotg1-netlist = { path = "../ingotg1-netlist" }
+vcd-writer = { path = "../vcd-writer" }

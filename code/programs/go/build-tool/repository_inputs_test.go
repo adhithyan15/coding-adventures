@@ -765,9 +765,8 @@ func TestIsTestBootstrapInput(t *testing.T) {
 		{"code/specs/fixtures/test-bootstrap-v1/cases.tfv", true},
 		{"code/scripts/tfv.py", true},
 		{"code/scripts/bootstrap_harness_conformance.py", true},
-		// Lookalikes: another corpus version, another fixture, the
-		// validator's own tests (CI runs those on the contract path), and
-		// paths that merely contain the right words.
+		// Lookalikes: another version, another fixture, the Python-only
+		// oracle suite, and paths that merely contain the right words.
 		{"code/specs/fixtures/test-bootstrap-v10/cases.json", false},
 		{"code/specs/fixtures/test-bootstrap-v1", false},
 		{"code/specs/fixtures/ct-compare-v1/cases.json", false},
@@ -780,6 +779,29 @@ func TestIsTestBootstrapInput(t *testing.T) {
 		if got := isTestBootstrapInput(tc.path); got != tc.want {
 			t.Errorf("isTestBootstrapInput(%q) = %v, want %v", tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestPythonBootstrapOracleInputsSelectTheirBuild(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "go/test-bootstrap", Language: "go"},
+	}
+	cases := map[string]map[string]bool{
+		"code/scripts/tests/test_bootstrap_harness_conformance.py": {"python/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py":              {"python/test-bootstrap": true},
+		"code/scripts/fuzz_conformance.py":                         {"python/test-bootstrap": true, "swift/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py.bak":          {},
+		"code/specs/VER04za-warrant-generated-parsers.md":          {},
+	}
+	for path, want := range cases {
+		t.Run(path, func(t *testing.T) {
+			got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("selected %v, want %v, error %v", got, want, err)
+			}
+		})
 	}
 }
 
@@ -3711,6 +3733,8 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 			"mosaic-package-manifest = { path = \"../mosaic-package-manifest\" }\n",
 		"code/packages/rust/mosaic-package-artifact-builder/Cargo.toml": "[package]\nname = \"mosaic-package-artifact-builder\"\n\n[dependencies]\n" +
 			"mosaic-package-resolver = { path = \"../mosaic-package-resolver\" }\n",
+		"code/packages/rust/mosaic-warrant-gate/Cargo.toml": "[package]\nname = \"mosaic-warrant-gate\"\n\n[dependencies]\n" +
+			"mosaic-package-manifest = { path = \"../mosaic-package-manifest\" }\n",
 		"code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml": "[package]\nname = \"mosaic-pkg-toolkit\"\nversion = \"0.16.0\"\n",
 		"code/programs/mosaic/task-app/mosaic-package.toml":           "[package]\nname = \"task-app\"\n\n[dependencies]\nmosaic-pkg-toolkit = \"0.16.0\"\n",
 	}
@@ -3718,6 +3742,7 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 		{Name: "rust/mosaic-package-manifest", Path: filepath.Join(root, "code/packages/rust/mosaic-package-manifest"), Language: "rust"},
 		{Name: "rust/mosaic-package-resolver", Path: filepath.Join(root, "code/packages/rust/mosaic-package-resolver"), Language: "rust"},
 		{Name: "rust/mosaic-package-artifact-builder", Path: filepath.Join(root, "code/packages/rust/mosaic-package-artifact-builder"), Language: "rust"},
+		{Name: "rust/mosaic-warrant-gate", Path: filepath.Join(root, "code/packages/rust/mosaic-warrant-gate"), Language: "rust"},
 		{Name: "mosaic/mosaic-pkg-toolkit", Path: filepath.Join(root, "code/packages/mosaic/mosaic-pkg-toolkit"), Language: "mosaic"},
 		{Name: "mosaic/programs/task-app", Path: filepath.Join(root, "code/programs/mosaic/task-app"), Language: "mosaic"},
 	}
@@ -3763,6 +3788,7 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 			want: []string{
 				"mosaic/mosaic-pkg-toolkit", "mosaic/programs/task-app",
 				"rust/mosaic-package-manifest", "rust/mosaic-package-resolver",
+				"rust/mosaic-warrant-gate",
 			},
 		},
 		{
@@ -4879,29 +4905,35 @@ func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
 	}
 }
 
-// TestWarrantLayoutFixtureSelectsBothFrontEnds checks that VER04z's shared
-// source/layout fixtures re-run both readers: Rust, which regenerates
-// expected.json and checks it, and Go, which compares its own answers. The
-// Rust check lives in its own program so that warrant-grammar's many
-// dependents are not re-tested for a fixture change.
-func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
+// The shared fixtures re-run the Rust and Go layout readers and the TypeScript
+// source admission tests. The Rust check lives in its own program so that
+// warrant-grammar's many dependents are not re-tested for a fixture change.
+func TestWarrantLayoutFixtureSelectsFrontEnds(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/programs/warrant-layout-dump", Language: "rust"},
 		{Name: "go/warrant-syntax", Language: "go"},
 		{Name: "go/warrant-corpus", Language: "go"},
+		{Name: "typescript/warrant-syntax", Language: "typescript"},
 	}
 	for _, changed := range []string{
 		"code/specs/fixtures/warrant-layout-v1/expected.json",
 		"code/specs/fixtures/warrant-layout-v1/inputs/edge-bom.wsrc",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
-		want := map[string]bool{"rust/programs/warrant-layout-dump": true, "go/warrant-syntax": true}
+		want := map[string]bool{
+			"rust/programs/warrant-layout-dump": true,
+			"go/warrant-syntax":                 true,
+			"typescript/warrant-syntax":         true,
+		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s selected %v, err %v; want %v", changed, got, err, want)
 		}
 		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "go"); err != nil || !reflect.DeepEqual(got, map[string]bool{"go/warrant-syntax": true}) {
 			t.Fatalf("go-only selection got %v, err %v", got, err)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "typescript"); err != nil || !reflect.DeepEqual(got, map[string]bool{"typescript/warrant-syntax": true}) {
+			t.Fatalf("typescript-only selection got %v, err %v", got, err)
 		}
 	}
 	for changed, shouldMatch := range map[string]bool{
@@ -4913,5 +4945,70 @@ func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
 		if got := isWarrantLayoutFixture(changed); got != shouldMatch {
 			t.Errorf("isWarrantLayoutFixture(%q) = %v, want %v", changed, got, shouldMatch)
 		}
+	}
+}
+
+// TestMosaicPilotContractInputsSelectTheContractGate: a change to a pilot
+// contract or to a piloted component re-runs the gate.
+func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const src = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
+	inputs := []string{
+		"code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml",
+		"code/specs/contracts/mosaic-pilot-button/mosaic-pilot-button.warrant",
+		"code/specs/contracts/mosaic-pilot-new/anything",
+		src + "Button.mil",
+		src + "SegmentedControl.dark.msl",
+		src + "Accordion.high-contrast.msl",
+		src + "Accordion.hostile.json",
+	}
+	for _, path := range inputs {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !got["rust/mosaic-warrant-gate"] {
+			t.Errorf("%s: gate not selected, err %v", path, err)
+		}
+	}
+	for _, path := range []string{
+		src + "ButtonGroup.mil",
+		src + "Card.mil",
+		"code/specs/contracts/mosaic-component-pilots/README.md",
+	} {
+		if isMosaicPilotContractInput(path) {
+			t.Errorf("%s must not be an input", path)
+		}
+	}
+}
+
+// TestCIReconcilesComponentContractsOnFullMainBuilds pins the UI95 7.2 step:
+// the gate's BUILD only samples the typo walk, so losing this step would leave
+// the exhaustive walk and the whole-repository pass never running.
+func TestCIReconcilesComponentContractsOnFullMainBuilds(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(toolchainFixtureRepoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := strings.ReplaceAll(string(content), "\r\n", "\n")
+	_, step, found := strings.Cut(workflow, "      - name: Reconcile component contracts\n")
+	if !found {
+		t.Fatal("ci.yml has no step `Reconcile component contracts`")
+	}
+	step, _, _ = strings.Cut(step, "\n      - name: ")
+	cargo := "--locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile ."
+	for _, want := range []string{
+		"        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}\n",
+		"        timeout-minutes: 20\n",
+		"cargo run " + cargo + "\n",
+		"cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored",
+	} {
+		if !strings.Contains(step+"\n", want) {
+			t.Errorf("the step lacks %q", want)
+		}
+	}
+	if strings.Contains(step, "continue-on-error") {
+		t.Error("a failure of the step must fail the job")
 	}
 }
