@@ -156,3 +156,37 @@ fn shader_failure_retains_the_driver_diagnostic_without_retry() {
         1
     );
 }
+
+#[test]
+fn option_errors_explain_the_refusal_and_shader_error_exposes_its_cause() {
+    use std::error::Error;
+
+    for (error, message) in [
+        (
+            SafePreciseCompileError::OptionsUnavailable,
+            "Metal compile options are unavailable",
+        ),
+        (
+            SafePreciseCompileError::MissingSelector("setMathMode:"),
+            "Metal compile option selector setMathMode: is unavailable",
+        ),
+        (
+            SafePreciseCompileError::RejectedSetting {
+                getter: "mathMode",
+                expected: 0,
+                actual: 2,
+            },
+            "Metal compile option mathMode returned 2, expected 0",
+        ),
+    ] {
+        assert_eq!(error.to_string(), message);
+        assert!(error.source().is_none());
+    }
+    let error =
+        SafePreciseCompileError::Compiler(MetalError::CompileFailed("driver detail".into()));
+    assert_eq!(error.to_string(), "MSL compilation failed: driver detail");
+    assert!(matches!(
+        error.source().and_then(|source| source.downcast_ref::<MetalError>()),
+        Some(MetalError::CompileFailed(message)) if message == "driver detail"
+    ));
+}
