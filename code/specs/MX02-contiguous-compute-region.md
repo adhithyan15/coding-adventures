@@ -78,10 +78,13 @@ canonical history as a standalone check.
 
 Replay retains allocation generations, ambiguous occupancy and ever-bound
 tensor IDs across regions. A transfer leaves its source address occupied
-until release. The ownership of a Compute result remembers its producing
-record. A selected operand supplied by a successful earlier member in the
-same range is staged. A value produced by a previous range is an external
-input if its binding is unambiguous at this read.
+until release. Each range starts with an empty set of observed tensor IDs.
+A verified read of an ID for the first time adds it to the set and lists
+its external binding. A successful write adds its fresh output ID to the
+same set, so later reads of that staged value skip the external list.
+Reads still check ownership before consulting the set. A value from a
+previous range is an external input if its binding is unambiguous at its
+first read in this range.
 
 Each record through the last selected end participates in one ownership
 transition. Each selected record is checked at most once. Those bounds
