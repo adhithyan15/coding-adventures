@@ -175,6 +175,12 @@ struct Compiler {
     /// variable can never clobber an outer variable of the same name (nor an
     /// enclosing loop's counter).  Everything else maps to itself.
     slots: HashMap<String, String>,
+    /// Declared function name -> whether it returns no value.  Collected up
+    /// front in [`Compiler::compile_program`] (so forward references and
+    /// recursion resolve) and read by `compile_call_expr` to give a void call
+    /// the statement-shaped `call` (no destination, `void` hint) that the
+    /// code-gen backends accept.
+    fn_is_void: HashMap<String, bool>,
 }
 
 impl Default for Compiler {
@@ -187,6 +193,7 @@ impl Default for Compiler {
             consts: HashMap::new(),
             statics: HashMap::new(),
             slots: HashMap::new(),
+            fn_is_void: HashMap::new(),
         }
     }
 }
@@ -235,6 +242,16 @@ impl Compiler {
         self.statics = static_inits
             .iter()
             .map(|init| (init.name.clone(), init.ty.clone()))
+            .collect();
+        // Declared void-ness of every function, before any body is compiled,
+        // so a call resolves regardless of definition order or recursion.
+        // `extract_return_type` reports "void" exactly when the declaration
+        // carries no return type.
+        self.fn_is_void = function_nodes(root)
+            .into_iter()
+            .filter_map(|decl| {
+                first_name(decl).map(|name| (name, extract_return_type(decl) == "void"))
+            })
             .collect();
         for fn_decl in function_nodes(root) {
             let f = self.compile_function(fn_decl, types, &static_inits)?;
@@ -1026,16 +1043,33 @@ impl Compiler {
         // CIR srcs convention: srcs[0] = callee_name (as Var), srcs[1..] =
         // arguments.  The x86_64 / aarch64 backends already implement this
         // for cross-function `call` (see LANG43 PR #3331).
-        let dest = self.fresh_var();
-        let result_ty = lookup_node_type(node, types)
-            .map(nib_ty_str)
-            .unwrap_or("any")
-            .to_string();
+        // A call to a declared-void function is statement-shaped: no
+        // destination slot, `void` hint.  Naming a result for a void callee
+        // is invalid IIR — the LLVM backend emits a named `call void` that
+        // clang rejects, WASM underflows its operand stack and the CLR
+        // throws `InvalidProgramException` at load (#24516) — while the VM,
+        // BEAM and JVM tolerate it, which hid the bug from every column but
+        // clr/llvm/wasm.  The checker records no type for a void call, so an
+        // undeclared callee (reachable only on an unchecked tree) keeps the
+        // legacy value shape rather than guessing.
+        let is_void = self.fn_is_void.get(&fn_name).copied().unwrap_or(false);
         let mut srcs = Vec::with_capacity(arg_slots.len() + 1);
         srcs.push(Operand::Var(fn_name));
         for a in arg_slots {
             srcs.push(Operand::Var(a));
         }
+        if is_void {
+            self.emit_to(out, IIRInstr::new("call", None, srcs, "void"));
+            // A void call has no value; hand back an unused name so a call in
+            // expression position (refused by the checker, E23) cannot reuse
+            // a live slot.  Statement position discards it.
+            return Ok(self.fresh_var());
+        }
+        let dest = self.fresh_var();
+        let result_ty = lookup_node_type(node, types)
+            .map(nib_ty_str)
+            .unwrap_or("any")
+            .to_string();
         self.emit_to(
             out,
             IIRInstr::new("call", Some(dest.clone()), srcs, &result_ty),
@@ -2682,6 +2716,99 @@ mod tests {
                     .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(max)]),
                 "{src}: no clamp constant {max}"
             );
+        }
+    }
+
+    #[test]
+    fn void_calls_emit_destless_void_call() {
+        // #24516: a call to a declared-void function used to name a result
+        // (`call _n2 [f, ...]` with an `any` hint).  That is invalid IIR —
+        // clang rejects the named `call void`, WASM underflows its stack and
+        // the CLR throws `InvalidProgramException` at load — while the VM,
+        // BEAM and JVM tolerate it, so only the clr/llvm/wasm columns failed.
+        for src in [
+            "fn bump() { } fn main() -> u8 { bump(); return 1; }",
+            // A forward reference resolves too: the callee is declared after
+            // the call site.
+            "fn main() -> u8 { later(); return 1; } fn later() { }",
+            // So does a call with arguments, and a void-to-void call.
+            "fn bump(x: u4) { } fn outer() { bump(1); } fn main() -> u8 { outer(); return 1; }",
+        ] {
+            let m = compile_source(src, "test").expect("ok");
+            let calls: Vec<_> = m
+                .functions
+                .iter()
+                .flat_map(|f| f.instructions.iter())
+                .filter(|i| i.op == "call")
+                .collect();
+            assert!(!calls.is_empty(), "{src}: no call emitted");
+            for c in calls {
+                assert_eq!(c.dest, None, "{src}: void call names a result: {c:?}");
+                assert_eq!(c.type_hint, "void", "{src}: void call hint: {c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn value_calls_still_carry_a_destination() {
+        // The void-call fix must not flatten value calls: a call to a
+        // function with a return type keeps its destination and hint, and a
+        // `let` over it still resolves.
+        let m = compile_source(
+            "fn f() -> u4 { return 9; } fn main() -> u8 { let r: u4 = f(); return 1; }",
+            "test",
+        )
+        .expect("ok");
+        let main = m.functions.iter().find(|f| f.name == "main").unwrap();
+        let call = main
+            .instructions
+            .iter()
+            .find(|i| i.op == "call")
+            .expect("a call");
+        assert!(call.dest.is_some(), "value call lost its dest: {call:?}");
+        assert_eq!(call.type_hint, "i64", "value call hint: {call:?}");
+    }
+
+    #[test]
+    fn saturating_accumulator_through_a_void_call_clamps_at_nine() {
+        // The exact #24516 shape: the `+?` sits in a void function that
+        // mutates a static, and `main` calls it as a statement.  The clamp
+        // constant is 9 (the `bcd` maximum, not a bit width), the calls are
+        // dest-less `void` calls, and the static still round-trips through
+        // `global_load` / `global_store`.
+        // Same shape as `spec-example-ex5-saturating-accumulator.nib`.
+        let src = "static accumulator: bcd = 0; \
+             fn add_clamped(delta: bcd) { accumulator = accumulator +? delta; } \
+             fn main() -> bcd { add_clamped(7); add_clamped(5); return accumulator; }";
+        let m = compile_source(src, "test").expect("ok");
+        let bump = m
+            .functions
+            .iter()
+            .find(|f| f.name == "add_clamped")
+            .expect("add_clamped");
+        assert!(
+            bump.instructions
+                .iter()
+                .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(9)]),
+            "no bcd clamp constant 9: {:?}",
+            bump.instructions
+        );
+        assert!(
+            bump.instructions.iter().any(|i| i.op == "global_load")
+                && bump.instructions.iter().any(|i| i.op == "global_store"),
+            "static must round-trip through globals: {:?}",
+            bump.instructions
+        );
+        let main = m.functions.iter().find(|f| f.name == "main").unwrap();
+        let calls: Vec<_> = main
+            .instructions
+            .iter()
+            .filter(|i| i.op == "call")
+            .collect();
+        assert_eq!(calls.len(), 2, "two void calls: {calls:?}");
+        for c in calls {
+            assert_eq!(c.dest, None, "void call names a result: {c:?}");
+            assert_eq!(c.type_hint, "void", "void call hint: {c:?}");
         }
     }
 
