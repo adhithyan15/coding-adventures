@@ -27,7 +27,7 @@ keyboard and accessibility activation use `(0, 0)`. Text/search/textarea
 `dirname` entries immediately follow their owning control and use the shared
 live Unicode directionality result.
 Attached form-associated custom elements contribute bounded string, file, or
-entry-list values at their retained document ordinal. Their shared validity
+entry-list values at their place among the source's elements. Their shared validity
 messages block navigation through the same diagnostic path as native controls;
 disabled or detached internals are never successful.
 Scripted and native activation now share one lifecycle transaction: validation
@@ -37,6 +37,14 @@ after handlers return. `requestSubmit` validates the optional submitter against
 the target form and preserves submitter overrides; `checkValidity` and
 `reportValidity` share diagnostics while keeping interactive presentation an
 explicit caller choice.
+
+Each native control is paired with its live state by the element the two
+projections both came from, so the document and the control model must be built
+from one parsed page.
+
+`cargo run --release -p browser-form-submission --example scaling_probe` prints
+how parsing, each projection, the control model and planning grow with page
+size, for reviewers checking growth rates. It asserts nothing.
 
 Specs: [`UI54-form-submission`](../../../specs/UI54-form-submission.md) and
 [`UI63-typed-input-value-semantics`](../../../specs/UI63-typed-input-value-semantics.md),

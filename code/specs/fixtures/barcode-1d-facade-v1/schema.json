@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Barcode 1D Facade v1 Conformance Cases",
+  "type": "object",
+  "required": ["version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "cases": {
+      "type": "array",
+      "minItems": 32,
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "operation", "outcome"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": [
+              "normalize_symbology",
+              "build_scene",
+              "render_ascii",
+              "errors"
+            ]
+          },
+          "operation": {
+            "enum": [
+              "normalize_symbology",
+              "build_scene",
+              "render_ascii"
+            ]
+          },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "unsupportedSymbology",
+              "inputTooLarge",
+              "encoderFailure",
+              "layoutFailure",
+              "asciiBackendFailure"
+            ]
+          },
+          "symbology": { "type": "string" },
+          "data": { "type": "string" },
+          "codabar_start": { "type": "string" },
+          "codabar_stop": { "type": "string" },
+          "module_width": { "type": "integer" },
+          "bar_height": { "type": "integer" },
+          "foreground": { "type": "string" },
+          "background": { "type": "string" },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "include_human_readable_text": { "type": "boolean" },
+          "scale_x": { "type": "integer" },
+          "scale_y": { "type": "integer" },
+          "expected_symbology": { "type": "string" },
+          "expected_width": { "type": "integer" },
+          "expected_height": { "type": "integer" },
+          "expected_instruction_count": { "type": "integer" },
+          "expected_metadata": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

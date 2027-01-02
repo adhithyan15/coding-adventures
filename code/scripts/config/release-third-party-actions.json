@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "actions": [
+    {
+      "action": "jurplel/install-qt-action",
+      "justification": "Installs Qt for the Qt release payloads. Follow-up: a checksum-verified install from the official Qt mirror.",
+      "workflows": [
+        "release-journal.yml",
+        "release-task-app.yml"
+      ]
+    },
+    {
+      "action": "pyo3/maturin-action",
+      "justification": "Builds native Python wheels and sdists, only in publish.yml's read-only build jobs (no token, no secrets). It builds Linux wheels in a manylinux container, which pip-installed maturin on the runner does not. Follow-up: a digest-pinned manylinux image running a hash-pinned maturin.",
+      "workflows": [
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "ruby/setup-ruby",
+      "justification": "Installs the pinned Ruby: in publish.yml only for the read-only build-ruby job (the publish job uses the runner's own gem), and in a site deploy. Follow-up: a first-party checksum-verified install.",
+      "workflows": [
+        "deploy-ml-learning.yml",
+        "publish.yml"
+      ]
+    }
+  ]
+}

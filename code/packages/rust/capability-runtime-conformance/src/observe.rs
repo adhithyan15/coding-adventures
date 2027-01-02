@@ -174,9 +174,9 @@ pub struct Analysis {
     pub saw_sigsys: bool,
 }
 
-/// Classify a whole trace against `policy`. `nonce` identifies the marker.
-pub fn analyze(trace: &str, nonce: &str, policy: &RuntimePolicy) -> Analysis {
-    let marker = format!("RCG-ARMED {nonce}");
+/// Classify a whole trace against `policy`. `run_token` identifies the marker.
+pub fn analyze(trace: &str, run_token: &str, policy: &RuntimePolicy) -> Analysis {
+    let marker = format!("RCG-ARMED {run_token}");
     let mut analysis = Analysis {
         armed: false,
         marker_detail: String::new(),

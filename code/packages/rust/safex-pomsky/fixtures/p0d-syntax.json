@@ -1,0 +1,428 @@
+{
+  "schema_version": 1,
+  "profile": "pomsky-v0.12.0-p0d-fixed-width-choice-cpu",
+  "upstream_commit": "7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3",
+  "provenance": "Independently authored syntax trees and original UTF-8 byte ranges; no frontend result or native regex generates expected trees. Selected pinned source identities are not a source-build or authenticity proof.",
+  "grammars": [
+    {
+      "path": "code/grammars/pomsky/pomsky-choice.tokens",
+      "sha256": "dfb3443caaf18b400c39abeb29bb83081ab1a2072a23addf81c9de63ae99a65f"
+    },
+    {
+      "path": "code/grammars/pomsky/pomsky-choice.grammar",
+      "sha256": "fef941565c543cb0fbaa1cf4ca09297af90e179726a432abc36e7b2b6f6ce7bc"
+    }
+  ],
+  "source_evidence": [
+    {
+      "path": "pomsky-syntax/src/parse/parser_impl.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-syntax/src/parse/parser_impl.rs",
+      "bytes": 32463,
+      "sha256": "1ed05d1bb1d3da3e383a5975d25016898acdf02e216604fb213a98349e5b6792",
+      "git_blob": "edd6bc273dadab559915d76762a2f043c7f57b79"
+    },
+    {
+      "path": "pomsky-lib/src/exprs/mod.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/exprs/mod.rs",
+      "bytes": 5593,
+      "sha256": "b3716cdef450f881747fc3df390560fbd647d0fc51802f3e307fe0bb6afaac7f",
+      "git_blob": "f31037cac03159d8a955bfc191fb4e63ff57bde7"
+    },
+    {
+      "path": "pomsky-lib/src/exprs/group.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/exprs/group.rs",
+      "bytes": 3885,
+      "sha256": "b7281f2ccfb455df37393d2de2a4a49c7cc4bd0d7ae0497a0e3a384c39f8daa0",
+      "git_blob": "fdbba47f7a1db0a0146bc7b9f57a6d9ba49d91cf"
+    },
+    {
+      "path": "pomsky-lib/src/regex/mod.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/regex/mod.rs",
+      "bytes": 20088,
+      "sha256": "52eb809b376005c1818f97dac4efd74587debf73a5f700f127c2e4ccb4e0c566",
+      "git_blob": "c40245534778a2fa6af9bab996d5ecd754effadf"
+    },
+    {
+      "path": "pomsky-lib/src/regex/optimize.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/regex/optimize.rs",
+      "bytes": 12497,
+      "sha256": "de8492f6e4a7f1387392352b8aedfc08806f7ca3131d88088a1e00e4f6cd2a50",
+      "git_blob": "c93abe3804f1de71cb2dc80332f25bd34d5648b9"
+    },
+    {
+      "path": "pomsky-lib/src/exprs/alternation.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-lib/src/exprs/alternation.rs",
+      "bytes": 1180,
+      "sha256": "21bc78da76bd40da5e945e5aa108d63bd493198153c39de416a0fa1970f93ecc",
+      "git_blob": "ecac47d8adab3975834aadc413832b05644a8340"
+    }
+  ],
+  "cases": [
+    {
+      "id": "flat",
+      "source": "'a'",
+      "byte_width": 1,
+      "tree": {
+        "kind": "sequence",
+        "children": [
+          {
+            "kind": "literal",
+            "value": "a",
+            "span": [
+              0,
+              3
+            ]
+          }
+        ],
+        "span": [
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "id": "grouped-sequence",
+      "source": "('a' 'b')",
+      "byte_width": 2,
+      "tree": {
+        "kind": "sequence",
+        "children": [
+          {
+            "kind": "group",
+            "children": [
+              {
+                "kind": "sequence",
+                "children": [
+                  {
+                    "kind": "literal",
+                    "value": "a",
+                    "span": [
+                      1,
+                      4
+                    ]
+                  },
+                  {
+                    "kind": "literal",
+                    "value": "b",
+                    "span": [
+                      5,
+                      8
+                    ]
+                  }
+                ],
+                "span": [
+                  1,
+                  8
+                ]
+              }
+            ],
+            "span": [
+              0,
+              9
+            ]
+          }
+        ],
+        "span": [
+          0,
+          9
+        ]
+      }
+    },
+    {
+      "id": "choice",
+      "source": "('a' | 'b')",
+      "byte_width": 1,
+      "tree": {
+        "kind": "sequence",
+        "children": [
+          {
+            "kind": "group",
+            "children": [
+              {
+                "kind": "choice",
+                "children": [
+                  {
+                    "kind": "sequence",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "value": "a",
+                        "span": [
+                          1,
+                          4
+                        ]
+                      }
+                    ],
+                    "span": [
+                      1,
+                      4
+                    ]
+                  },
+                  {
+                    "kind": "sequence",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "value": "b",
+                        "span": [
+                          7,
+                          10
+                        ]
+                      }
+                    ],
+                    "span": [
+                      7,
+                      10
+                    ]
+                  }
+                ],
+                "span": [
+                  1,
+                  10
+                ]
+              }
+            ],
+            "span": [
+              0,
+              11
+            ]
+          }
+        ],
+        "span": [
+          0,
+          11
+        ]
+      }
+    },
+    {
+      "id": "unicode-coordinates",
+      "source": "# prefix\n('\u00e9' | 'ab')",
+      "byte_width": 2,
+      "tree": {
+        "kind": "sequence",
+        "children": [
+          {
+            "kind": "group",
+            "children": [
+              {
+                "kind": "choice",
+                "children": [
+                  {
+                    "kind": "sequence",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "value": "\u00e9",
+                        "span": [
+                          10,
+                          14
+                        ]
+                      }
+                    ],
+                    "span": [
+                      10,
+                      14
+                    ]
+                  },
+                  {
+                    "kind": "sequence",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "value": "ab",
+                        "span": [
+                          17,
+                          21
+                        ]
+                      }
+                    ],
+                    "span": [
+                      17,
+                      21
+                    ]
+                  }
+                ],
+                "span": [
+                  10,
+                  21
+                ]
+              }
+            ],
+            "span": [
+              9,
+              22
+            ]
+          }
+        ],
+        "span": [
+          0,
+          22
+        ]
+      }
+    },
+    {
+      "id": "class-arm",
+      "source": "('a' | ['bc'])",
+      "byte_width": 1,
+      "tree": {
+        "kind": "sequence",
+        "children": [
+          {
+            "kind": "group",
+            "children": [
+              {
+                "kind": "choice",
+                "children": [
+                  {
+                    "kind": "sequence",
+                    "children": [
+                      {
+                        "kind": "literal",
+                        "value": "a",
+                        "span": [
+                          1,
+                          4
+                        ]
+                      }
+                    ],
+                    "span": [
+                      1,
+                      4
+                    ]
+                  },
+                  {
+                    "kind": "sequence",
+                    "children": [
+                      {
+                        "kind": "set",
+                        "ranges": [
+                          [
+                            98,
+                            99
+                          ]
+                        ],
+                        "span": [
+                          7,
+                          13
+                        ]
+                      }
+                    ],
+                    "span": [
+                      7,
+                      13
+                    ]
+                  }
+                ],
+                "span": [
+                  1,
+                  13
+                ]
+              }
+            ],
+            "span": [
+              0,
+              14
+            ]
+          }
+        ],
+        "span": [
+          0,
+          14
+        ]
+      }
+    },
+    {
+      "id": "nested-groups",
+      "source": "(('a'))",
+      "byte_width": 1,
+      "tree": {
+        "kind": "sequence",
+        "children": [
+          {
+            "kind": "group",
+            "children": [
+              {
+                "kind": "sequence",
+                "children": [
+                  {
+                    "kind": "group",
+                    "children": [
+                      {
+                        "kind": "sequence",
+                        "children": [
+                          {
+                            "kind": "literal",
+                            "value": "a",
+                            "span": [
+                              2,
+                              5
+                            ]
+                          }
+                        ],
+                        "span": [
+                          2,
+                          5
+                        ]
+                      }
+                    ],
+                    "span": [
+                      1,
+                      6
+                    ]
+                  }
+                ],
+                "span": [
+                  1,
+                  6
+                ]
+              }
+            ],
+            "span": [
+              0,
+              7
+            ]
+          }
+        ],
+        "span": [
+          0,
+          7
+        ]
+      }
+    },
+    {
+      "id": "bare",
+      "source": "'a' | 'b'",
+      "error": "SFX-POM-003"
+    },
+    {
+      "id": "missing",
+      "source": "('a' |)",
+      "error": "SFX-POM-003"
+    },
+    {
+      "id": "variable",
+      "source": "('a' | 'bb')",
+      "error": "SFX-POM-014"
+    },
+    {
+      "id": "empty",
+      "source": "('a' | '')",
+      "error": "SFX-POM-013"
+    },
+    {
+      "id": "cr",
+      "source": "('a' | '\r')",
+      "error": "SFX-POM-013"
+    },
+    {
+      "id": "equal-range",
+      "source": "(['a'-'a'])",
+      "error": "SFX-POM-013"
+    },
+    {
+      "id": "nonascii-class",
+      "source": "(['\u00e9'])",
+      "error": "SFX-POM-013"
+    }
+  ]
+}

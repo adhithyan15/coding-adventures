@@ -11,7 +11,8 @@ The one pixel type between content and printer languages, in two forms: a whole
 page in memory (`Raster`) and a page delivered one row at a time (`RowSource`).
 It knows pixels and resolution, nothing about text, media or devices. Layer L5.
 
-`no_std + alloc`, `#![forbid(unsafe_code)]`. No dependencies. Capabilities:
+`no_std + alloc`, `#![forbid(unsafe_code)]`. No dependencies, except
+`fault-plan` under the `testing` feature. Capabilities:
 none. Status: **build**, milestone 1 (`Mono1`). `Gray8` and `Rgb8` operations are
 built with image input, after the barcode and reliability work. `Cmyk8` and
 `Planes1` are **specified**. A layout that is not yet built returns
@@ -81,6 +82,9 @@ pub trait RowSource {
 }
 pub fn collect(source: &mut dyn RowSource, limits: RasterLimits) -> Result<Raster, RasterError>;
 
+/// The bits `start..end` of a byte, counted from the most significant.
+pub const fn span_mask(start: u8, end: u8) -> u8;
+
 pub enum RasterError {
     ZeroResolution,
     BadPlaneCount,
@@ -93,6 +97,7 @@ pub enum RasterError {
     WrongLayout { expected: PixelLayout, actual: PixelLayout },
     UnsupportedLayout(PixelLayout),
     EndedEarly { rows: u32 },
+    TooManyRows { rows: u32 },  // a row past the declared height
     Producer(&'static str),     // a RowSource failed to make a row
     AllocationFailed,
 }
@@ -103,11 +108,23 @@ pub enum RasterError {
   `try_reserve_exact`.
 - `set`, `fill_rect` and `blit` require the pixel or source layout to match.
 - Clipping arithmetic saturates; `x = i64::MIN` and `w = u64::MAX` are legal.
-  Loop counts depend on the clipped area, never on the requested area.
+  Loop counts depend on the clipped area, never on the requested area. A clip
+  of no width loops over no rows, even on a 0-wide page that is billions of rows
+  tall.
 - A `RowSource` is **single pass**. A consumer that needs a page twice (copies)
   asks whoever made it for a new source.
 - A consumer treats `Ok(false)` before `height` rows as `EndedEarly`, never as a
   short page.
+- `collect` makes exactly one more call after `height` rows, into a scratch row:
+  `Ok(true)` is `TooManyRows { rows: height }` (never a silently cut page), and an
+  error is returned as it is. A scratch row longer than `max_bytes` (possible
+  only when `height == 0`) is `TooLarge` before anything is allocated.
+- For a row of 0 bytes (`width == 0`) `collect` returns the empty page without
+  calling the source at all, so nothing about that source's rows is checked.
+- Rows carry bytes, not a width. When the claimed and real widths take the same
+  number of bytes, `collect` detects a source wider than it claims only if a dot
+  is marked past the claimed width (`PaddingBitsSet`). A source narrower than it
+  claims is **not detected**.
 - Streaming is bounded by `width` and `height`, not by `max_bytes`: only one row
   is held.
 
@@ -177,12 +194,13 @@ RA-P8 and RA-P9 arrive with image input.
   widths 0..=64, labelled `not-yet-provable` if both routes refuse.
 - Coverage target: 95% line and branch.
 
-### Built so far (2026-12-23)
+### Built so far (2026-12-25)
 
 The first build has `Mono1` `Raster`, `RowSource`, `collect` and `ScriptedRows`
 (effects: producer failure, early end, dirty padding bits; a lying spec is made
 by construction). `print_raster::convert` (conversions and rotation) and RA-P7
-to RA-P9 are **not built**. `paint-vm-raster` is not built; it is needed before
+to RA-P9 are **not built**, and so neither are `fuzz_convert` or the `pack8`,
+`unpack8` and `luma` proof candidates. `paint-vm-raster` is not built; it is needed before
 a label can carry text.
 
 ## Part B — `paint-vm-raster`

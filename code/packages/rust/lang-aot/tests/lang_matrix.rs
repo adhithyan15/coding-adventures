@@ -1460,6 +1460,115 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — parenthesised sum of variables (P0 #21472, first
+    // reproducer). The frontend used to keep only the first NAME under
+    // `( expr )`, compiling `(a + b)` to `ret a`. Exits 3.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; return (a + b); }",
+        expect: Expect::Exit(3),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised left operand under `&` (#21472 family).
+    // `(1 + 2) & 3` is `3 & 3` is 3.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; return (a + b) & c; }",
+        expect: Expect::Exit(3),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised right operand under `&` (#21472 family).
+    // `6 + (3 & 2)` is `6 + 2` is 8.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return a + (b & c); }",
+        expect: Expect::Exit(8),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised operand under `==` (#21472 family). The
+    // comparison is a `bool`, bridged to an exit code through `if`.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 7; let b: u8 = 3; if a == (b + 4) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — parenthesised sum under `==` (#21472 family).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let b: u8 = 3; if (a + b) == 8 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — bitwise-not of a parenthesised `&` (#21472 family).
+    // `~(5 & 3)` is `~1` is 254.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let b: u8 = 3; return ~(a & b); }",
+        expect: Expect::Exit(254),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of a comparison (#21472 family). `!(3 == 4)`
+    // is 1.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 3; if !(x == 4) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of an equality-to-zero (#21472 family).
+    // `!(0 == 0)` is 0.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 0; if !(x == 0) { return 1; } return 0; }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of a `!=` (#21472 family). `!(5 != 5)` is 1.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 5; if !(x != 5) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — logical-not of a conjunction (#21472 family).
+    // `!(1 == 1 && 3 == 3)` is 0.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 3; if !(a == 1 && b == 3) { return 1; } return 0; }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — a literal sum typed from the `-> u8` return context. (This row was
     // `6 * 7`, LANG-FULL N1; NIB00 N13 removed `*`, `/`, `%` from Nib v1,
     // `nib.E25-not-in-v1`, #21481, so the row is the sum 6 + 36.)
@@ -13051,34 +13160,18 @@ fn run_llvm(p: &Prog) -> Option<RunResult> {
     let exe = dir.path().join("prog");
     let mut cmd = Command::new("clang");
     cmd.arg("-x").arg("ir").arg(&ll_path);
-    // Link the tagged-value lisp runtime iff the program calls a `__dyn_*`
-    // primitive (cons/car/box_int/… — McCarthy Lisp + Twig dynamic values,
-    // E6d-2b), OR a plain `__twig_gc_alloc`/`__twig_alloc_bytes`/
-    // `__twig_alloc_ref_array_bytes`/`__twig_gc_live_bytes` call with no
-    // `__dyn_*` alongside it — the shape introduced by routing
-    // `alloc_bytes`/`alloc_array` (Brainfuck's tape / LANG-FULL E5 arrays,
-    // including plain typed-language arrays like ALGOL's that never touch a
-    // `__dyn_*` primitive) through the same GC-tracked allocator records/cons
-    // cells already used (Twig GC completion round). `dynval_runtime.c`
-    // implements the tagged-word model and calls the conservative GC, which
-    // now lives in the `gc-core-capi` staticlib (twig_gc.c was retired in
-    // #118b-2b); `twig_runtime.c` supplies `__twig_alloc_bytes` itself, *and*
-    // its own `__twig_input_i64`/`__twig_input_str`/`__twig_str_concat`/
-    // `__twig_str_eq`/`__twig_str_cmp` — the same five functions
-    // `PRINT_RUNTIME_C` below also defines a simpler standalone version of.
-    //
-    // `__twig_alloc_ref_array_bytes` (array reference-tracing fix, Twig GC
-    // completion round) is `alloc_array`'s new allocator — a fresh symbol
-    // `__twig_alloc_bytes`'s own check above never catches, so every ALGOL/
-    // Twig program using an array (which no longer emits `@__twig_alloc_bytes`
-    // at all) would silently link WITHOUT `twig_runtime.c` and fail with an
-    // undefined-symbol linker error, misreported by this harness as "did not
-    // complete" rather than a clear link failure. Found by running the full
-    // matrix after the array reference-tracing fix, not assumed.
+    // These symbols require the real runtime, including compiled arrays
+    // whose allocation helpers link against the collector.
     let uses_gc_runtime = ll.contains("@__dyn_")
         || ll.contains("@__twig_gc_alloc")
         || ll.contains("@__twig_alloc_bytes")
-        || ll.contains("@__twig_alloc_ref_array_bytes")
+        || ll.contains("@__twig_alloc_byte_buffer")
+        || ll.contains("@__twig_load_byte")
+        || ll.contains("@__twig_store_byte")
+        || ll.contains("@__twig_load_field")
+        || ll.contains("@__twig_store_field")
+        || ll.contains("@__twig_alloc_array")
+        || ll.contains("@__twig_alloc_ref_array")
         || ll.contains("@__twig_gc_live_bytes")
         // Runtime slices must execute the production bounds-checked helper.
         || ll.contains("@__twig_str_slice")
@@ -17328,8 +17421,9 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // #21477 adds seven `<<` / `>>` rows on all eight columns (56 cells),
         // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
         // `bool` return / static / argument / `&&` rows on all eight columns
-        // (48 cells).
-        (Language::Nib, 85, 676),
+        // (48 cells); #21472's paren family adds ten rows on all eight
+        // columns (80 cells).
+        (Language::Nib, 95, 756),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30908,7 +31002,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 85);
+    assert_eq!(executed, 95);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 

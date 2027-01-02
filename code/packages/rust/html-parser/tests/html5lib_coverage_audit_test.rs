@@ -75,13 +75,11 @@ fn html5lib_coverage_audit_fixture_matches_checked_local_corpora() {
         "wpt/html/syntax/parsing/resources"
     );
     assert_eq!(audit.tree_construction.upstream_revision.len(), 40);
-    assert!(
-        audit
-            .tree_construction
-            .upstream_revision
-            .chars()
-            .all(|character| character.is_ascii_hexdigit())
-    );
+    assert!(audit
+        .tree_construction
+        .upstream_revision
+        .chars()
+        .all(|character| character.is_ascii_hexdigit()));
     assert_eq!(audit.tree_construction.upstream_cases, 1952);
     assert_eq!(audit.tree_construction.local_cases, tree_cases.len());
     // 2655: template.dat:124 imported (BR02 P1.3); nothing upstream is missing.
@@ -119,13 +117,11 @@ fn html5lib_coverage_audit_fixture_matches_checked_local_corpora() {
 
     assert_eq!(audit.tokenizer.upstream_source, "html5lib-tests/tokenizer");
     assert_eq!(audit.tokenizer.upstream_revision.len(), 40);
-    assert!(
-        audit
-            .tokenizer
-            .upstream_revision
-            .chars()
-            .all(|character| character.is_ascii_hexdigit())
-    );
+    assert!(audit
+        .tokenizer
+        .upstream_revision
+        .chars()
+        .all(|character| character.is_ascii_hexdigit()));
     assert_eq!(audit.tokenizer.upstream_cases, 6806);
     assert_eq!(audit.tokenizer.local_raw_cases, raw_tokenizer.tests.len());
     assert_eq!(audit.tokenizer.local_raw_cases, 7015);

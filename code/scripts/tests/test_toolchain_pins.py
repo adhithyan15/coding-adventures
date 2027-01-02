@@ -53,10 +53,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@abc # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
-      - uses: astral-sh/setup-uv@abc
+      - uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
       - uses: erlef/setup-beam@abc
@@ -67,6 +67,31 @@ jobs:
           cargo +nightly-2026-11-10 miri test
           gem install bundler --version 4.0.24
 """
+
+
+# Each of these runs our action with a floating toolchain. `{u}` is its path.
+YAML_SPELLINGS = {
+    "space before the colon": "- uses : {u}\n  with:\n    toolchain : stable",
+    "quoted keys": '- "uses": {u}\n  "with":\n    "toolchain": stable',
+    "flow mapping": "- {{uses: {u}, with: {{toolchain: stable}}}}",
+    "folded block scalar": "- uses: >-\n    {u}\n  with:\n    toolchain: stable",
+    "literal block scalar": "- uses: |\n    {u}\n  with:\n    toolchain: |-\n      stable",
+    "anchor and alias": ("- name: &u {u}\n  run: 'true'\n"
+                         "- uses: *u\n  with:\n    toolchain: stable"),
+    "anchored uses": "- uses: &u {u}\n  with: &w\n    toolchain: stable",
+    "explicit tag": "- uses: !!str {u}\n  with:\n    toolchain: !!str stable",
+    "explicit key": "- ? uses\n  : {u}\n  with:\n    toolchain: stable",
+    "escaped key": '- "\\x75ses": {u}\n  with:\n    toolchain: stable',
+}
+PATH_ALIASES = (
+    "./.github/actions/rust-toolchain",
+    "./.github/./actions/rust-toolchain",
+    "./.github//actions/rust-toolchain",
+    ".//.github/actions/rust-toolchain",
+    "././.github/actions/rust-toolchain",
+    "./.github/actions/x/../rust-toolchain",
+    "./code/../.github/actions/rust-toolchain",
+)
 
 
 class RepoCase(unittest.TestCase):
@@ -194,9 +219,9 @@ class WorkflowTests(RepoCase):
             jobs:
               x:
                 steps:
-                  - uses: dtolnay/rust-toolchain@abc # stable
+                  - uses: ./.github/actions/rust-toolchain
                   - name: uv
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
                     with:
                       enable-cache: true
             """)
@@ -204,6 +229,136 @@ class WorkflowTests(RepoCase):
         self.assertEqual(len(messages), 2)
         self.assertTrue(any("without `toolchain:`" in m for m in messages))
         self.assertTrue(any("without `version:`" in m for m in messages))
+
+    def test_every_spelling_of_the_local_rust_action_is_checked(self) -> None:
+        for spelling in (
+            '"./.github/actions/rust-toolchain"',
+            "'./.github/actions/rust-toolchain'",
+            "./.github/actions/rust-toolchain/",
+            '"./.github/actions/rust-toolchain/"  # ours',
+        ):
+            for body, wanted in (
+                ("", "without `toolchain:`"),
+                ("\n  with:\n    toolchain: stable", "'stable'"),
+                ('\n  with:\n    toolchain: "1.98.0"', "differs from rust"),
+            ):
+                with self.subTest(uses=spelling, body=body):
+                    step = f"- uses: {spelling}{body}"
+                    self.write(".github/workflows/a.yml",
+                               f"jobs:\n x:\n  steps:\n{textwrap.indent(step, '   ')}\n")
+                    (message,) = self.messages()
+                    self.assertIn(wanted, message)
+
+    def test_every_spelling_of_the_local_uv_action_is_checked(self) -> None:
+        for spelling in (
+            '"./.github/actions/setup-uv"',
+            "'./.github/actions/setup-uv'",
+            "./.github/actions/setup-uv/",
+            '"./.github/actions/setup-uv/"  # ours',
+        ):
+            for body, wanted in (
+                ("", "without `version:`"),
+                ("\n  with:\n    version: latest", "'latest'"),
+                ('\n  with:\n    version: "0.13.6"', "differs from uv"),
+            ):
+                with self.subTest(uses=spelling, body=body):
+                    step = f"- uses: {spelling}{body}"
+                    self.write(".github/workflows/a.yml",
+                               f"jobs:\n x:\n  steps:\n{textwrap.indent(step, '   ')}\n")
+                    (message,) = self.messages()
+                    self.assertIn(wanted, message)
+
+    def test_third_party_refs_parse_the_same_quoted_or_not(self) -> None:
+        for spelling in (
+            "dart-lang/setup-dart@abc",
+            "'dart-lang/setup-dart@abc'",
+            '"dart-lang/setup-dart@abc" # note',
+            "Dart-Lang/Setup-Dart@abc",
+        ):
+            with self.subTest(uses=spelling):
+                step = f"- uses: {spelling}\n  with:\n    sdk: latest"
+                self.write_steps(step)
+                (message,) = self.messages()
+                self.assertIn("'latest'", message)
+
+    def write_steps(self, steps: str, head: str = "") -> None:
+        self.write(".github/workflows/a.yml",
+                   f"{head}jobs:\n x:\n  steps:\n{textwrap.indent(steps, '   ')}\n")
+
+    def test_every_yaml_spelling_of_a_step_is_checked(self) -> None:
+        for label, template in YAML_SPELLINGS.items():
+            with self.subTest(spelling=label):
+                self.write_steps(template.format(u=pins.RUST_ACTION))
+                (message,) = self.messages()
+                self.assertIn("'stable'", message)
+
+    def test_every_path_alias_of_the_local_action_is_checked(self) -> None:
+        for alias in PATH_ALIASES:
+            for body, wanted in (
+                ("", "without `toolchain:`"),
+                ('\n  with:\n    toolchain: "1.98.0"', "differs from rust"),
+            ):
+                with self.subTest(uses=alias, body=body):
+                    self.write_steps(f"- uses: {alias}{body}")
+                    (message,) = self.messages()
+                    self.assertIn(wanted, message)
+
+    def test_an_input_must_be_under_with(self) -> None:
+        for body in (
+            "env:\n    toolchain: 1.99.1",
+            "with:\n    components: clippy\n  env:\n    toolchain: 1.99.1",
+            "with:\n    toolchain:",
+            "with:\n    toolchain: ~",
+            "with:\n    toolchain: [1.99.1]",
+        ):
+            with self.subTest(body=body):
+                self.write_steps(f"- uses: {pins.RUST_ACTION}\n  {body}")
+                (message,) = self.messages()
+                self.assertIn("without `toolchain:`", message)
+
+    def test_the_only_accepted_toolchain_expression_is_rust_version(self) -> None:
+        step = f"- uses: {pins.RUST_ACTION}\n  with:\n    toolchain: "
+        defined = 'env:\n RUST_VERSION: "1.99.1"\n'
+        self.write_steps(step + "${{ env.RUST_VERSION }}", defined)
+        self.assertEqual(self.messages(), [])
+        for head, expression in (
+            ("", "${{ env.RUST_VERSION }}"),
+            (defined, "${{ env.OTHER }}"),
+            (defined, "${{ matrix.rust }}"),
+            (defined, "${{ env.RUST_VERSION || 'stable' }}"),
+        ):
+            with self.subTest(expression=expression, head=head):
+                self.write_steps(step + expression, head)
+                (message,) = self.messages()
+                self.assertIn("cannot be checked", message)
+
+    def test_list_values_and_merged_mappings_are_checked(self) -> None:
+        self.write(".github/workflows/a.yml", """
+            jobs:
+              x:
+                strategy:
+                  matrix:
+                    python-version: ['3.13.17', '3.12']
+              y:
+                steps:
+                  - &uv
+                    uses: ./.github/actions/setup-uv
+                    with:
+                      version: "0.13.7"
+                  - <<: *uv
+                    with:
+                      version: "0.13.6"
+            """)
+        matrix, uv = self.messages()
+        self.assertIn("a.yml:6:", matrix)
+        self.assertIn("'0.13.6'", uv)
+
+    def test_a_workflow_that_cannot_be_parsed_is_reported(self) -> None:
+        for text in ("jobs: [\n", "jobs: !unknown x\n", "a: 1\n---\nb: 2\n"):
+            with self.subTest(text=text):
+                self.write(".github/workflows/a.yml", text)
+                (message,) = self.messages()
+                self.assertIn("cannot parse this workflow", message)
 
     def test_version_key_outside_setup_uv_is_not_a_toolchain(self) -> None:
         self.write(".github/workflows/a.yml", """
@@ -225,7 +380,7 @@ class WorkflowTests(RepoCase):
                 steps:
                   - with:
                       version: "latest"
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
             """)
         self.assertTrue(any("'latest'" in m for m in self.messages()))
 
@@ -234,7 +389,7 @@ class WorkflowTests(RepoCase):
             jobs:
               x:
                 steps:
-                  - uses: dtolnay/rust-toolchain@abc
+                  - uses: ./.github/actions/rust-toolchain
                     with:
                       toolchain: nightly
             """)

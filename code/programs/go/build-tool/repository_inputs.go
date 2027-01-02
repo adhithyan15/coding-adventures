@@ -443,6 +443,13 @@ var (
 		"code/scripts/tfv.py",
 		"code/scripts/bootstrap_harness_conformance.py",
 	}
+	// The Python BUILD runs the focused TF01 and fuzz-v1 oracle suites. The
+	// shared corpus selectors still select the native consumers independently.
+	pythonBootstrapOraclePaths = []string{
+		"code/scripts/tests/test_bootstrap_harness_conformance.py",
+		"code/scripts/fuzz_conformance.py",
+		"code/scripts/tests/test_fuzz_conformance.py",
+	}
 	// pbtV1CorpusPaths is the shared property-engine conformance corpus
 	// (VER05 section 6). python/test-bootstrap's tests/test_pbt_corpus.py reads
 	// cases.json from the repository root, so an edit selects that package;
@@ -652,6 +659,7 @@ var (
 	warrantGrammarPaths       = []string{
 		"code/grammars/warrant",
 		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-syntax-v2",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 		"code/scripts/warrant_syntax_corpus.py",
@@ -719,6 +727,7 @@ var (
 	warrantGrammarTreePaths          = []string{
 		"code/grammars/warrant",
 		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-syntax-v2",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 	}
@@ -1128,6 +1137,17 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// UI95 W1: the contract gate's tests compile the three pilot contracts and
+	// the components they describe, which live outside the crate. A change to
+	// any of them re-runs the gate, and only the gate: this is the package-local
+	// check that stands in for a repository-wide CI job.
+	{
+		name: "rust/mosaic-warrant-gate", language: "rust",
+		inputs:  "the Mosaic pilot contracts and the piloted toolkit components",
+		matches: isMosaicPilotContractInput,
+		paths:   []string{mosaicPilotManifestPath},
+		globs:   mosaicPilotContractInputGlobs,
+	},
 	// NETSIM-001: the Python deterministic-link tests read these exact shared
 	// schema and conformance vectors. Keep selection and fallback cache inputs
 	// registered together so fixture-only edits cannot reuse stale results.
@@ -2837,6 +2857,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "python/test-bootstrap",
+		language: "python",
+		inputs:   "the TF01 and fuzz-v1 oracle suites run by Python BUILD",
+		matches:  isPythonBootstrapOracleInput,
+		paths:    pythonBootstrapOraclePaths,
+	},
+	{
 		name:     "go/test-bootstrap",
 		language: "go",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
@@ -3341,6 +3368,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    warrantLayoutFixturePaths,
 	},
 	{
+		name:     "typescript/warrant-syntax",
+		language: "typescript",
+		inputs:   "the shared warrant-layout-v1 source admission and original byte ranges its tests verify",
+		matches:  isWarrantLayoutFixture,
+		paths:    warrantLayoutFixturePaths,
+	},
+	{
 		name:     "go/warrant-corpus",
 		language: "go",
 		inputs:   "the Warrant spec, corpus and consumer registry its tests run",
@@ -3458,6 +3492,40 @@ func historicalUnixBuildOcamlSwiftRow(language string) repositoryInputConsumer {
 		matches:  exactRepositoryPath(historicalUnixBuildOcamlSwiftPath),
 		paths:    []string{historicalUnixBuildOcamlSwiftPath},
 	}
+}
+
+const (
+	mosaicPilotManifestPath = "code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml"
+	mosaicPilotSourcePrefix = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
+	mosaicPilotSpecPrefix   = "code/specs/contracts/mosaic-pilot-"
+)
+
+// mosaicPilotExports are the components whose pilot contracts
+// mosaic-warrant-gate checks.
+var mosaicPilotExports = []string{"Button", "SegmentedControl", "Accordion"}
+
+// mosaicPilotContractInputGlobs is isMosaicPilotContractInput, without the
+// manifest, as globs.
+var mosaicPilotContractInputGlobs = func() []string {
+	globs := []string{mosaicPilotSpecPrefix + "*/**"}
+	for _, export := range mosaicPilotExports {
+		globs = append(globs, mosaicPilotSourcePrefix+export+".*")
+	}
+	return globs
+}()
+
+// isMosaicPilotContractInput selects by prefix, so a new theme, a hostile
+// stories file or a new pilot directory is seen without editing this list.
+func isMosaicPilotContractInput(changed string) bool {
+	if changed == mosaicPilotManifestPath || strings.HasPrefix(changed, mosaicPilotSpecPrefix) {
+		return true
+	}
+	for _, export := range mosaicPilotExports {
+		if strings.HasPrefix(changed, mosaicPilotSourcePrefix+export+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func exactRepositoryPath(expected string) func(string) bool {
@@ -4516,6 +4584,7 @@ func isWarrantGrammarInput(changed string) bool {
 		isUnderExactInputTree(changed, warrantContractsDir) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
+		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v2/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
 		// tests/profile_algorithm.rs reads from disk.
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-profile-algorithm-v1/") ||
@@ -4923,13 +4992,17 @@ func isDartFuzzV1Cases(changed string) bool {
 //	code/scripts/bootstrap_harness_conformance.py        → true
 //	code/specs/fixtures/test-bootstrap-v10/cases.json    → false
 //	code/specs/fixtures/ct-compare-v1/cases.json         → false
-//	code/scripts/tests/test_bootstrap_harness_conformance.py → false
+//	code/scripts/tests/test_bootstrap_harness_conformance.py → false (Python only)
 func isTestBootstrapInput(changed string) bool {
 	switch changed {
 	case "code/scripts/tfv.py", "code/scripts/bootstrap_harness_conformance.py":
 		return true
 	}
 	return strings.HasPrefix(changed, "code/specs/fixtures/test-bootstrap-v1/")
+}
+
+func isPythonBootstrapOracleInput(changed string) bool {
+	return slices.Contains(pythonBootstrapOraclePaths, changed)
 }
 
 // isGoFuzzReferenceVectors reports whether a changed path is the Go fuzz engine's

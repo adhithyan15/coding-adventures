@@ -181,17 +181,15 @@ for missing query endpoints. With valid weights, the existing missing-endpoint
 behavior remains unchanged: missing starts raise `KeyError`; a missing end
 returns `[]` in the all-unit BFS branch, while weighted search raises `KeyError`.
 The validation is read-only and leaves graph
-contents unchanged. It walks each node's adjacency, including self-loops; this
-avoids the current adjacency-matrix `edges()` view's omission of diagonal
-entries. Cross-representation `edges()` self-loop parity remains a separate
-gap.
+contents unchanged. Both representations expose self-loops through adjacency and
+edge enumeration, with each undirected loop enumerated exactly once.
 
 The precondition prevents Dijkstra from repeatedly relaxing a negative
 undirected cycle and keeps NaN or infinite edge ordering out of the search. It
 does not make path-sum arithmetic exact: adding otherwise finite weights can
-still overflow binary64, which is a separate numeric-range limitation. The
-adjacency-matrix representation also currently uses zero to mean “no edge,” so
-zero-weight-edge representation parity remains a separate gap.
+still overflow binary64, which is a separate numeric-range limitation. The adjacency matrix stores edge presence separately from numeric weight, so
+zero-weight edges remain distinct from missing edges across lookup, adjacency,
+enumeration, updates, and removal.
 
 ### Two ways to store a graph
 
@@ -324,7 +322,8 @@ For adjacency matrix:
 ```
 nodes:   List<T>               # ordered list for index mapping
 index:   Map<T, int>           # node → row/col index
-matrix:  List<List<float>>     # V×V matrix; 0.0 means no edge
+matrix:  List<List<float>>     # V×V weights; zero is a valid edge weight
+present: List<List<bool>>      # V×V edge-presence flags
 node_properties: Map<T, PropertyBag>
 edge_properties: Map<EdgeKey<T>, PropertyBag>
 graph_properties: PropertyBag
@@ -670,6 +669,26 @@ Skipped:   (D,E,5) would create a cycle
 Time: O(E log E) for sorting + O(E · α(V)) for Union-Find (α is the inverse Ackermann
 function — effectively O(1) in practice).
 
+### Python minimum spanning forest
+
+Python also exposes `minimum_spanning_forest(graph)`, returning an immutable,
+validated `MinimumSpanningForest[T]` with `edges`, `components`, and
+`total_weight`. `edges` is a tuple of canonical `(u, v, weight)` triples
+ordered by weight and then by each endpoint's `(module, qualified type name,
+repr)` key. Distinct nodes with identical keys do not have a universal tie
+order. `components` is an ordered tuple of frozensets and includes isolated
+vertices; the empty graph has no components. Self-loops are ignored. Finite negative
+weights are supported. Every stored edge weight is validated before selection:
+non-finite or non-convertible values raise `ValueError`, even on loops or
+disconnected components. The sum is computed with `math.fsum`; a non-finite
+total raises `ValueError`. Edge presence is stored separately from weight in
+both Python representations, so zero-weight edges are valid; self-loops appear
+once in `edges()` and are validated
+but ignored during forest selection.
+
+The forest API does not alter `minimum_spanning_tree`: that function still
+raises `ValueError` when a graph with more than one node is disconnected.
+
 ## Public API
 
 ```python
@@ -718,6 +737,7 @@ def connected_components(graph: Graph[T]) -> list[frozenset[T]]: ...
 def has_cycle(graph: Graph[T]) -> bool: ...
 def shortest_path(graph: Graph[T], start: T, end: T) -> list[T]: ...
 def minimum_spanning_tree(graph: Graph[T]) -> frozenset[tuple[T, T, float]]: ...
+def minimum_spanning_forest(graph: Graph[T]) -> MinimumSpanningForest[T]: ...
 ```
 
 ## Composition Model

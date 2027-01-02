@@ -20,7 +20,7 @@ import {
   toMermaid,
   type DotOptions,
   type MermaidOptions,
-} from "@coding-adventures/directed-graph/src/index.js";
+} from "../../../../packages/typescript/directed-graph/src/index.js";
 
 /** A graph built from "from, to" pairs. */
 function graphOf(edges: [string, string][]): Graph {
@@ -176,6 +176,90 @@ describe("6. Mermaid declares isolated nodes", () => {
 });
 
 // ---------------------------------------------------------------------------
+describe("DOT and Mermaid output budgets", () => {
+  it("checks applicable DOT attributes before the initial node and budget", () => {
+    const graph = graphOf([["a", "b"]]);
+    const nodeAttrs = new Map([["a", { URL: "invalid" }]]);
+    expect(() => toDot(graph, { nodeAttrs, initial: "miss", maxOutputBytes: 0 })).toThrow(InvalidOptionError);
+    expect(() => toDot(graph, { nodeAttrs, maxOutputBytes: 0 })).toThrow(InvalidOptionError);
+  });
+
+  it("requires a string DOT name before considering the output budget", () => {
+    const graph = new Graph();
+    const options = { name: 123 } as unknown as DotOptions;
+    expect(() => toDot(graph, options)).toThrow(InvalidOptionError);
+    expect(() => toDot(graph, { ...options, maxOutputBytes: 0 })).toThrow(InvalidOptionError);
+  });
+
+  it("rejects unsupported DOT keys before evaluating their values", () => {
+    const graph = graphOf([["a", "b"]]);
+    let reads = 0;
+    const attrs = Object.defineProperty({}, "URL", {
+      enumerable: true,
+      get() { reads++; throw new Error("unsupported attribute getter"); },
+    });
+    const nodeAttrs = new Map([["a", attrs]]);
+    expect(() => toDot(graph, { nodeAttrs })).toThrow(InvalidOptionError);
+    expect(() => toDot(graph, { nodeAttrs, maxOutputBytes: 0 })).toThrow(InvalidOptionError);
+    expect(reads).toBe(0);
+  });
+
+  it("shares the same checked DOT attributes across the sizing and collection passes", () => {
+    const graph = graphOf([["a", "b"]]);
+    let reads = 0;
+    const attrs = Object.defineProperty({}, "shape", {
+      enumerable: true,
+      get() { reads++; return reads === 1 ? "circle" : "different"; },
+    });
+    const result = toDot(graph, { nodeAttrs: new Map([["a", attrs]]), maxOutputBytes: 100 });
+    expect(result).toContain('shape="circle"');
+    expect(reads).toBe(1);
+  });
+
+  for (const [format, render] of [["DOT", toDot], ["Mermaid", toMermaid]] as const) {
+    it(`${format} counts the rendered bytes, including grouped labels and escapes`, () => {
+      const graph = new LabeledDirectedGraph();
+      graph.addEdge("a", "é😀", 'x"');
+      graph.addEdge("a", "é😀", "y|>");
+      const output = render(graph);
+      const bytes = new TextEncoder().encode(output).length;
+      expect(render(graph, { maxOutputBytes: bytes })).toBe(output);
+      expect(() => render(graph, { maxOutputBytes: bytes - 1 })).toThrow(OutputLimitExceededError);
+      expect(() => render(graph, { maxOutputBytes: 0 })).toThrow(OutputLimitExceededError);
+    });
+
+    it(`${format} preserves a supplementary character across escape chunks`, () => {
+      const graph = new LabeledDirectedGraph();
+      const prefix = "a".repeat(1023);
+      graph.addEdge("x", "y", prefix + "😀" + '"');
+      const output = render(graph);
+      if (format === "DOT") expect(output).toContain(prefix + "😀");
+      else expect(output).toContain(prefix + "#128512;");
+      const bytes = new TextEncoder().encode(output).length;
+      expect(render(graph, { maxOutputBytes: bytes })).toBe(output);
+      expect(() => render(graph, { maxOutputBytes: 1 })).toThrow(OutputLimitExceededError);
+    });
+
+    it(`${format} keeps a valid pair after an unmatched high surrogate`, () => {
+      const graph = new Graph();
+      const node = "a".repeat(1023) + "\ud800😀";
+      graph.addNode(node);
+      const output = render(graph);
+      if (format === "DOT") expect(output).toContain(node);
+      else expect(output).toContain("#55296;#128512;");
+      const bytes = new TextEncoder().encode(output).length;
+      expect(render(graph, { maxOutputBytes: bytes })).toBe(output);
+    });
+
+    it(`${format} refuses non-integer and oversized budgets`, () => {
+      const graph = new Graph();
+      for (const maxOutputBytes of [-1, 0.5, Number.NaN, 268_435_457]) {
+        expect(() => render(graph, { maxOutputBytes })).toThrow(InvalidOptionError);
+      }
+    });
+  }
+});
+
 describe("7. the ASCII table cannot be forged or crashed", () => {
   it("escapes newline, pipe, comma, backslash and a lone dash", () => {
     const g = new Graph();

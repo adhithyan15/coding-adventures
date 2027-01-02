@@ -1,0 +1,1 @@
+- `BUILD` and `BUILD_windows` run the Rust capability analyzer (`ca-capability-analyzer`, VER08a), where a direct, lexically visible use in the crate's own sources (`src/`, `build.rs`) that `required_capabilities.json` does not declare now fails the build; dependencies, and the root `tests/`, `benches/` and `examples/` folders, are not analyzed (#22142).

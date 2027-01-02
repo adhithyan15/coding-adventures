@@ -1,0 +1,4 @@
+- Add `AbandonPendingAt(sequence)`: clears the pending publish reservation only
+  if it is at `sequence`, and returns whether it did. It is the recovery path
+  for a failed publish. The unconditional `AbandonPending` is now documented as
+  unsafe for recovery, since it can clear another writer's newer reservation.

@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/event-hub",
+  "source_digest": "46a1058736828960e4168268c71976616e4f84c95a272ed95ff277418ba97f39",
+  "manifest_digest": "dc338ef514f93b4e9df803f7afb2ed14d8fe6e4158c1e20f8714bc5164109762",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

@@ -1,0 +1,1 @@
+- Add continued-call and keyed uint64 expression probes with exact fixture hit, value, panic, and compiling-mutation oracles; keep Journal coverage qualification blocked.

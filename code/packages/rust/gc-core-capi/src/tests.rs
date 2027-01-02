@@ -357,3 +357,88 @@ fn c_abi_generational_barrier_and_minor() {
 
     __gc_reset();
 }
+
+/// Exercise the public C ABI with the same kinds the native runtime registers.
+#[test]
+fn checked_byte_abi_distinguishes_buffer_failures() {
+    let _serial = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    __gc_reset();
+    let buffer = __gc_alloc_byte_buffer(3);
+    let empty = __gc_alloc_byte_buffer(0);
+    let unrelated = __gc_alloc(3);
+    assert_eq!(__gc_load_byte(buffer, 2), 0);
+    assert_eq!(__gc_store_byte(buffer, 2, 511), 0);
+    assert_eq!(__gc_load_byte(buffer, 2), 255);
+    assert_eq!(__gc_load_byte(buffer, 1), 0);
+    assert_eq!(__gc_load_byte(0, 0), BYTE_NULL);
+    assert_eq!(__gc_store_byte(unrelated, 0, 42), BYTE_TYPE);
+    assert_eq!(__gc_load_byte(empty, 0), BYTE_BOUNDS);
+    assert_eq!(__gc_store_byte(buffer, 3, 42), BYTE_BOUNDS);
+    assert_eq!(__gc_load_byte(buffer, -1), BYTE_BOUNDS);
+    __gc_reset();
+    // An unrelated kind can now reuse a former numeric ID. The new heap
+    // accepts only buffers allocated from its own dedicated kinds.
+    let unrelated_kind = with_heap(|heap| heap.register_kind(&[]));
+    let unrelated = __gc_alloc_kind(3, unrelated_kind);
+    let buffer = __gc_alloc_byte_buffer(3);
+    assert_eq!(__gc_load_byte(unrelated, 0), BYTE_TYPE);
+    assert_eq!(__gc_store_byte(buffer, 0, 1), 0);
+    assert_eq!(__gc_load_byte(buffer, 0), 1);
+    __gc_reset();
+}
+
+/// Exhaust all index classes around every length up to 32. Checking a Rust
+/// slice supplies an oracle independent of the runtime's allocation lookup.
+#[test]
+fn checked_byte_matches_slice_indexing_on_small_buffers() {
+    let mut heap = FlatHeap::new();
+    let kind = heap.register_kind(&[]);
+    let empty_kind = heap.register_kind(&[]);
+    for len in 0..=32 {
+        let physical_kind = if len == 0 { empty_kind } else { kind };
+        let base = heap.alloc(len.max(1), physical_kind) as i64;
+        let oracle = vec![0_u8; len];
+        for index in -2..=34 {
+            let expected = usize::try_from(index).ok().and_then(|i| oracle.get(i));
+            match expected {
+                Some(_) => {
+                    let byte = checked_byte(&heap, base, index, kind, empty_kind).unwrap();
+                    assert_eq!(byte.addr() - base as usize, index as usize);
+                }
+                None => assert_eq!(
+                    checked_byte(&heap, base, index, kind, empty_kind), Err(BYTE_BOUNDS),
+                ),
+            }
+        }
+    }
+}
+
+/// Seeded fuzzing keeps the allocations small and varies the full signed index
+/// word. Every other sample falls near a real buffer so successful paths get
+/// comparable coverage to large-index boundary failures.
+#[test]
+fn checked_byte_fuzz_matches_the_safe_slice_oracle() {
+    let mut heap = FlatHeap::new();
+    let kind = heap.register_kind(&[]);
+    let empty_kind = heap.register_kind(&[]);
+    let buffers: Vec<_> = (1..=32).map(|len| (heap.alloc(len, kind) as i64, vec![0_u8; len])).collect();
+    let mut state = 0x4e17_9d5b_839a_6241_u64;
+    for iteration in 0..100_000 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let (base, oracle) = &buffers[((state >> 32) as usize) % buffers.len()];
+        let index = if iteration % 2 == 0 {
+            (state % (oracle.len() as u64 + 4)) as i64 - 2
+        } else {
+            state as i64
+        };
+        let expected = usize::try_from(index).ok().and_then(|index| oracle.get(index));
+        let actual = checked_byte(&heap, *base, index, kind, empty_kind);
+        if expected.is_some() {
+            assert_eq!(actual.unwrap().addr() - *base as usize, index as usize);
+        } else {
+            assert_eq!(actual, Err(BYTE_BOUNDS));
+        }
+    }
+}

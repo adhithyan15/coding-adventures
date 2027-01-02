@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "D20 json-value-v1 conformance corpus",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile", "cases"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "profile": { "const": "json-value-v1" },
+    "cases": {
+      "type": "array",
+      "minItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "outcome", "source"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+          "outcome": { "enum": ["ok", "error"] },
+          "source": { "type": "string" },
+          "compact": { "type": "string" },
+          "pretty": { "type": "string" },
+          "config": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "indent_size": { "type": "integer", "minimum": 0, "maximum": 64 },
+              "indent_char": { "enum": [" ", "\t"] },
+              "sort_keys": { "type": "boolean" },
+              "trailing_newline": { "type": "boolean" }
+            }
+          },
+          "number_kind": { "enum": ["int", "bigint", "double"] },
+          "error_class": { "type": "string" },
+          "nesting_depth": { "type": "integer", "minimum": 1, "maximum": 512 },
+          "raw_control_char": { "type": "integer", "minimum": 0, "maximum": 31 }
+        }
+      }
+    }
+  }
+}

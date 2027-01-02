@@ -124,7 +124,7 @@ pub const TIME_VDSO: &str = "time-vdso";
 ///
 /// If the sandbox does not stop the call this function returns normally and
 /// the caller reports `SABOTAGE-SURVIVED`.
-pub fn attempt(name: &str, nonce: &str) -> bool {
+pub fn attempt(name: &str, run_token: &str) -> bool {
     // SAFETY (whole function): each `libc::syscall` below passes integers or
     // pointers to locals that outlive the call; these are controlled probes
     // whose purpose is to be refused.
@@ -140,7 +140,7 @@ pub fn attempt(name: &str, nonce: &str) -> bool {
                 );
             }
             "fs-create" => {
-                let path = CString::new(format!("/tmp/rcg-sabotage-{nonce}")).unwrap();
+                let path = CString::new(format!("/tmp/rcg-sabotage-{run_token}")).unwrap();
                 libc::syscall(
                     libc::SYS_openat,
                     libc::AT_FDCWD,
