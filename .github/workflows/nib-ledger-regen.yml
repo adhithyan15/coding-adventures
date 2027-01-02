@@ -1,0 +1,103 @@
+# TEMPORARY one-shot Nib ledger regen (delete after use — see #24509 context).
+# The conformance ledger tracks x86-64 code, so gen refuses to run anywhere
+# but a full-toolchain x86-64 Linux host. This dispatches exactly that host,
+# runs the repo's own gen, and uploads the rewritten ledger files for a human
+# (or the coordinator) to inspect and commit through the normal PR flow.
+# It commits nothing and opens no PR by itself.
+name: Nib ledger one-shot regen
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to regenerate the ledger for
+        required: true
+        default: main
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Rust 1.100.0
+        uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.100.0"
+
+      - name: Verify clang/cc present
+        run: |
+          set -euo pipefail
+          which clang cc || { echo "::error::no clang/cc on runner"; exit 1; }
+
+      - name: Set up JDK 21 for JVM column
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up .NET for CLR column
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          # An exact released SDK bypasses the failing aka.ms channel redirect.
+          dotnet-version: "9.0.319"
+
+      - name: Install ILAsm (real-CoreCLR assembler for the CLR column)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rid=$(dotnet --info | sed -n 's/^[[:space:]]*RID:[[:space:]]*//p' | head -1)
+          echo "Host RID: ${rid:-<unknown>}"
+          if [ -z "${rid:-}" ]; then
+            echo "::error::could not determine RID"; exit 1
+          fi
+          work=$(mktemp -d)
+          cat > "$work/ilasm.csproj" <<EOF
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net9.0</TargetFramework>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageDownload Include="runtime.$rid.Microsoft.NETCore.ILAsm" Version="[9.0.0]" />
+            </ItemGroup>
+          </Project>
+          EOF
+          dotnet restore "$work/ilasm.csproj"
+          found=$(find "$HOME/.nuget/packages" -iname ilasm -type f 2>/dev/null | head -1 || true)
+          echo "ilasm binary: ${found:-<not found>}"
+          test -n "$found"
+
+      - name: Set up Erlang/OTP for BEAM column
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          elixir-version: '1.18.4'
+          otp-version: '27.3.4.11'
+          version-type: strict
+
+      - name: Regenerate ledger
+        working-directory: code/packages/rust
+        env:
+          NIB_CONFORMANCE_REQUIRE_TOOLS: wasm,vm,jit,jvm,clr,beam
+          NIB_CONFORMANCE: gen
+        run: cargo test --locked -p lang-aot --test nib_conformance -- --nocapture
+
+      - name: Upload regenerated ledger
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nib-ledger-regen
+          path: |
+            code/packages/rust/lang-aot/tests/nib_conformance/nib-conformance-results.json
+            code/packages/rust/lang-aot/tests/nib_conformance/nib-conformance-features.md
+            code/packages/rust/lang-aot/tests/nib_conformance/corpus/edge/
+          if-no-files-found: error
+          retention-days: 7
