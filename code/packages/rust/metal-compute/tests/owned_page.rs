@@ -44,13 +44,14 @@ fn widens_both_packed_formats_in_a_partial_page_and_settles_once() {
         assert_eq!((live.logical_bytes, live.charged_bytes), (12, page));
         assert_eq!(live.release, MetalPageRelease::Live);
 
-        let mut short = device.alloc(20).unwrap();
         assert!(matches!(
-            ingress.widen(&queue, id, format, &mut short),
+            ingress.widen(&queue, id, format, device.alloc(20).unwrap()),
             Err(MetalPageError::DestinationExtent)
         ));
-        let mut output = device.alloc(24).unwrap();
-        ingress.widen(&queue, id, format, &mut output).unwrap();
+        let output = device.alloc(24).unwrap();
+        let address = output.as_slice().as_ptr();
+        let output = ingress.widen(&queue, id, format, output).unwrap();
+        assert_eq!(output.as_slice().as_ptr(), address);
         let actual: Vec<_> = output
             .as_slice()
             .as_chunks::<4>()
@@ -60,7 +61,7 @@ fn widens_both_packed_formats_in_a_partial_page_and_settles_once() {
             .collect();
         assert_eq!(actual, expected);
         assert!(matches!(
-            ingress.widen(&queue, id, format, &mut output),
+            ingress.widen(&queue, id, format, device.alloc(24).unwrap()),
             Err(MetalPageError::CommandState)
         ));
 
@@ -107,4 +108,83 @@ fn refuses_invalid_packed_extent_and_insufficient_page_capacity_before_fill() {
         capped.import(2, |_| panic!("budget refusal reached fill")),
         Err(MetalPageError::PageBudget)
     ));
+}
+
+fn independently_widen(word: u16, exponent_width: u32, fraction_width: u32, bias: i32) -> u32 {
+    let raw = u32::from(word);
+    let sign = (raw & 0x8000) << 16;
+    let all_ones = (1 << exponent_width) - 1;
+    let exponent = (raw >> fraction_width) & all_ones;
+    let fraction = raw & ((1 << fraction_width) - 1);
+    if exponent == all_ones {
+        return if fraction == 0 {
+            sign | 0x7f800000
+        } else {
+            0x7fc00000
+        };
+    }
+    let fraction = f64::from(fraction) / f64::from(1 << fraction_width);
+    let absolute = if exponent == 0 {
+        fraction * 2.0_f64.powi(1 - bias)
+    } else {
+        (1.0 + fraction) * 2.0_f64.powi(exponent as i32 - bias)
+    };
+    sign | (absolute as f32).to_bits()
+}
+
+#[test]
+fn real_metal_widens_every_packed_word_and_reuses_only_acknowledged_slots() {
+    let device = must_device();
+    let queue = device.command_queue();
+    let lanes = MetalPageIngress::page_bytes() / 2;
+    for (format, exp, fraction, bias) in [
+        (PackedWeightFormat::Fp16, 5, 10, 15),
+        (PackedWeightFormat::Bf16, 8, 7, 127),
+    ] {
+        let mut ingress = MetalPageIngress::new(&device, MetalPageIngress::page_bytes());
+        for start in (0..=usize::from(u16::MAX)).step_by(lanes) {
+            let end = (start + lanes).min(1 + usize::from(u16::MAX));
+            let logical_bytes = 2 * (end - start);
+            let id = ingress
+                .import(logical_bytes, |packed| {
+                    let (words, remainder) = packed.as_chunks_mut::<2>();
+                    assert!(remainder.is_empty());
+                    for (word, dst) in (start..end).zip(words) {
+                        *dst = (word as u16).to_le_bytes();
+                    }
+                })
+                .unwrap();
+            let output = ingress
+                .widen(&queue, id, format, device.alloc(2 * logical_bytes).unwrap())
+                .unwrap();
+            let (words, remainder) = output.as_slice().as_chunks::<4>();
+            assert!(remainder.is_empty());
+            for (word, actual) in (start..end).zip(words) {
+                assert_eq!(
+                    u32::from_le_bytes(*actual),
+                    independently_widen(word as u16, exp, fraction, bias),
+                    "{format:?} word 0x{word:04x}"
+                );
+            }
+            ingress.retire(id).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let result = ingress.snapshot(id).unwrap();
+                if result.release == MetalPageRelease::Released {
+                    assert_eq!(
+                        (
+                            result.callbacks,
+                            result.unmap_attempts,
+                            result.charged_bytes
+                        ),
+                        (1, 1, 0)
+                    );
+                    break;
+                }
+                assert!(Instant::now() < deadline, "{result:?}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            ingress.acknowledge(id).unwrap();
+        }
+    }
 }

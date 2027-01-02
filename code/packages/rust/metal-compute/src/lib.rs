@@ -150,6 +150,11 @@ impl std::error::Error for MetalCommandError {}
 
 #[cfg(target_vendor = "apple")]
 mod apple {
+    #[cfg(all(target_os = "macos", feature = "owned-page-ingress"))]
+    mod owned_page;
+    #[cfg(all(target_os = "macos", feature = "owned-page-ingress"))]
+    pub use owned_page::*;
+
     use super::{MetalCommandError, MetalError};
     use objc_bridge::{
         Id, MTLSize, MTL_RESOURCE_OPTIONS_DEFAULT, NIL,
@@ -886,6 +891,11 @@ mod apple {
 pub use apple::{
     MetalBuffer, MetalCommandBatch, MetalCommandQueue, MetalComputeEncoder, MetalComputePipeline,
     MetalDevice, MetalFunction, MetalLibrary,
+};
+
+#[cfg(all(target_os = "macos", feature = "owned-page-ingress"))]
+pub use apple::{
+    MetalPageError, MetalPageIngress, MetalPageRelease, MetalPageSnapshot, PackedWeightFormat,
 };
 
 // --------------------------------------------------------------------------

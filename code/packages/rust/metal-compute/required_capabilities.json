@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/metal-compute",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libobjc",
+      "justification": "Calls the native Objective-C message bridge to operate the selected Metal device and its typed handles."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Metal",
+      "justification": "Uses Metal buffer, queue, shader compilation and compute command APIs. The opt-in page import supplies a scoped native deallocator."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Foundation",
+      "justification": "The opt-in ARC shim uses an NSObject receipt and a native autorelease pool to own and settle one imported page."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "Foundation",
+      "justification": "Links the Foundation framework when assembling the opt-in macOS native ARC shim."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libSystem",
+      "justification": "The opt-in ARC shim queries the runtime page size and maps or unmaps one anonymous VM page with no file descriptor."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "xcrun",
+      "justification": "The opt-in macOS Cargo build invokes the Apple SDK compiler and archiver through xcrun. Runtime does not launch them."
+    }
+  ],
+  "justification": "This is the native Metal adapter through objc-bridge. Owned page ingress adds an explicitly selected macOS build and VM-backed in-process lifetime. It uses no runtime filesystem or network access."
+}
