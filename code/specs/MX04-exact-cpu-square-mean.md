@@ -25,6 +25,13 @@ The CPU entry point uses integer rounding on binary32 words, with no heap
 allocation or dependency on the host floating-point environment. It leaves
 the existing graph, wire format, planner, and ordinary reduction path intact.
 
+Squares and aligned positive sums use an exact dyadic numerator. The
+numerator's leading bit selects the output binade, and the discarded bits
+determine rounding. The largest product or aligned sum fits in 48 bits.
+Within the supported output range the rounding shift is between a left
+shift of 23 bits and a right shift of 48 bits. The final division uses
+the quotient and remainder of the scaled ratio.
+
 Qualification checks gradual underflow in a square, partial sum and final
 division. It also distinguishes reassociation and fused multiply-add, checks
 non-finite and overflow diagnostics, and checks ties and exact byte handling.
