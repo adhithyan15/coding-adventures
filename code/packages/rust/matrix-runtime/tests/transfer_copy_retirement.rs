@@ -188,3 +188,28 @@ fn equal_byte_shapes_respect_the_metal_axis_limit_on_retry() {
     assert_eq!(score.executors[&CPU_EXECUTOR].peak_live_bytes, 2 * bytes);
     assert_eq!(score.executors[&accelerator].peak_live_bytes, 3 * bytes);
 }
+
+#[test]
+fn retry_checks_compute_results_even_when_transfer_shapes_fit() {
+    let mut runtime = Runtime::new(profile("cpu", 1 << 7, 40));
+    let mut gpu = profile("gpu", (1 << 0) | (1 << 0x11), 40);
+    gpu.max_tensor_rank = 1;
+    let accelerator = runtime.register("gpu", gpu);
+
+    let mut builder = GraphBuilder::new();
+    let input = builder.input(DType::F32, Shape::from(&[4]));
+    let negative = builder.neg(&input);
+    let doubled = builder.add(&input, &input);
+    let reshaped = builder.reshape(&input, Shape::from(&[2, 2]));
+    builder.output(&negative);
+    builder.output(&doubled);
+    builder.output(&reshaped);
+    let graph = builder.build().unwrap();
+
+    let caps = HashMap::from([(CPU_EXECUTOR, 32), (accelerator, 48)]);
+    let original = runtime.plan_with_memory_budget(&graph, &caps).unwrap_err();
+    let retired = runtime
+        .plan_with_memory_budget_and_copy_retirement(&graph, &caps)
+        .unwrap_err();
+    assert_eq!(format!("{original:?}"), format!("{retired:?}"));
+}

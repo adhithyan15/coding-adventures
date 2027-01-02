@@ -139,12 +139,50 @@ pub(crate) fn plan_with_copy_retirement(
         return Err(refusal);
     };
     if retire_transferred_inputs(&mut candidate)
+        && within_shape_profiles(&candidate, registry)
         && candidate.placement_score().is_ok()
         && matches!(first_overrun(&candidate, available_bytes), Ok(None))
     {
         return Ok(candidate);
     }
     Err(refusal)
+}
+
+fn within_shape_profiles(graph: &ComputeGraph, registry: &Registry) -> bool {
+    let fits = |tensor, executor| {
+        graph
+            .tensor(tensor)
+            .zip(registry.get(executor))
+            .is_some_and(|(tensor, entry)| {
+                tensor.shape.rank() <= usize::from(entry.profile.max_tensor_rank)
+                    && tensor
+                        .shape
+                        .dims
+                        .iter()
+                        .all(|&axis| axis <= entry.profile.max_dim)
+            })
+    };
+    // The budget retry can make a formerly inadmissible placement reachable.
+    // Check the actual participants, independent of a tensor's birth residency.
+    graph
+        .inputs
+        .iter()
+        .all(|input| fits(input.id, input.residency.executor))
+        && graph
+            .constants
+            .iter()
+            .all(|literal| fits(literal.tensor, literal.residency.executor))
+        && graph.ops.iter().all(|operation| match operation {
+            PlacedOp::Compute { op, executor, .. } => op
+                .inputs()
+                .into_iter()
+                .chain([op.output()])
+                .all(|tensor| fits(tensor, *executor)),
+            PlacedOp::Transfer {
+                tensor, src, dst, ..
+            } => fits(*tensor, src.executor) && fits(*tensor, dst.executor),
+            PlacedOp::Alloc { .. } | PlacedOp::Free { .. } => true,
+        })
 }
 
 fn retire_transferred_inputs(graph: &mut ComputeGraph) -> bool {
