@@ -41,6 +41,8 @@ fn generated_repeated_runs_match_ordinary_cpu_and_scalar_results() {
             let original = graph.clone();
             graph.constants[0].bytes.fill(0);
             graph.outputs.swap(0, 1);
+            assert_ne!(graph, original);
+            drop(graph);
             for row in [0, 1, 2, 3, 4, 5, 6, 7, 0] {
                 let left: Vec<_> = (0..width)
                     .map(|i| (i + row * 3 - seed) as f32 / 4.0)
@@ -100,6 +102,11 @@ fn reservation_and_input_checks_run_before_any_executor_request() {
         assert!(error.contains(reason), "{error}");
     }
 
+    let mut noncanonical = graph.clone();
+    noncanonical.tensors[1].id = matrix_ir::TensorId(99);
+    let err = PreparedCpuGraph::prepare(&noncanonical, 72).err().unwrap();
+    assert!(err.contains("TensorIdMismatch"), "{err}");
+
     let mut invalid = graph;
     invalid.outputs.push(matrix_ir::TensorId(u32::MAX));
     let count_first = run_graph_on_cpu(&invalid, &[]).unwrap_err();
@@ -136,10 +143,16 @@ fn bad_protocol_replies_fail_closed_and_same_preparation_retries() {
         seeded.handle(ExecutorRequest::AllocBuffer { bytes: 0 }),
         ExecutorResponse::BufferAllocated { buffer: BufferId(1) },
     );
+    let mut attempted = 0;
     let error = prepared
-        .run_with(&other, |request| seeded.handle(request))
+        .run_with(&other, |request| {
+            attempted += 1;
+            assert!(matches!(&request, ExecutorRequest::AllocBuffer { .. }));
+            seeded.handle(request)
+        })
         .unwrap_err();
     assert!(error.contains("AllocBuffer"), "{error}");
+    assert_eq!(attempted, 1);
 
     for (fault, error_context, request_count) in [
         (Fault::AllocType, "AllocBuffer", 1),

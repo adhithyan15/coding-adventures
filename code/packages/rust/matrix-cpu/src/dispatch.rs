@@ -12,28 +12,12 @@ use executor_protocol::OpTiming;
 use matrix_ir::{DType, Op, Shape, TensorId};
 use std::collections::HashMap;
 
-/// Run the graph and return per-op timings.  Returns `Err(message)`
-/// on the first op that fails (out-of-bounds, missing buffer, etc.).
-///
-/// ## Security
-///
-/// Before any kernel runs, we validate:
-/// - Every tensor's `numel * dtype.size_bytes()` fits in `u64` (no overflow).
-/// - Every input buffer's actual size matches its declared shape×dtype.
-/// - Reasonable size cap (1 GiB per tensor) to limit OOM blast.
-///
-/// This closes the panic-on-malicious-shape attack surface that
-/// arises when a graph claims a shape larger than its actual buffer.
-pub fn run(
-    buffers: &mut BufferStore,
-    graph: &ComputeGraph,
-    observation: Option<(u64, &ComputeObserver)>,
-) -> Result<Vec<OpTiming>, String> {
+/// Validate every declared tensor extent before CPU evaluation.
+pub(crate) fn validate_tensor_extents(graph: &ComputeGraph) -> Result<(), String> {
     // 16 MiB max per tensor for V1 — generous for a CPU executor while
     // still bounding a malicious graph's DoS impact.  Tunable.
     const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
 
-    // ──── Up-front validation pass ────
     for t in &graph.tensors {
         let bytes = t
             .shape
@@ -46,6 +30,27 @@ pub fn run(
             ));
         }
     }
+    Ok(())
+}
+
+/// Run the graph and return per-op timings.  Returns `Err(message)`
+/// on the first op that fails (out-of-bounds, missing buffer, etc.).
+///
+/// ## Security
+///
+/// Before any kernel runs, we validate:
+/// - Every tensor's `numel * dtype.size_bytes()` fits in `u64` (no overflow).
+/// - Every input buffer's actual size matches its declared shape×dtype.
+/// - A size cap of 16 MiB per tensor to limit OOM blast.
+///
+/// This closes the panic-on-malicious-shape attack surface that
+/// arises when a graph claims a shape larger than its actual buffer.
+pub fn run(
+    buffers: &mut BufferStore,
+    graph: &ComputeGraph,
+    observation: Option<(u64, &ComputeObserver)>,
+) -> Result<Vec<OpTiming>, String> {
+    validate_tensor_extents(graph)?;
     for inp in &graph.inputs {
         let bytes = inp.shape.byte_size(inp.dtype).unwrap() as usize;
         match buffers.get(inp.residency.buffer) {

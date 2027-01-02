@@ -80,6 +80,28 @@ See `tests/integration.rs` for the full pipeline.
   panicking.
 - **Lifetime**: `AllocBuffer` adds, `FreeBuffer` removes.  Idempotent.
 
+## Reusing a CPU graph plan
+
+Use `PreparedCpuGraph` when the graph stays fixed across invocations:
+
+```rust,ignore
+use matrix_cpu::PreparedCpuGraph;
+
+let prepared = PreparedCpuGraph::prepare(&graph, 64 * 1024 * 1024)?;
+let first = prepared.run(&first_inputs)?;
+let second = prepared.run(&second_inputs)?;
+```
+
+The byte cap covers planned tensor reservations. Executor scratch and
+byte copies have separate memory costs. Each call uses a fresh CPU
+executor, checks the input extents and all response identities, then
+returns outputs in declaration order after all readbacks succeed.
+Each input or output position uses a little-endian byte vector. Repeated
+outputs retain their positions and zero-byte tensors use empty vectors.
+
+See the [prepared CPU graph spec](../../../specs/MX04-prepared-cpu-graph.md)
+for the reservation and response contract.
+
 ## Tests: 27 passing
 
 - 13 unit tests (BufferStore, eval helpers, dtype conversion)

@@ -39,7 +39,7 @@ mod specialised_table;
 mod specialiser;
 
 pub use calibrate::calibrate;
-pub use graph_execution::run_graph_on_cpu;
+pub use graph_execution::{run_graph_on_cpu, PreparedCpuGraph};
 pub use specialised_table::{SpecialisedKernelFn, SpecialisedTable};
 pub use specialiser::{build_specialised_kernel, specialiser, CpuSpecialiser};
 
@@ -102,6 +102,9 @@ pub struct ComputeEvent {
 
 type ComputeObserver = dyn Fn(ComputeEvent) + Send + Sync;
 
+// Fresh graph preparations bind reservations in this allocation order.
+const FIRST_BUFFER_ID: u64 = 1;
+
 /// CPU executor.  Owns a buffer store and a small kernel cache (which
 /// for CPU is essentially a no-op since we evaluate straight-line Rust
 /// rather than compiling shaders).
@@ -139,7 +142,7 @@ impl CpuExecutor {
                 buffers: BufferStore::new(),
                 kernels: std::collections::HashMap::new(),
                 specialised: SpecialisedTable::new(),
-                next_buffer: 1,
+                next_buffer: FIRST_BUFFER_ID,
                 compute_observer: None,
             }),
         }
