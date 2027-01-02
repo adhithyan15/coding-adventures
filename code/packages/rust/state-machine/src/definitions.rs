@@ -114,6 +114,15 @@ pub struct GuardDefinition {
     pub id: String,
 }
 
+/// A (state, event) pair the definition refuses on purpose (`control/v1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusalDefinition {
+    /// State.
+    pub from: String,
+    /// Event.
+    pub on: String,
+}
+
 /// Build-time fixture embedded in a lexer-profile definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixtureDefinition {
@@ -240,6 +249,8 @@ pub struct StateMachineDefinition {
     pub states: Vec<StateDefinition>,
     /// Transition declarations.
     pub transitions: Vec<TransitionDefinition>,
+    /// Refused (state, event) pairs.
+    pub refusals: Vec<RefusalDefinition>,
 }
 
 impl StateMachineDefinition {
@@ -264,6 +275,7 @@ impl StateMachineDefinition {
             fixtures: Vec::new(),
             states: Vec::new(),
             transitions: Vec::new(),
+            refusals: Vec::new(),
         }
     }
 }

@@ -1,0 +1,97 @@
+# The shared control-machine fixture: a message with a lease. Rust compiles it
+# to lease_table.rs; TypeScript reads lease.states.json. Both must reproduce
+# lease.vectors.json.
+format = "state-machine/v1"
+name = "lease"
+kind = "transducer"
+profile = "control/v1"
+initial = "ready"
+alphabet = ["ack", "claim", "expire"]
+
+[[guards]]
+id = "attempts_left"
+
+[[guards]]
+id = "token_is_current"
+
+[[states]]
+id = "ready"
+initial = true
+
+[[states]]
+id = "leased"
+
+[[states]]
+id = "acked"
+final = true
+
+[[states]]
+id = "dead-lettered"
+final = true
+
+[[transitions]]
+from = "ready"
+on = "claim"
+to = "leased"
+actions = ["issue_token"]
+
+[[transitions]]
+from = "leased"
+on = "ack"
+guard = "token_is_current"
+to = "acked"
+
+[[transitions]]
+from = "leased"
+on = "ack"
+to = "leased"
+actions = ["report_stale"]
+
+[[transitions]]
+from = "leased"
+on = "expire"
+guard = "attempts_left"
+to = "ready"
+actions = ["requeue"]
+
+[[transitions]]
+from = "leased"
+on = "expire"
+to = "dead-lettered"
+actions = ["dead_letter", "report_stale"]
+
+[[refusals]]
+from = "ready"
+on = "ack"
+
+[[refusals]]
+from = "ready"
+on = "expire"
+
+[[refusals]]
+from = "leased"
+on = "claim"
+
+[[refusals]]
+from = "acked"
+on = "ack"
+
+[[refusals]]
+from = "acked"
+on = "claim"
+
+[[refusals]]
+from = "acked"
+on = "expire"
+
+[[refusals]]
+from = "dead-lettered"
+on = "ack"
+
+[[refusals]]
+from = "dead-lettered"
+on = "claim"
+
+[[refusals]]
+from = "dead-lettered"
+on = "expire"

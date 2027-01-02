@@ -447,6 +447,87 @@ For F01-level DFA/NFA/PDA machines, actions and guards are optional. For
 tokenizers and protocol machines, actions become the portable effect vocabulary
 that lets a text file produce real output without host-language callbacks.
 
+## The `control/v1` Profile
+
+Event-driven control machines (F01, "Table Runtime") are `transducer`
+definitions with `profile = "control/v1"`. Events are named, not matched.
+
+```toml
+format = "state-machine/v1"
+name = "lease"
+kind = "transducer"
+profile = "control/v1"
+initial = "ready"
+alphabet = ["ack", "claim"]
+
+[[guards]]
+id = "token_is_current"
+
+[[states]]
+id = "ready"
+initial = true
+
+[[states]]
+id = "leased"
+
+[[states]]
+id = "acked"
+final = true
+
+[[transitions]]
+from = "ready"
+on = "claim"
+to = "leased"
+actions = ["issue_token"]
+
+[[transitions]]
+from = "leased"
+on = "ack"
+guard = "token_is_current"
+to = "acked"
+
+[[transitions]]
+from = "leased"
+on = "ack"
+to = "leased"
+actions = ["report_stale"]
+
+[[refusals]]
+from = "ready"
+on = "ack"
+```
+
+(The example omits the other refusals the exhaustiveness check would require.)
+
+Readers are bounded: 256 KiB of source, 4096 states or array items, 16,384
+transitions and as many refusals. The TOML reader nests inline tables at most 8
+deep. A key repeated in one table or object is refused.
+
+Rules, beyond those of every transducer:
+
+* `on` is required and is an `alphabet` entry. `matcher`, `$any`, `$end`,
+  `consume = false` and stack fields are rejected, as are the lexer sections
+  `tokens`, `inputs`, `registers`, `fixtures` and `done`.
+* `actions` are effect names, identifiers without parameters.
+* **Names.** The machine `name`, every state `id`, `alphabet` entry, guard
+  `id` and action match one grammar, the same in every language:
+  `[A-Za-z][A-Za-z0-9_-]{0,127}` over the whole string, ASCII only. These
+  names are pasted into generated source, vector files and diagrams, so a
+  definition with any other name is refused with a typed error (Rust
+  `InvalidName`, TypeScript `INVALID_NAME`). Nothing is escaped or rewritten
+  into the grammar. Readers check this, and every writer (source compiler,
+  vectors, diagrams) checks again.
+* `guard` names a `[[guards]]` entry.
+* `[[refusals]]` entries have `from` (a state) and `on` (an event), and are
+  unique. The section is accepted only in this profile.
+* Among transitions with the same `(from, on)`, **declaration order is
+  priority**. Serializers sort by `(from, on)` with a stable sort.
+
+The JSON form uses `"profile"`, `"guards": [{"id": ...}]`, `"guard"`,
+`"actions"` and `"refusals": [{"from": ..., "on": ...}]`. The TOML and JSON
+serializers write `profile`, `guards` and `guard` for this profile only, so
+output for every other definition is unchanged.
+
 ## SCXML Core Profile
 
 The library should implement these mappings:

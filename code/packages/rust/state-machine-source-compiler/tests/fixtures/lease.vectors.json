@@ -1,0 +1,16 @@
+{"machine": "lease", "vectors": [
+  {"state": "acked", "event": "ack", "guards": {}, "error": "refused", "effects": []},
+  {"state": "acked", "event": "claim", "guards": {}, "error": "refused", "effects": []},
+  {"state": "acked", "event": "expire", "guards": {}, "error": "refused", "effects": []},
+  {"state": "dead-lettered", "event": "ack", "guards": {}, "error": "refused", "effects": []},
+  {"state": "dead-lettered", "event": "claim", "guards": {}, "error": "refused", "effects": []},
+  {"state": "dead-lettered", "event": "expire", "guards": {}, "error": "refused", "effects": []},
+  {"state": "leased", "event": "ack", "guards": {"token_is_current": false}, "next": "leased", "effects": ["report_stale"]},
+  {"state": "leased", "event": "ack", "guards": {"token_is_current": true}, "next": "acked", "effects": []},
+  {"state": "leased", "event": "claim", "guards": {}, "error": "refused", "effects": []},
+  {"state": "leased", "event": "expire", "guards": {"attempts_left": false}, "next": "dead-lettered", "effects": ["dead_letter", "report_stale"]},
+  {"state": "leased", "event": "expire", "guards": {"attempts_left": true}, "next": "ready", "effects": ["requeue"]},
+  {"state": "ready", "event": "ack", "guards": {}, "error": "refused", "effects": []},
+  {"state": "ready", "event": "claim", "guards": {}, "next": "leased", "effects": ["issue_token"]},
+  {"state": "ready", "event": "expire", "guards": {}, "error": "refused", "effects": []}
+]}

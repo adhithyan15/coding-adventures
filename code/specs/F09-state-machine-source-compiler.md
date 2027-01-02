@@ -347,6 +347,8 @@ The compiler must reject:
 - profile features unsupported by the target language generator
 - generated identifiers that would collide after language-specific casing
 - generated identifiers that are reserved words in the target language
+- `control/v1` names outside the F07 "Names" grammar (checked again by the
+  compiler, not only by the readers)
 - unsupported source generator targets or machine kinds for the selected phase
 
 The compiler should warn about:

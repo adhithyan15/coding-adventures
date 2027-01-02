@@ -71,6 +71,10 @@ portable strings. The executable Rust vocabulary for those actions lives in the
 `state-machine-tokenizer` crate so the read side and runtime side can evolve
 independently.
 
+In `control/v1`, the machine name and every state, event, guard and effect
+name must be a plain identifier (spec F07, "Names"); anything else is
+`InvalidName`.
+
 ## Dependencies
 
 - state-machine

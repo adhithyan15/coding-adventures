@@ -162,6 +162,7 @@ fn json_value_to_definition(value: JsonValue) -> Result<StateMachineDefinition> 
             "inputs",
             "registers",
             "guards",
+            "refusals",
             "fixtures",
             "states",
             "transitions",
@@ -217,6 +218,17 @@ fn json_value_to_definition(value: JsonValue) -> Result<StateMachineDefinition> 
         definition.registers.push(RegisterDefinition {
             id: required_string(&register, "id", &object)?,
             type_name: required_string(&register, "type", &object)?,
+        });
+    }
+
+    let refusals = optional_array(&mut root, "refusals", "root")?.unwrap_or_default();
+    for (index, refusal) in refusals.into_iter().enumerate() {
+        let object = format!("refusals[{index}]");
+        let refusal = object_fields(refusal, &object)?;
+        ensure_allowed_fields(&refusal, &object, &["from", "on"])?;
+        definition.refusals.push(state_machine::RefusalDefinition {
+            from: required_string(&refusal, "from", &object)?,
+            on: required_string(&refusal, "on", &object)?,
         });
     }
 
@@ -377,10 +389,7 @@ fn optional_matcher(
     }
 }
 
-fn parse_matcher_object(
-    fields: &[(String, JsonValue)],
-    object: &str,
-) -> Result<MatcherDefinition> {
+fn parse_matcher_object(fields: &[(String, JsonValue)], object: &str) -> Result<MatcherDefinition> {
     if fields.len() != 1 {
         return Err(StateMachineMarkupJsonError::Validation(
             StateMachineMarkupError::InvalidMatcher {

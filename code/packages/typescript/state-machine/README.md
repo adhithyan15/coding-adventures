@@ -92,6 +92,63 @@ raise them. `validate()` lists at most 100 names or pairs in a warning.
   bar and the backslash.
 - Each get of a set returns a new read-only copy.
 
+## Control machines
+
+A control machine is the life of something long-lived: a message, a job, a
+pairing. Its definition is the `control/v1` profile of
+[F07](../../../specs/F07-state-machine-markup-language.md) in `.states.json`
+form, and its rules are the "Table Runtime" section of
+[F01](../../../specs/F01-state-machine.md). The Rust crates read the same
+definition, and both sides must produce the same vector file.
+
+```ts
+import {
+  TableRun,
+  check,
+  checkBindings,
+  definitionFromStatesJson,
+} from "@coding-adventures/state-machine";
+
+const definition = definitionFromStatesJson(source); // the caller reads the file
+if (check(definition).length > 0) throw new Error("incomplete definition");
+
+// For the lease machine of the Rust test fixtures.
+const guards = { attempts_left: () => true, token_is_current: () => true };
+const effects = {
+  issue_token: () => {},
+  requeue: () => {},
+  report_stale: () => {},
+  dead_letter: () => {},
+};
+checkBindings(definition, { guards, effects }); // one function per name
+
+const run = new TableRun(definition);
+const result = run.step("claim", (name) => guards[name as keyof typeof guards]());
+if (result.ok) {
+  // run.state has moved; the caller runs result.step.effects
+} else {
+  // unchanged: "refused", "blocked" or "unlisted"
+}
+```
+
+- Rows of one (state, event) pair are tried in declaration order. The first
+  with no guard, or whose guard the resolver answers `true` for, is taken.
+- `check` returns every finding: unhandled or doubly handled pairs, guards
+  with no fallback, shadowed rows, unreachable states, states with no path to a
+  final one, unused guards and bad names. Accept a definition only with none.
+- `toMermaid` and `diagramIsCurrent` draw it and detect a stale diagram.
+  `vectorsJson` writes the shared vector file (at most 8 guards on one pair).
+- A new run can start in any declared state, or be moved with
+  `setCurrentState`, without running anything. The trace is off until
+  `setTraceLimit(n)`.
+- Machine, state, event, guard and effect names must match
+  `[A-Za-z][A-Za-z0-9_-]{0,127}`, the same grammar as the Rust crates;
+  anything else throws `INVALID_NAME`. A definition of the wrong shape throws a
+  plain `Error` whose message starts with `control definition:`.
+- The reader takes at most 256 KiB, 4096 states or list items and 16,384
+  transitions or refusals, and refuses a repeated key. `check` and
+  `vectorsJson` stop at 65,536 (state, event) pairs.
+
 ## Errors
 
 Every refusal is a `StateMachineError` with a `code` (one of `SmError`) and a

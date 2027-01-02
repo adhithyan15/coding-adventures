@@ -77,7 +77,6 @@ arithmetic, not a deadline.
   Linux or macOS. A lease or deadline held across sleep looks valid on resume.
   Leases shared between hosts need a suspend-aware clock adapter or fencing
   tokens that the resource checks ([DQ02](DQ02-durable-queue.md), "Fencing").
-
 ## Errors
 
 None. All arithmetic saturates.

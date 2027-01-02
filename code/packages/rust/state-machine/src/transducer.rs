@@ -153,6 +153,7 @@ pub struct EffectfulStateMachine {
     final_states: HashSet<String>,
     current: String,
     trace: Vec<EffectfulStep>,
+    trace_limit: Option<usize>,
 }
 
 impl EffectfulStateMachine {
@@ -211,6 +212,7 @@ impl EffectfulStateMachine {
             initial,
             final_states,
             trace: Vec::new(),
+            trace_limit: None,
         })
     }
 
@@ -226,6 +228,11 @@ impl EffectfulStateMachine {
                 "Definition kind mismatch: expected transducer, found {}",
                 definition.kind.as_str()
             ));
+        }
+        // This machine never evaluates guards; a control definition depends
+        // on them, so running it here would take the wrong branch silently.
+        if definition.profile.as_deref() == Some("control/v1") {
+            return Err("control/v1 definitions run on the table runtime".to_string());
         }
         let mut states = HashSet::new();
         let mut final_states = HashSet::new();
@@ -418,6 +425,20 @@ impl EffectfulStateMachine {
         &self.trace
     }
 
+    /// Bound the trace to the last `limit` steps (zero keeps none). Without
+    /// this call the trace keeps every step.
+    pub fn set_trace_limit(&mut self, limit: usize) {
+        self.trace_limit = Some(limit);
+        self.trim_trace();
+    }
+
+    fn trim_trace(&mut self) {
+        if let Some(limit) = self.trace_limit {
+            let excess = self.trace.len().saturating_sub(limit);
+            self.trace.drain(..excess);
+        }
+    }
+
     /// Reset the machine to its initial state and clear its trace.
     pub fn reset(&mut self) {
         self.current = self.initial.clone();
@@ -458,7 +479,10 @@ impl EffectfulStateMachine {
             consume: transition.consume,
         };
         self.current = transition.target;
-        self.trace.push(step.clone());
+        if self.trace_limit != Some(0) {
+            self.trace.push(step.clone());
+            self.trim_trace();
+        }
         Ok(step)
     }
 
