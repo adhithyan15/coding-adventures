@@ -392,6 +392,13 @@ already produce answers a user can ask "why?" about. `FromRangeBracket` must rec
 a bracket decision, and RS-5e made the row's own span quotable, so the step and its
 citation now agree.
 
+For one binding-query occurrence, JSON recall and governance can share one
+SLD proof DAG. Recall projects the original derivations, ordered steps,
+citations, and query-search truncation before governance consumes the DAG.
+Governance applies its own precedence and context-order checks. Incomplete
+context order makes governance indeterminate even when recall completed.
+Reuse is confined to the same query occurrence and knowledge base.
+
 #### E.2 Every step is ORDERED, ADDRESSED, and SELF-CONTAINED
 
 Three properties the current structures lack, each required for a step-by-step answer:
