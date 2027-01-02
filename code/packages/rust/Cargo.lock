@@ -7024,6 +7024,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "event-hub"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "event-hub",
+]
+
+[[package]]
 name = "event-loop"
 version = "0.1.0"
 
