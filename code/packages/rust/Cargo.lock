@@ -12824,6 +12824,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "record-log"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "fault-plan",
+ "record-log",
+]
+
+[[package]]
 name = "red-black-tree"
 version = "0.1.0"
 
