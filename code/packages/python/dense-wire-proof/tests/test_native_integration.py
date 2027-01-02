@@ -1,37 +1,24 @@
 """Run invented fixtures through the explicitly selected native CLI."""
 
+import json
 import os
-import subprocess
 import unittest
 from copy import deepcopy
 from importlib.resources import files
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from fixture_wire import Wire, claim_result
 
 from dense_wire_proof import run
+from examples.bounded_cli import bounded_cli
 
 CLI = os.environ.get("DENSE_WIRE_ADJ_CLI")
 RULES = files("dense_wire_proof").joinpath("dense-rules.adj").read_text(encoding="utf-8")
 
 
-def execute(native_executable, program):
-    with TemporaryDirectory() as directory:
-        file = Path(directory) / "program.adj"
-        file.write_text(program, encoding="utf-8")
-        return subprocess.run(
-            [native_executable, str(file)],
-            check=True,
-            capture_output=True,
-            timeout=10,
-        ).stdout
-
-
 @unittest.skipUnless(CLI, "Set DENSE_WIRE_ADJ_CLI to a pinned executable for native tests")
 class NativeDenseTests(unittest.TestCase):
     def execute(self, payload):
-        return run(payload, native_executable=CLI, execute=execute, rules=RULES)
+        return run(payload, native_executable=CLI, execute=bounded_cli, rules=RULES)
 
     def test_exact_identity_scope_duplicate_sites_and_cross_owner_conjunction(self):
         w = Wire(display="Ω résumé · visual only")
@@ -88,7 +75,7 @@ class NativeDenseTests(unittest.TestCase):
         )
         self.assertEqual(len(out["assertion_bindings"]), 5)
         proof = out["native_receipt"]
-        self.assertEqual(len(proof["recall"][0]["answers"]), 5)
+        self.assertEqual(len(proof["recall"][1]["answers"]), 5)
 
     def test_structural_conflict_blocks_predicted_state_even_without_contrary_prediction(self):
         w = Wire()
@@ -183,6 +170,31 @@ class NativeDenseTests(unittest.TestCase):
         self.assertEqual(one, two)
         self.assertEqual(len(one["canonical_program"]), 3)
         self.assertEqual(len(one["conjunctions"]), 2)
+
+    def test_native_diagnostics_require_complete_typed_bindings(self):
+        w = Wire()
+        w.frame("!", [("sw", "+", "one"), ("sw", "-", "two")])
+        w.frame("#", [("ec", "?", "open")])
+        genuine = self.execute(w.payload())["native_receipt"]
+
+        for name, detail, invalid, error in (
+            ("conflicting_sites", "Y", "uncertain", "conflicting_sites binding"),
+            ("excluded_source", "Reason", "other_encounter", "excluded_source binding"),
+            ("conflicting_sites", None, None, "unexpected number of bindings"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                revised = deepcopy(genuine)
+                query = next(q for q in revised["recall"] if q["query"].startswith(name + "("))
+                if detail is None:
+                    query["answers"].clear()
+                else:
+                    query["answers"][0]["bindings"][detail] = invalid
+                run(
+                    w.payload(),
+                    native_executable=CLI,
+                    execute=lambda *_: json.dumps(revised).encode("utf-8"),
+                    rules=RULES,
+                )
 
     def test_omitted_cells_and_frames_fail_closed(self):
         w = Wire()

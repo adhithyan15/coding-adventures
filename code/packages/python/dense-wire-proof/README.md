@@ -17,26 +17,18 @@ findings.
 
 ## Run with an explicit native ADJ executable
 
-The host loads the bundled rules and binds an executor. This example uses a
-temporary file and the offline CLI. Pass the absolute path to the vetted native
-executable installed by your application.
+The host loads the bundled rules and binds an executor. The
+[bounded CLI example](examples/bounded_cli.py) uses a temporary program file,
+reads at most the supplied output budget plus one byte to detect overflow,
+discards stderr, and applies a deadline. Pass the absolute path to the vetted
+native executable installed by your application. The adapter deadline also
+applies to requests within the input-size limits.
 
 ```python
 from importlib.resources import files
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import subprocess
+from examples.bounded_cli import bounded_cli
 
 from dense_wire_proof import run
-
-
-def offline_cli(executable, program):
-    with TemporaryDirectory() as directory:
-        path = Path(directory) / "evidence.adj"
-        path.write_text(program, encoding="utf-8")
-        return subprocess.run(
-            [executable, str(path)], check=True, capture_output=True, timeout=10
-        ).stdout
 
 
 def example(adj_cli_path):
@@ -57,7 +49,7 @@ def example(adj_cli_path):
             "cell_span": [16, 26],
         }],
     }
-    return run(payload, native_executable=adj_cli_path, execute=offline_cli, rules=rules)
+    return run(payload, native_executable=adj_cli_path, execute=bounded_cli, rules=rules)
 ```
 
 The example's `canonical_program` contains one assertion for sweating at
@@ -67,10 +59,17 @@ witnesses. `structural_eligible` describes the available wire evidence, and
 The reply also includes `adj_program` and `native_receipt`. Both may contain
 source-linked evidence. The application decides where to retain them.
 
-The executor and rule text are application-selected dependencies. The package
-uses the executor as its ADJ implementation and checks the returned source
-citations. A controlled bundle can pin both dependencies once and expose a
-payload-only function to callers.
+The executor receives `(native_executable, program, max_output_bytes)` and
+returns UTF-8 JSON bytes. It must bound capture before returning. The package
+checks receipt size before decoding and verifies exact native query bindings
+against the parsed wire, including scope, conflicting sites, and proposal
+acceptance. An invocation digest commits to the original note bytes, sorted
+distinct proposals, and supplied rule bytes. The native invocation witness
+and original citations must match that digest. The digest binds inputs to
+evidence. Executable trust belongs to the calling application.
+
+A controlled bundle can pin the executable, executor, and rule resource once
+and expose a payload-only function to callers.
 
 ## Test
 

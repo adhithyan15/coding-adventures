@@ -16,8 +16,9 @@ every nonempty cell. Partial inventories fail before proof execution.
 
 The package emits a self-contained ADJ program by combining byte-located facts
 with its published rule text. The caller explicitly supplies the rule text, an
-executable identifier, and a narrow executor accepting that identifier and the
-program. The executor returns native ADJ JSON. Its consumer implementation
+executable identifier, and a narrow executor accepting that identifier, the
+program, and a maximum output byte count. The executor enforces that budget
+during capture and returns UTF-8 native ADJ JSON bytes. Its consumer implementation
 decides which executable and file or process capabilities are available.
 Callers can construct a controlled bundle around a pinned executable and
 packaged rule resource. The reusable runtime acquires no ambient host services
@@ -37,15 +38,22 @@ and returns the program and native proof for caller-managed persistence.
    eligibility and model-backed assertions are reported separately.
 4. Each assertion carries distinct field-code, state-opcode, and literal
    citations, as well as the original source and identity contexts. The runtime
-   validates returned citations against its emitted source inventory.
+   validates returned citations against its emitted source inventory. The
+   original note bytes, canonical proposal set, and rule text determine an
+   invocation digest used in source IDs. A native query returns the same
+   invocation even when the request has no assertions.
 5. The uncertain opcode supplies an explicit uncertainty finding when admitted.
    Conjunctions pair accepted sites from independent owners and express no
    clinical interpretation.
 
 Canonical assertions use source-byte order. Duplicate model proposals collapse
 at one site, while separate agreeing occurrences carry separate bindings.
-Malformed spans, missing source inventory, and malformed proof receipts fail
-closed. The resulting artifact is an educational controlled-language boundary.
+The runtime independently checks complete native binding sets against the
+original wire roles, target identities, field and state types, and proposals.
+Missing or conflicting rows, invalid citations, and resource limit violations
+fail the request. The runtime caps original input at 8,192 UTF-8 bytes, 24
+frames, 32 cells, and 128 proposals. It enforces a 16 MiB output cap before
+decoding the receipt. The resulting artifact is an educational controlled-language boundary.
 Inference, learning, release data and biomedical evaluation live outside it.
 
 ## Verification

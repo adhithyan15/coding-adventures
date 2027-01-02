@@ -59,3 +59,13 @@ codes, treating literals as opaque.
 Supply every frame and every nonempty cell, including reference or question
 material. The geometry validator checks the entire original input before ADJ
 evaluates report scope, conflicts, and proposal agreement.
+
+## Runtime limits
+
+Before native execution the package accepts up to 8,192 original UTF-8 bytes,
+24 frames, 32 cells total, and 128 submitted proposals. Each proposal label
+may use up to 64 UTF-8 bytes. The caller-supplied rule resource has a 32,768-byte
+limit. Native output may use up to 16 MiB of UTF-8 JSON, with up to 256 citations
+per answer. A limit violation fails the request instead of truncating its
+evidence. Proposal order and exact duplicate proposals have no effect on the
+deterministic invocation.
