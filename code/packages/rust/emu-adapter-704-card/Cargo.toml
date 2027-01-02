@@ -1,0 +1,16 @@
+[package]
+name = "emu-adapter-704-card"
+version = "0.1.0"
+edition = "2021"
+description = "IBM 704 card orders over emu-dev-card (VOS-008): READ_COLS from the card pair into simulator memory"
+
+[lib]
+name = "emu_adapter_704_card"
+path = "src/lib.rs"
+
+[dependencies]
+emu-core = { path = "../emu-core" }
+emu-dev-card = { path = "../emu-dev-card" }
+emu-host-card = { path = "../emu-host-card" }
+emu-host-console = { path = "../emu-host-console" }
+ibm704-simulator = { path = "../ibm704-simulator" }

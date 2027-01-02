@@ -1,0 +1,12 @@
+[package]
+name = "emu-dev-console"
+version = "0.1.0"
+edition = "2021"
+description = "Console device of the verified-OS program (VOS-006a, EMU00): a byte UART data port as an emu-core Device with host feed and board drain"
+
+[lib]
+name = "emu_dev_console"
+path = "src/lib.rs"
+
+[dependencies]
+emu-core = { path = "../emu-core" }

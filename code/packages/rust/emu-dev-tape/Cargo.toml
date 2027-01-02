@@ -1,0 +1,14 @@
+[package]
+name = "emu-dev-tape"
+version = "0.1.0"
+edition = "2021"
+description = "Paper-tape reader and punch for the verified-OS EDSAC rung (VOS-006b): 5-hole frame devices over the emu-core bus"
+
+[lib]
+name = "emu_dev_tape"
+path = "src/lib.rs"
+
+[dependencies]
+emu-core = { path = "../emu-core" }
+
+[dev-dependencies]

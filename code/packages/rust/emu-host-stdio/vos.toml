@@ -1,0 +1,8 @@
+class = "H"
+kind = "production"
+# Floor 90, not 95: four lines need a terminal or redirected stdin and
+# cannot run under a plain `cargo test` (StdinSource::next_byte's body,
+# StdoutSink's latched return). They name OS handles only, zero logic;
+# the shared read_one_byte/write_one_byte fns they call are at 100%,
+# including every injected-fault arm. A pty harness owns those lines.
+coverage-floor = 90

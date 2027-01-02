@@ -1,0 +1,3 @@
+class = "H"
+kind = "production"
+coverage-floor = 95

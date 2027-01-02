@@ -6906,6 +6906,77 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 
 [[package]]
+name = "emu-adapter-704-card"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+ "emu-dev-card",
+ "emu-host-card",
+ "emu-host-console",
+ "ibm704-simulator",
+]
+
+[[package]]
+name = "emu-core"
+version = "0.1.0"
+
+[[package]]
+name = "emu-dev-card"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+]
+
+[[package]]
+name = "emu-dev-console"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+]
+
+[[package]]
+name = "emu-dev-tape"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+]
+
+[[package]]
+name = "emu-host-card"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+ "emu-dev-card",
+ "emu-host-console",
+]
+
+[[package]]
+name = "emu-host-console"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+ "emu-dev-console",
+]
+
+[[package]]
+name = "emu-host-stdio"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+ "emu-dev-console",
+ "emu-host-console",
+]
+
+[[package]]
+name = "emu-host-tape"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+ "emu-dev-tape",
+ "emu-host-console",
+]
+
+[[package]]
 name = "engineering-core"
 version = "0.1.0"
 dependencies = [

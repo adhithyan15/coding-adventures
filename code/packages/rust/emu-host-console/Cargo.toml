@@ -1,0 +1,15 @@
+[package]
+name = "emu-host-console"
+version = "0.1.0"
+edition = "2021"
+description = "Host side of the verified-OS console (VOS-006a): byte interfaces, a by-value pump, and fixed-capacity fakes"
+
+[lib]
+name = "emu_host_console"
+path = "src/lib.rs"
+
+[dependencies]
+emu-dev-console = { path = "../emu-dev-console" }
+
+[dev-dependencies]
+emu-core = { path = "../emu-core" }
