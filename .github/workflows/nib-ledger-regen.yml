@@ -1,10 +1,11 @@
-# TEMPORARY one-shot Nib ledger regen (delete after use — see #24509 context).
+# Manual Nib ledger regen (workflow_dispatch only — see the Nib conformance
+# README and the queue issue for when a regen is required).
 # The conformance ledger tracks x86-64 code, so gen refuses to run anywhere
 # but a full-toolchain x86-64 Linux host. This dispatches exactly that host,
 # runs the repo's own gen, and uploads the rewritten ledger files for a human
 # (or the coordinator) to inspect and commit through the normal PR flow.
 # It commits nothing and opens no PR by itself.
-name: Nib ledger one-shot regen
+name: Nib ledger regen
 
 on:
   workflow_dispatch:
