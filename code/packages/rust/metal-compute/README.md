@@ -20,7 +20,10 @@ page and import it into the selected Metal device. `MetalPageIngress` checks
 the entire runtime page against the supplied budget. It widens little-endian
 FP16 or BF16 into a private, existing F32 Metal buffer and returns that same
 buffer after checked completion. The application can then bind it to its
-next Metal pass.
+next Metal pass. If the initial status is indeterminate, pass the same
+generation to `poll_widen` to observe the existing command. A terminal
+success returns the destination once. A terminal error permits the page
+to be retired.
 
 Call `retire` after use. A native reference can keep the page charged until
 the matching Metal deallocator completes the unmap. Inspect `snapshot` and

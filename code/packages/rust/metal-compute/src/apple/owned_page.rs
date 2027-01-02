@@ -1,10 +1,13 @@
-//! Owned packed ingress bound to one selected, synchronous Metal device.
+//! Owned packed ingress bound to one selected Metal device.
 
 use std::{ffi::c_void, fmt, slice};
 
-use objc_bridge::{msg, msg_ptr, msg_usize, Id};
+use objc_bridge::{msg, msg_ptr, msg_usize, retain, Id};
 
-use super::{AutoRelease, MetalBuffer, MetalCommandQueue, MetalComputePipeline, MetalDevice};
+use super::{
+    AutoRelease, MetalBuffer, MetalCommandQueue, MetalComputePipeline, MetalDevice,
+    SubmittedMetalCommand,
+};
 use crate::{MetalCommandError, MetalError};
 
 #[repr(C)]
@@ -81,17 +84,29 @@ pub struct MetalPageSnapshot {
     pub unmap_attempts: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Observation of the widening command belonging to one live generation.
+pub enum MetalPagePoll {
+    /// The observed native status did not establish a terminal outcome.
+    Pending { native_status: u64 },
+    /// Successful completion returns the original destination exactly once.
+    Ready(MetalBuffer),
+}
+
 enum CommandUse {
     Fresh,
+    Pending(PendingWiden),
     Succeeded,
     Failed,
-    Uncertain,
+}
+
+struct PendingWiden {
+    command: SubmittedMetalCommand,
+    output: MetalBuffer,
+    _queue: AutoRelease,
 }
 
 struct ImportedPage {
     buffer: Option<MetalBuffer>,
-    unsettled_output: Option<MetalBuffer>,
     record: AutoRelease,
     generation: u64,
     logical_bytes: usize,
@@ -99,28 +114,30 @@ struct ImportedPage {
 }
 
 impl ImportedPage {
-    fn finish_widen(
+    fn observe_widen(
         &mut self,
-        result: Result<(), MetalCommandError>,
-    ) -> Result<MetalBuffer, MetalPageError> {
-        match result {
-            Ok(()) => {
-                self.command = CommandUse::Succeeded;
-                Ok(self
-                    .unsettled_output
-                    .take()
-                    .expect("staged widening output"))
-            }
-            Err(error) => {
-                // MTLCommandBufferStatusError is terminal. Keep both
-                // resources in the slot if the observed status is uncertain.
-                if error == MetalCommandError::CompletionStatus(5) {
-                    self.command = CommandUse::Failed;
-                    drop(self.unsettled_output.take());
-                }
-                Err(MetalPageError::Command(error))
-            }
+        observe: impl FnOnce(&SubmittedMetalCommand) -> u64,
+    ) -> Result<MetalPagePoll, MetalPageError> {
+        const ERROR: u64 = 5; // MTLCommandBufferStatusError
+        let CommandUse::Pending(pending) = &self.command else {
+            return Err(MetalPageError::CommandState);
+        };
+        // Inspect while the complete pending bundle still belongs to the slot.
+        let status = observe(&pending.command);
+        let settled = match status {
+            SubmittedMetalCommand::COMPLETED => CommandUse::Succeeded,
+            ERROR => CommandUse::Failed,
+            native_status => return Ok(MetalPagePoll::Pending { native_status }),
+        };
+        let CommandUse::Pending(pending) = std::mem::replace(&mut self.command, settled) else {
+            unreachable!("only a pending command can settle");
+        };
+        if status == ERROR {
+            return Err(MetalPageError::Command(
+                MetalCommandError::CompletionStatus(status),
+            ));
         }
+        Ok(MetalPagePoll::Ready(pending.output))
     }
 
     fn snapshot(&self, page_bytes: usize) -> MetalPageSnapshot {
@@ -228,7 +245,6 @@ impl<'device> MetalPageIngress<'device> {
         let buffer = make_buffer(self.device.device, record.0);
         let mut page = ImportedPage {
             buffer: None,
-            unsettled_output: None,
             record,
             generation,
             logical_bytes,
@@ -265,8 +281,8 @@ impl<'device> MetalPageIngress<'device> {
     /// Widen in one checked Metal command. The destination must hold exactly
     /// the expanded logical prefix and belong to this device. Ownership
     /// transfers on entry. The same buffer is returned only on success.
-    /// An uncertain status keeps both buffers private and precludes reuse
-    /// of this owner. The checked submission leaves no command to poll.
+    /// After an indeterminate command status, use `poll_widen` with the
+    /// same generation to observe the existing submission.
     pub fn widen(
         &mut self,
         queue: &MetalCommandQueue,
@@ -274,13 +290,30 @@ impl<'device> MetalPageIngress<'device> {
         format: PackedWeightFormat,
         output: MetalBuffer,
     ) -> Result<MetalBuffer, MetalPageError> {
+        self.widen_with(
+            queue,
+            generation,
+            format,
+            output,
+            SubmittedMetalCommand::wait_status,
+        )
+    }
+
+    fn widen_with(
+        &mut self,
+        queue: &MetalCommandQueue,
+        generation: u64,
+        format: PackedWeightFormat,
+        output: MetalBuffer,
+        observe: impl FnOnce(&SubmittedMetalCommand) -> u64,
+    ) -> Result<MetalBuffer, MetalPageError> {
         let page = self
             .page
             .as_mut()
             .filter(|page| page.generation == generation)
             .ok_or(MetalPageError::StaleGeneration)?;
         let narrow = page.buffer.as_ref().ok_or(MetalPageError::CommandState)?;
-        if page.command != CommandUse::Fresh {
+        if !matches!(page.command, CommandUse::Fresh) {
             return Err(MetalPageError::CommandState);
         }
         let elements = page.logical_bytes / 2;
@@ -328,9 +361,39 @@ impl<'device> MetalPageIngress<'device> {
                 encoder.dispatch_threads_1d(count, pipeline.preferred_threads_1d());
             })
             .map_err(MetalPageError::Command)?;
-        page.command = CommandUse::Uncertain;
-        page.unsettled_output = Some(output);
-        page.finish_widen(commands.finish())
+        // The page may observe this command after the caller's queue
+        // borrow ends. Keep a native reference along with the submission.
+        let queue = AutoRelease(unsafe { retain(queue.queue) });
+        let command = commands.submit().map_err(MetalPageError::Command)?;
+        page.command = CommandUse::Pending(PendingWiden {
+            command,
+            output,
+            _queue: queue,
+        });
+        match page.observe_widen(observe)? {
+            MetalPagePoll::Ready(output) => Ok(output),
+            MetalPagePoll::Pending { native_status } => Err(MetalPageError::Command(
+                MetalCommandError::CompletionStatus(native_status),
+            )),
+        }
+    }
+
+    /// Observe the original submission without starting or waiting for work.
+    /// Returns `CommandState` before submission or after terminal settlement.
+    pub fn poll_widen(&mut self, generation: u64) -> Result<MetalPagePoll, MetalPageError> {
+        self.poll_widen_with(generation, SubmittedMetalCommand::status)
+    }
+
+    fn poll_widen_with(
+        &mut self,
+        generation: u64,
+        observe: impl FnOnce(&SubmittedMetalCommand) -> u64,
+    ) -> Result<MetalPagePoll, MetalPageError> {
+        self.page
+            .as_mut()
+            .filter(|page| page.generation == generation)
+            .ok_or(MetalPageError::StaleGeneration)?
+            .observe_widen(observe)
     }
 
     /// Release the application reference and return the current receipt.
@@ -341,7 +404,7 @@ impl<'device> MetalPageIngress<'device> {
             .as_mut()
             .filter(|page| page.generation == generation)
             .ok_or(MetalPageError::StaleGeneration)?;
-        if page.command == CommandUse::Uncertain {
+        if matches!(page.command, CommandUse::Pending(_)) {
             return Err(MetalPageError::CommandState);
         }
         drop(page.buffer.take());

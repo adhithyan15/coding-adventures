@@ -656,20 +656,38 @@ mod apple {
             Ok(())
         }
 
+        fn submit(self) -> Result<SubmittedMetalCommand, MetalCommandError> {
+            let buffer = self.buffer.ok_or(MetalCommandError::Aborted)?;
+            unsafe { msg!(buffer.0, "commit") };
+            Ok(SubmittedMetalCommand { buffer })
+        }
+
         /// Submit exactly once and wait for a successful terminal status.
         pub fn finish(self) -> Result<(), MetalCommandError> {
-            // MTLCommandBufferStatusCompleted in Metal/MTLCommandBuffer.h.
-            const COMPLETED: u64 = 4;
-            let buffer = self.buffer.ok_or(MetalCommandError::Aborted)?;
-            unsafe {
-                msg!(buffer.0, "commit");
-                msg!(buffer.0, "waitUntilCompleted");
-                let status = msg_u64!(buffer.0, "status");
-                if status != COMPLETED {
-                    return Err(MetalCommandError::CompletionStatus(status));
-                }
+            let command = self.submit()?;
+            let status = command.wait_status();
+            if status != SubmittedMetalCommand::COMPLETED {
+                return Err(MetalCommandError::CompletionStatus(status));
             }
             Ok(())
+        }
+    }
+
+    // Unlike the recording type, this handle can only observe the submission.
+    struct SubmittedMetalCommand {
+        buffer: AutoRelease,
+    }
+
+    impl SubmittedMetalCommand {
+        const COMPLETED: u64 = 4; // MTLCommandBufferStatusCompleted
+
+        fn status(&self) -> u64 {
+            unsafe { msg_u64!(self.buffer.0, "status") }
+        }
+
+        fn wait_status(&self) -> u64 {
+            unsafe { msg!(self.buffer.0, "waitUntilCompleted") };
+            self.status()
         }
     }
 
@@ -895,7 +913,8 @@ pub use apple::{
 
 #[cfg(all(target_os = "macos", feature = "owned-page-ingress"))]
 pub use apple::{
-    MetalPageError, MetalPageIngress, MetalPageRelease, MetalPageSnapshot, PackedWeightFormat,
+    MetalPageError, MetalPageIngress, MetalPagePoll, MetalPageRelease, MetalPageSnapshot,
+    PackedWeightFormat,
 };
 
 // --------------------------------------------------------------------------

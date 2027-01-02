@@ -122,25 +122,44 @@ fn nil_constructor_reclaims_unwrapped_vm_without_a_native_callback_and_allows_re
 }
 
 #[test]
-fn indeterminate_status_keeps_both_allocations_private_and_charged() {
+fn pending_observations_return_the_same_native_destination_once() {
     let device = MetalDevice::new().expect("requires a real Metal device");
+    let queue = device.command_queue();
     let page_size = MetalPageIngress::page_bytes();
     let mut ingress = MetalPageIngress::new(&device, page_size);
-    let id = ingress.import(2, |bytes| bytes.fill(0)).unwrap();
-    let slot = ingress.page.as_mut().unwrap();
-
-    // Exercise the production completion classifier without faulting the GPU.
-    // These are genuine allocations with no command submitted against them.
-    slot.command = CommandUse::Uncertain;
-    slot.unsettled_output = Some(device.alloc(4).unwrap());
+    let id = ingress
+        .import(2, |bytes| bytes.copy_from_slice(&[0, 0x3c]))
+        .unwrap();
+    let destination = device.alloc(4).unwrap();
+    let original = destination.buffer;
+    let mut submitted = None;
     assert!(matches!(
-        slot.finish_widen(Err(MetalCommandError::CompletionStatus(3))),
+        ingress.widen_with(
+            &queue,
+            id,
+            PackedWeightFormat::Fp16,
+            destination,
+            |command| {
+                // Complete genuine GPU work, then mask its first observation.
+                assert_eq!(command.wait_status(), SubmittedMetalCommand::COMPLETED);
+                submitted = Some(command.buffer.0);
+                3
+            }
+        ),
         Err(MetalPageError::Command(
             MetalCommandError::CompletionStatus(3)
         ))
     ));
-    assert_eq!(slot.command, CommandUse::Uncertain);
-    assert!(slot.unsettled_output.is_some());
+    let CommandUse::Pending(pending) = &ingress.page.as_ref().unwrap().command else {
+        panic!("unconfirmed submission lost its owner");
+    };
+    assert_eq!(pending.command.buffer.0, submitted.unwrap());
+    assert_eq!(pending.output.buffer, original);
+    assert_eq!(pending._queue.0, queue.queue);
+
+    let before = ingress.snapshot(id).unwrap();
+    assert_eq!(before.charged_bytes, page_size);
+    assert_eq!((before.callbacks, before.unmap_attempts), (0, 0));
     assert!(matches!(
         ingress.retire(id),
         Err(MetalPageError::CommandState)
@@ -149,51 +168,115 @@ fn indeterminate_status_keeps_both_allocations_private_and_charged() {
         ingress.acknowledge(id),
         Err(MetalPageError::ReleasePending)
     ));
-    let before = ingress.snapshot(id).unwrap();
-    assert_eq!(before.charged_bytes, page_size);
-    assert_eq!((before.callbacks, before.unmap_attempts), (0, 0));
     assert!(matches!(
-        ingress.import(2, |_| panic!("uncertain slot reached fill")),
+        ingress.import(2, |_| panic!("pending slot reached fill")),
         Err(MetalPageError::SlotOccupied)
     ));
     assert!(matches!(
         ingress.widen(
-            &device.command_queue(),
+            &queue,
             id,
             PackedWeightFormat::Fp16,
-            device.alloc(4).unwrap(),
+            device.alloc(4).unwrap()
         ),
         Err(MetalPageError::CommandState)
     ));
-    assert_eq!(ingress.snapshot(id).unwrap(), before);
+    for raw in [0, 1, 2, 3, u64::MAX] {
+        let poll = ingress.poll_widen_with(id, |command| {
+            assert_eq!(command.buffer.0, submitted.unwrap());
+            raw
+        });
+        assert!(
+            matches!(poll, Ok(MetalPagePoll::Pending { native_status }) if native_status == raw)
+        );
+        assert_eq!(ingress.snapshot(id).unwrap(), before);
+    }
+    assert!(matches!(
+        ingress.poll_widen_with(id + 1, |_| panic!("stale poll reached the command")),
+        Err(MetalPageError::StaleGeneration)
+    ));
+
+    // Queue ownership survives the end of the caller's native queue handle.
+    drop(queue);
+    let destination = match ingress.poll_widen(id) {
+        Ok(MetalPagePoll::Ready(output)) => output,
+        _ => panic!("completed Metal command did not release the destination"),
+    };
+    assert_eq!(destination.buffer, original);
+    assert_eq!(destination.as_slice(), &1.0_f32.to_le_bytes());
+    assert!(matches!(
+        ingress.poll_widen_with(id, |_| panic!("duplicate poll reached the command")),
+        Err(MetalPageError::CommandState)
+    ));
+    ingress.retire(id).unwrap();
+    await_release(&ingress, id);
+    ingress.acknowledge(id).unwrap();
 }
 
 #[test]
-fn definitive_terminal_error_allows_retirement_then_fresh_widening() {
+fn pending_to_terminal_error_discards_output_and_retires_for_a_fresh_widening() {
     let device = MetalDevice::new().expect("requires a real Metal device");
+    let queue = device.command_queue();
     let mut ingress = MetalPageIngress::new(&device, MetalPageIngress::page_bytes());
     let id = ingress.import(2, |bytes| bytes.fill(0)).unwrap();
-    let slot = ingress.page.as_mut().unwrap();
-    // This simulates terminal driver status for a staged but unsent command.
-    slot.command = CommandUse::Uncertain;
-    slot.unsettled_output = Some(device.alloc(4).unwrap());
+    let mut submitted = None;
     assert!(matches!(
-        slot.finish_widen(Err(MetalCommandError::CompletionStatus(5))),
+        ingress.widen_with(
+            &queue,
+            id,
+            PackedWeightFormat::Fp16,
+            device.alloc(4).unwrap(),
+            |command| {
+                assert_eq!(command.wait_status(), SubmittedMetalCommand::COMPLETED);
+                submitted = Some(command.buffer.0);
+                3
+            },
+        ),
+        Err(MetalPageError::Command(
+            MetalCommandError::CompletionStatus(3)
+        ))
+    ));
+    let observed = ingress.poll_widen_with(id, |command| {
+        // Fault only the observation of completed work. Do not fault the device.
+        assert_eq!(command.buffer.0, submitted.unwrap());
+        5
+    });
+    assert!(matches!(
+        observed,
         Err(MetalPageError::Command(
             MetalCommandError::CompletionStatus(5)
         ))
     ));
-    assert_eq!(slot.command, CommandUse::Failed);
-    assert!(slot.unsettled_output.is_none());
+    assert!(matches!(
+        ingress.page.as_ref().unwrap().command,
+        CommandUse::Failed
+    ));
+    assert!(matches!(
+        ingress.poll_widen_with(id, |_| panic!("duplicate failure reached the command")),
+        Err(MetalPageError::CommandState)
+    ));
+
     ingress.retire(id).unwrap();
-    await_release(&ingress, id);
+    let released = await_release(&ingress, id);
+    assert_eq!(
+        (
+            released.callbacks,
+            released.unmap_attempts,
+            released.charged_bytes
+        ),
+        (1, 1, 0)
+    );
     ingress.acknowledge(id).unwrap();
 
     let next = ingress.import(2, |bytes| bytes.fill(0)).unwrap();
     assert!(next > id);
+    assert!(matches!(
+        ingress.poll_widen(id),
+        Err(MetalPageError::StaleGeneration)
+    ));
     let output = ingress
         .widen(
-            &device.command_queue(),
+            &queue,
             next,
             PackedWeightFormat::Fp16,
             device.alloc(4).unwrap(),
