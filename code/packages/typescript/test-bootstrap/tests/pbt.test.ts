@@ -90,14 +90,12 @@ function evalBytesProperty(name: string, b: Uint8Array): boolean {
   }
 }
 
-describe("PBT Engine Conformance Suite (VER05 / pbt-v1)", () => {
-  const corpusPath = path.resolve(
-    __dirname,
-    "../../../../specs/fixtures/pbt-v1/cases.tfv",
-  );
-  const corpusContent = fs.readFileSync(corpusPath, "utf-8");
-  const records = parseFile(corpusContent);
+// Read at module load, not inside `describe`: a throwing `describe` body does
+// not count as a failed test in node:test, so a missing fixture could pass.
+const corpusPath = path.resolve(__dirname, "../../../../specs/fixtures/pbt-v1/cases.tfv");
+const records = parseFile(fs.readFileSync(corpusPath, "utf-8"));
 
+describe("PBT Engine Conformance Suite (VER05 / pbt-v1)", () => {
   it("loads exactly 25 conformance cases from pbt-v1/cases.tfv", () => {
     expect(records.length).toBe(25);
   });

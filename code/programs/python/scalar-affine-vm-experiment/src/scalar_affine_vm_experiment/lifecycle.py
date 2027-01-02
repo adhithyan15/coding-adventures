@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,6 +27,22 @@ from neural_graph_vm import (
     run_neural_bytecode_forward,
     run_neural_bytecode_training_step,
     serialize_neural_training_state,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class VmOperations:
+    """The three VM operations that an NN59 invocation may observe."""
+
+    compile_forward: Callable[[MultiDirectedGraph[str]], NeuralBytecodeModule]
+    training_step: Callable[..., tuple[dict[str, float], NeuralTrainingState]]
+    forward: Callable[[NeuralBytecodeModule, dict[str, float]], dict[str, float]]
+
+
+DEFAULT_VM_OPERATIONS = VmOperations(
+    compile_forward=compile_neural_graph_to_bytecode,
+    training_step=run_neural_bytecode_training_step,
+    forward=run_neural_bytecode_forward,
 )
 
 DATASET_ID = "scalar-threshold-v1"
@@ -372,7 +389,12 @@ def _scheduled_row(rows: tuple[tuple[str, int, int], ...], cursor: int) -> tuple
     return rows[cursor % 4]
 
 
-def _make_projection(module: NeuralBytecodeModule, state: NeuralTrainingState) -> NeuralBytecodeModule:
+def _make_projection(
+    module: NeuralBytecodeModule,
+    state: NeuralTrainingState,
+    *,
+    vm_operations: VmOperations = DEFAULT_VM_OPERATIONS,
+) -> NeuralBytecodeModule:
     # Parameter order is not parameter meaning. Resolve the admitted IDs/roles,
     # then copy values into a fresh forward-only graph. The original training
     # graph/model provenance stays separate from this derived module.
@@ -391,7 +413,7 @@ def _make_projection(module: NeuralBytecodeModule, state: NeuralTrainingState) -
     graph.add_edge("x", "affine", params["weight"], {}, "00-weight")
     graph.add_edge("one", "affine", params["bias"], {}, "01-bias")
     graph.add_edge("affine", "y", 1.0, {}, "02-output")
-    projection = compile_neural_graph_to_bytecode(graph)
+    projection = vm_operations.compile_forward(graph)
     opcodes = [instruction.op for function in projection.functions for instruction in function.instructions]
     if opcodes != ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]:
         raise ContractError("forward compiler returned an unexpected projection program")
@@ -400,13 +422,19 @@ def _make_projection(module: NeuralBytecodeModule, state: NeuralTrainingState) -
     return projection
 
 
-def _scores(module: NeuralBytecodeModule, state: NeuralTrainingState, rows: list[tuple[str, int, int]]) -> list[float]:
-    projection = _make_projection(module, state)
+def _scores(
+    module: NeuralBytecodeModule,
+    state: NeuralTrainingState,
+    rows: list[tuple[str, int, int]],
+    *,
+    vm_operations: VmOperations = DEFAULT_VM_OPERATIONS,
+) -> list[float]:
+    projection = _make_projection(module, state, vm_operations=vm_operations)
     results: list[float] = []
     for _, x, _ in rows:
         if type(x) is not int or x == 0 or not -4 <= x <= 4:
             raise ContractError("invalid inference input")
-        output = run_neural_bytecode_forward(projection, {"x": float(x)})
+        output = vm_operations.forward(projection, {"x": float(x)})
         if type(output) is not dict or tuple(output) != ("y",) or type(output["y"]) is not float or not math.isfinite(output["y"]):
             raise ContractError("forward VM produced invalid output")
         results.append(output["y"])
@@ -469,8 +497,15 @@ class RunInputs:
 class TrainingRun:
     """Pure training lifecycle over supplied bytes and NN58 VM functions."""
 
-    def __init__(self, inputs: RunInputs, checkpoint_raw: bytes | None = None) -> None:
+    def __init__(
+        self,
+        inputs: RunInputs,
+        checkpoint_raw: bytes | None = None,
+        *,
+        vm_operations: VmOperations = DEFAULT_VM_OPERATIONS,
+    ) -> None:
         self.inputs = inputs
+        self.vm_operations = vm_operations
         self.context = validate_context(inputs.context_raw)
         self.rows_doc = _load_dataset(inputs.dataset_raw)
         self.config = _load_config(inputs.config_raw, inputs.dataset_raw, inputs.graph_raw)
@@ -608,7 +643,7 @@ class TrainingRun:
             row_id, x, target = row
             if row_id != self.rows_doc[cursor % 4]["id"] or x != self.rows_doc[cursor % 4]["x"] or target != self.rows_doc[cursor % 4]["target"]:
                 raise ContractError("scheduler row does not match validated dataset order")
-            result, self.state = run_neural_bytecode_training_step(
+            result, self.state = self.vm_operations.training_step(
                 self.module,
                 self.state,
                 x=float(x),
@@ -687,10 +722,16 @@ class TrainingRun:
         }
         if cursor < 400:
             return files
-        scores = _scores(self.module, self.state, list(TRAIN_ROWS))
+        scores = _scores(self.module, self.state, list(TRAIN_ROWS), vm_operations=self.vm_operations)
         train_metrics = _metrics(list(TRAIN_ROWS), scores)
-        validation_metrics = _metrics(list(VALIDATION_ROWS), _scores(self.module, self.state, list(VALIDATION_ROWS)))
-        test_metrics = _metrics(list(TEST_ROWS), _scores(self.module, self.state, list(TEST_ROWS)))
+        validation_metrics = _metrics(
+            list(VALIDATION_ROWS),
+            _scores(self.module, self.state, list(VALIDATION_ROWS), vm_operations=self.vm_operations),
+        )
+        test_metrics = _metrics(
+            list(TEST_ROWS),
+            _scores(self.module, self.state, list(TEST_ROWS), vm_operations=self.vm_operations),
+        )
         _, baseline = _baseline(list(TRAIN_ROWS))
         test_correct = test_metrics["true_positive"] + test_metrics["true_negative"]
         base_test_correct = baseline["test"]["true_positive"] + baseline["test"]["true_negative"]
@@ -757,7 +798,11 @@ class TrainingRun:
         inference_input = compact_bytes({"format": "NN59-inference-input-v1", "rows": [{"id": row_id, "x": x} for row_id, x, _ in TEST_ROWS]})
         infer_results = [
             {"id": row_id, "score": score, "prediction": 1 if score >= 0.0 else -1}
-            for (row_id, _, _), score in zip(TEST_ROWS, _scores(self.module, self.state, list(TEST_ROWS)), strict=True)
+            for (row_id, _, _), score in zip(
+                TEST_ROWS,
+                _scores(self.module, self.state, list(TEST_ROWS), vm_operations=self.vm_operations),
+                strict=True,
+            )
         ]
         inference_output = compact_bytes({"format": "NN59-inference-output-v1", "results": infer_results})
         files["inference-input.json"] = inference_input
@@ -768,7 +813,13 @@ class TrainingRun:
         return files
 
 
-def infer(bundle_files: dict[str, bytes], input_raw: bytes, expected_inventory_sha: str) -> bytes:
+def infer(
+    bundle_files: dict[str, bytes],
+    input_raw: bytes,
+    expected_inventory_sha: str,
+    *,
+    vm_operations: VmOperations = DEFAULT_VM_OPERATIONS,
+) -> bytes:
     if set(bundle_files) != {"graph.json", "vm-state.json", "inventory.json"}:
         raise ContractError("bundle must contain exactly graph, state, and inventory")
     if any(type(value) is not bytes or len(value) > MAX_INPUT for value in bundle_files.values()):
@@ -807,7 +858,7 @@ def infer(bundle_files: dict[str, bytes], input_raw: bytes, expected_inventory_s
             raise ContractError("invalid inference x")
         ids.add(row_id)
         rows.append((row_id, x, 0))
-    scores = _scores(module, state, rows)
+    scores = _scores(module, state, rows, vm_operations=vm_operations)
     result = compact_bytes(
         {
             "format": "NN59-inference-output-v1",

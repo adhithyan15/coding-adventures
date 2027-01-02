@@ -158,6 +158,20 @@ matrix-runtime v0.1.0
 
 Only the upstream matrix-execution-layer crates as path deps.
 
+### Live buffer budgets
+
+Use `runtime.plan_with_memory_budget(&graph, &available_bytes)` when the
+caller knows how many additional bytes each executor can use. The snapshot
+is a `HashMap<ExecutorId, u64>`. Omitted executors have no byte restriction.
+CPU ingress, literals, transfer destination buffers, and compute buffers
+all contribute to the executor's peak until the schedule frees them.
+
+The method returns the ordinary cost-ranked plan when it fits. It can try
+other placements, including CPU, when an executor exceeds its budget.
+Admission measures the serial plan's explicit logical buffers. Allow extra
+headroom for backend workspaces, alignment, staging, and concurrent runs.
+Execution still handles allocation failure after the snapshot is taken.
+
 ## Out of scope (V1)
 
 Reserved for later:

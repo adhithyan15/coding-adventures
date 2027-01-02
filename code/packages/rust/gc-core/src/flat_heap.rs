@@ -134,8 +134,19 @@ struct FlatHeader {
     /// arena is freed together (on heap drop, or when a future compaction re-moves its
     /// live objects). Every `dealloc` site (`sweep`, `Drop`) skips arena-backed blocks.
     arena_backed: bool,
+    /// Opaque allocation class supplied by the embedding runtime.
+    class: u8,
     /// Explicit tail padding to reach exactly 32 bytes.
-    _pad: [u8; 8],
+    _pad: [u8; 7],
+}
+
+/// Metadata for a live, exact-base allocation lookup.
+///
+/// The payload pointer can be invalidated by collection or heap destruction.
+pub struct FlatAllocation {
+    pub payload: *mut u8,
+    pub size: usize,
+    pub class: u8,
 }
 
 /// Generation tag for a freshly-allocated object: the **young** generation, where
@@ -502,6 +513,13 @@ impl Drop for Arena {
 // wrapper store it in a `static`.
 unsafe impl Send for FlatHeap {}
 
+/// Null header sentinel without `ptr::null_mut()` provenance, for the intrusive
+/// allocation list.
+#[inline]
+const fn null_header() -> *mut FlatHeader {
+    ptr::without_provenance_mut(0)
+}
+
 impl Default for FlatHeap {
     fn default() -> Self {
         Self::new()
@@ -512,7 +530,7 @@ impl FlatHeap {
     /// An empty heap.
     pub fn new() -> Self {
         FlatHeap {
-            all: ptr::null_mut(),
+            all: null_header(),
             live_bytes: 0,
             collection_count: 0,
             collect_threshold: INITIAL_THRESHOLD,
@@ -591,6 +609,12 @@ impl FlatHeap {
     ///
     /// The returned pointer is 16-byte aligned (payload alignment invariant).
     pub fn alloc(&mut self, n: usize, kind: u16) -> *mut u8 {
+        self.alloc_with_class(n, kind, 0)
+    }
+
+    /// Allocate with an opaque class that follows the object through compaction.
+    /// The class is independent of the tracing layout identified by `kind`.
+    pub fn alloc_with_class(&mut self, n: usize, kind: u16, class: u8) -> *mut u8 {
         if n == 0 {
             return ptr::null_mut();
         }
@@ -623,6 +647,7 @@ impl FlatHeap {
             // it (it is reclaimed next cycle if it dies). Outside a mark this is `false`.
             (*block).marked = self.mark_in_progress;
             (*block).kind = kind;
+            (*block).class = class;
             (*block).generation = GEN_YOUNG; // new objects are born young
         }
         self.all = block;
@@ -899,6 +924,11 @@ impl FlatHeap {
     /// validated against the live-block list before any header is read, so a
     /// bogus address yields `None` and never a read.
     pub fn payload_size_at_base(&self, addr: usize) -> Option<usize> {
+        self.allocation_at_base(addr).map(|allocation| allocation.size)
+    }
+
+    /// Resolve an exact payload address to its live allocation and class.
+    pub fn allocation_at_base(&self, addr: usize) -> Option<FlatAllocation> {
         let h = self.find_header(addr);
         // The exact-base test is the same one `classify_precise_word` uses to
         // tell a genuine reference from an interior one: the payload begins
@@ -906,8 +936,15 @@ impl FlatHeap {
         if h.is_null() || h as usize + HEADER_SIZE != addr {
             return None;
         }
-        // SAFETY: `find_header` returned a live block we own; its header is valid.
-        Some(unsafe { (*h).size })
+        // SAFETY: `find_header` returned a live block we own. Its header and the
+        // payload immediately after it belong to the same allocation.
+        Some(unsafe {
+            FlatAllocation {
+                payload: h.cast::<u8>().add(HEADER_SIZE),
+                size: (*h).size,
+                class: (*h).class,
+            }
+        })
     }
 
     /// Whether the live set has reached the threshold — i.e. a collection is due.
@@ -1833,7 +1870,7 @@ impl FlatHeap {
             let before = self.object_count();
             let prev_live = self.live_bytes;
             self.sweep_state = Some(SweepState {
-                resume_after: ptr::null_mut(),
+                resume_after: null_header(),
                 freed: 0,
                 survived: 0,
                 live: 0,
@@ -2244,7 +2281,7 @@ impl FlatHeap {
             return;
         }
 
-        let h_tagged = if tag != 0 { self.find_header(stripped) } else { ptr::null_mut() };
+        let h_tagged = if tag != 0 { self.find_header(stripped) } else { null_header() };
         if !h_tagged.is_null() && h_tagged as usize + HEADER_SIZE == stripped {
             out.push(h_tagged);
             return;
@@ -3485,7 +3522,7 @@ impl FlatHeap {
     /// lower bound.
     fn find_header(&self, addr: usize) -> *mut FlatHeader {
         if addr == 0 {
-            return ptr::null_mut();
+            return null_header();
         }
         let mut h = self.all;
         // SAFETY: list walk over blocks we own / null.
@@ -3502,7 +3539,7 @@ impl FlatHeap {
                 h = (*h).next;
             }
         }
-        ptr::null_mut()
+        null_header()
     }
 
     /// Free unmarked blocks and age/tenure survivors; returns
@@ -3724,7 +3761,7 @@ impl Drop for FlatHeap {
                 h = next;
             }
         }
-        self.all = ptr::null_mut();
+        self.all = null_header();
         // `self.arenas` drops next (after this method), freeing the arena-backed blocks.
     }
 }

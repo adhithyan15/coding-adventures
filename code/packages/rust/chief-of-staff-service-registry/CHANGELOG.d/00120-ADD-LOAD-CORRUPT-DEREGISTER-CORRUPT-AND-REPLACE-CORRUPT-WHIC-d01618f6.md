@@ -1,0 +1,1 @@
+- Add `load_corrupt`, `deregister_corrupt` and `replace_corrupt`, which repair a record only at the revision the listing showed; `CorruptHostRecord` now carries that `revision()`, `RegistryError::NotCorrupt` is new and `Revision` is re-exported. See D18R R2d (#12138).

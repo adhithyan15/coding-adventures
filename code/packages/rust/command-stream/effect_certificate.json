@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/command-stream",
+  "source_digest": "8651ac7ad4cd25ad51c0c713af76c95ace0ca654507fa602e019aadf854b3c50",
+  "manifest_digest": "21a2da6caeed0dad9abec71c77864789f5c905a8e471db23de2cb28ad92a19ec",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "widen",
+      "signature": "pub fn widen(n: usize) -> u64",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

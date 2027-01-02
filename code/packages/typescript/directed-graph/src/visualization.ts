@@ -94,6 +94,8 @@ export interface DotOptions {
   nodeAttrs?: Map<string, Record<string, string>>;
   initial?: string;
   rankdir?: "LR" | "TB";
+  /** Refuse an encoded diagram larger than this many UTF-8 bytes. */
+  maxOutputBytes?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +115,8 @@ export interface DotOptions {
 export interface MermaidOptions {
   direction?: "LR" | "TD";
   initial?: string;
+  /** Refuse an encoded diagram larger than this many UTF-8 bytes. */
+  maxOutputBytes?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,8 +173,8 @@ function unknownInitial(initial: string): NodeNotFoundError {
 // DOT and Mermaid draw one arrow per (from, to) pair. For a labeled graph the
 // arrow carries all the labels of that pair, joined with ", ".
 
-/** One arrow: its ends, and its combined label if it has one. */
-type Arrow = readonly [from: string, to: string, label: string | undefined];
+/** One arrow and its labels in display order. */
+type Arrow = readonly [from: string, to: string, labels: readonly string[] | undefined];
 
 /** Order two strings by code unit, the order the rest of the package uses. */
 function compare(a: string, b: string): number {
@@ -201,7 +205,8 @@ function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
       grouped.push({ from, to, labels: [label] });
     }
   }
-  return grouped.map(({ from, to, labels }) => [from, to, labels.join(", ")]);
+  return grouped.map(({ from, to, labels }) => [from, to,
+    labels.length === 1 && labels[0] === "" ? undefined : labels]);
 }
 
 // ---------------------------------------------------------------------------
@@ -245,8 +250,8 @@ function escapeControls(text: string): string {
 //   <<b>x</b>>           "<<b>x</b>>"
 //   C:\new               "C:\\new"
 
-function dotQuote(text: string): string {
-  return `"${escapeControls(text.replace(/[\\"]/g, "\\$&"))}"`;
+function dotEscape(text: string): string {
+  return escapeControls(text.replace(/[\\"]/g, "\\$&"));
 }
 
 /** The DOT attributes a caller may set. No `URL`, `href` or `image`. */
@@ -268,16 +273,86 @@ const DOT_ATTRIBUTES: ReadonlySet<string> = new Set([
  *
  * Attribute names must be in `DOT_ATTRIBUTES`; values are always quoted.
  */
-function formatDotAttrs(attrs: Record<string, string>): string {
-  const parts = Object.keys(attrs)
-    .sort()
-    .map((key) => {
-      if (!DOT_ATTRIBUTES.has(key)) {
-        throw new InvalidOptionError();
+type DotAttr = readonly [key: string, value: string];
+
+function readDotAttrs(attrs: Record<string, string>): DotAttr[] {
+  return Object.keys(attrs).sort().map((key) => {
+    if (!DOT_ATTRIBUTES.has(key)) throw new InvalidOptionError();
+    const value = attrs[key];
+    if (typeof value !== "string") throw new InvalidOptionError();
+    return [key, value];
+  });
+}
+
+function writeDotAttrs(attrs: readonly DotAttr[], write: DiagramWriter): void {
+  write(" [");
+  for (const [index, [key, value]] of attrs.entries()) {
+    if (index !== 0) write(", ");
+    write(key, "=");
+    writeQuoted(value, dotEscape, write);
+  }
+  write("]");
+}
+
+type DiagramWriter = (...chunks: string[]) => void;
+
+/** Escape bounded tokens so a single long value cannot allocate its full
+ * escaped form before measurement. Keep UTF-16 surrogate pairs together. */
+function writeEscaped(text: string, escape: (input: string) => string, write: DiagramWriter): void {
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(start + 1024, text.length);
+    const last = text.charCodeAt(end - 1);
+    const next = text.charCodeAt(end);
+    if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end++;
+    write(escape(text.slice(start, end)));
+    start = end;
+  }
+}
+
+function writeQuoted(text: string, escape: (input: string) => string, write: DiagramWriter): void {
+  write('"');
+  writeEscaped(text, escape, write);
+  write('"');
+}
+
+function diagramBudget(maxBytes: number | undefined): number | undefined {
+  if (maxBytes !== undefined &&
+      (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > HARD_MAX_OUTPUT_BYTES)) {
+    throw new InvalidOptionError();
+  }
+  return maxBytes;
+}
+
+/** Measure escaped chunks before collecting output. Check each chunk again
+ * during collection so a changed input cannot exceed the measured budget. */
+function renderDiagram(maxBytes: number | undefined, render: (write: DiagramWriter) => void): string {
+  const parts: string[] = [];
+  if (maxBytes === undefined) {
+    render((...chunks) => { parts.push(...chunks); });
+  } else {
+    let remaining = maxBytes;
+    const measure: DiagramWriter = (...chunks) => {
+      for (const chunk of chunks) {
+        remaining -= chunk.length + extraUtf8Bytes(chunk);
+        if (remaining < 0) throw new OutputLimitExceededError();
       }
-      return `${key}=${dotQuote(attrs[key])}`;
+    };
+    render(measure);
+    remaining = maxBytes;
+    render((...chunks) => {
+      measure(...chunks);
+      parts.push(...chunks);
     });
-  return `[${parts.join(", ")}]`;
+  }
+  return parts.join("");
+}
+
+function writeLabels(labels: readonly string[], escape: (text: string) => string, write: DiagramWriter): void {
+  const separator = escape(", ");
+  for (const [index, label] of labels.entries()) {
+    if (index !== 0) write(separator);
+    writeEscaped(label, escape, write);
+  }
 }
 
 // ===========================================================================
@@ -339,10 +414,23 @@ export function toDot(
   const rankdir = options?.rankdir ?? "LR";
   const nodeAttrs = options?.nodeAttrs ?? new Map();
   const initial = options?.initial;
+  const maxBytes = diagramBudget(options?.maxOutputBytes);
 
-  // `rankdir` is written bare, so an untyped caller must not choose its text.
-  if (rankdir !== "LR" && rankdir !== "TB") {
+  // `rankdir` is written bare. Accept only its two declared directions.
+  if (typeof name !== "string" || (rankdir !== "LR" && rankdir !== "TB")) {
     throw new InvalidOptionError();
+  }
+  const nodes = graph.nodes().sort();
+  const readNodeAttrs = (node: string): DotAttr[] | undefined => {
+    const attrs = nodeAttrs.get(node);
+    return attrs === undefined ? undefined : readDotAttrs(attrs);
+  };
+  const measuredAttrs = maxBytes === undefined ? undefined : new Map<string, DotAttr[]>();
+  if (measuredAttrs !== undefined) {
+    for (const node of nodes) {
+      const attrs = readNodeAttrs(node);
+      if (attrs !== undefined) measuredAttrs.set(node, attrs);
+    }
   }
 
   // The start marker is the node "". A real node of that name would be the
@@ -358,33 +446,37 @@ export function toDot(
     }
   }
 
-  // Build the DOT output line by line.
-  const lines: string[] = [];
-  lines.push(`digraph ${dotQuote(name)} {`);
-  lines.push(`    rankdir=${rankdir};`);
-
-  // If there's an initial state, add the invisible start node.
-  // The empty string "" is a common DOT convention for invisible nodes.
-  if (initial !== undefined) {
-    lines.push(`    "" [shape="none"];`);
-    lines.push(`    "" -> ${dotQuote(initial)};`);
-  }
-
-  // Emit node declarations (sorted for deterministic output).
-  for (const node of graph.nodes().sort()) {
-    const attrs = nodeAttrs.get(node);
-    const suffix = attrs === undefined ? "" : ` ${formatDotAttrs(attrs)}`;
-    lines.push(`    ${dotQuote(node)}${suffix};`);
-  }
-
-  // Emit edges (sorted for deterministic output).
-  for (const [from, to, label] of arrows(graph)) {
-    const suffix = label ? ` [label=${dotQuote(label)}]` : "";
-    lines.push(`    ${dotQuote(from)} -> ${dotQuote(to)}${suffix};`);
-  }
-
-  lines.push("}");
-  return lines.join("\n");
+  const edges = arrows(graph);
+  return renderDiagram(maxBytes, (write) => {
+    write("digraph ");
+    writeQuoted(name, dotEscape, write);
+    write(" {\n", `    rankdir=${rankdir};\n`);
+    if (initial !== undefined) {
+      write('    "" [shape="none"];\n', '    "" -> ');
+      writeQuoted(initial, dotEscape, write);
+      write(";\n");
+    }
+    for (const node of nodes) {
+      write("    ");
+      writeQuoted(node, dotEscape, write);
+      const attrs = measuredAttrs === undefined ? readNodeAttrs(node) : measuredAttrs.get(node);
+      if (attrs !== undefined) writeDotAttrs(attrs, write);
+      write(";\n");
+    }
+    for (const [from, to, labels] of edges) {
+      write("    ");
+      writeQuoted(from, dotEscape, write);
+      write(" -> ");
+      writeQuoted(to, dotEscape, write);
+      if (labels !== undefined) {
+        write(' [label="');
+        writeLabels(labels, dotEscape, write);
+        write('"]');
+      }
+      write(";\n");
+    }
+    write("}");
+  });
 }
 
 // ===========================================================================
@@ -417,13 +509,8 @@ export function toDot(
 //
 // Every node gets a declaration line, so that a node without edges is drawn.
 
-/** A quoted Mermaid label: `a|b` becomes `"a#124;b"`. */
-function mermaidQuote(text: string): string {
-  const encoded = text.replace(
-    /[^A-Za-z0-9 _.\-]/gu,
-    (ch) => `#${ch.codePointAt(0)};`
-  );
-  return `"${encoded}"`;
+function mermaidEscape(text: string): string {
+  return text.replace(/[^A-Za-z0-9 _.\-]/gu, (ch) => `#${ch.codePointAt(0)};`);
 }
 
 /**
@@ -453,6 +540,7 @@ export function toMermaid(
 ): string {
   const direction = options?.direction ?? "LR";
   const initial = options?.initial;
+  const maxBytes = diagramBudget(options?.maxOutputBytes);
 
   if (direction !== "LR" && direction !== "TD") {
     throw new InvalidOptionError();
@@ -461,29 +549,27 @@ export function toMermaid(
   const nodes = graph.nodes().sort();
   const ids = new Map(nodes.map((node, index) => [node, `n${index}`]));
 
-  const lines: string[] = [];
-  lines.push(`graph ${direction}`);
-
-  // If there's an initial state, add a start marker.
-  // We use Mermaid's circle syntax (( )) for the invisible start node.
-  if (initial !== undefined) {
-    const id = ids.get(initial);
-    if (id === undefined) {
-      throw unknownInitial(initial);
+  const initialId = initial === undefined ? undefined : ids.get(initial);
+  if (initial !== undefined && initialId === undefined) throw unknownInitial(initial);
+  const edges = arrows(graph);
+  return renderDiagram(maxBytes, (write) => {
+    write(`graph ${direction}`);
+    if (initialId !== undefined) write(`\n    start(( )) --> ${initialId}`);
+    for (const node of nodes) {
+      write(`\n    ${ids.get(node)}[`);
+      writeQuoted(node, mermaidEscape, write);
+      write("]");
     }
-    lines.push(`    start(( )) --> ${id}`);
-  }
-
-  for (const node of nodes) {
-    lines.push(`    ${ids.get(node)}[${mermaidQuote(node)}]`);
-  }
-
-  for (const [from, to, label] of arrows(graph)) {
-    const text = label ? `|${mermaidQuote(label)}|` : "";
-    lines.push(`    ${ids.get(from)} -->${text} ${ids.get(to)}`);
-  }
-
-  return lines.join("\n");
+    for (const [from, to, labels] of edges) {
+      write(`\n    ${ids.get(from)} -->`);
+      if (labels !== undefined) {
+        write('|"');
+        writeLabels(labels, mermaidEscape, write);
+        write('"|');
+      }
+      write(` ${ids.get(to)}`);
+    }
+  });
 }
 
 // ===========================================================================

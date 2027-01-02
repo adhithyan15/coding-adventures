@@ -21,12 +21,30 @@
 //!           Exited ◀── host exited, or deadline passed ─ Stopping
 //! ```
 //!
-//! Nor does `start` do a broker's disk work (issue 22659): checking the secret
-//! directories, opening the key files, hashing the broker binary and running
-//! it all happen on the broker's relay thread. What stays under the lock for a
-//! broker is what reads or changes state the lock protects: resolving the
-//! binding, the one-live-broker-per-agent check, and abandoning the previous
-//! broker's reservations.
+//! Nor does `start` read the agent's package (issue 22681). Verifying it means
+//! reading and hashing every file in it, so the first `start` only hands that
+//! to a preparation thread and returns. The launch itself is made by a later
+//! `start`, which the reconciler calls for as long as the host is still wanted:
+//!
+//! ```text
+//!   start ──▶ preparing ── start again, verdict in ──▶ commit ──▶ Starting
+//!             (no process;      (under the lock: bindings, broker check,
+//!              a thread          spawn)
+//!              verifies)
+//!                 └── stop ──▶ nothing was ever spawned
+//! ```
+//!
+//! `inspect` never commits. It reports a host being prepared as `Starting`
+//! with no process id, so a query, or a tick for a host the operator has since
+//! stopped, cannot launch anything.
+//!
+//! Nor does `start` do a broker's disk work (issues 22659 and 22681): checking
+//! the secret directories, abandoning the previous broker's reservations,
+//! opening the key files, hashing the broker binary and running it all happen
+//! on the broker's relay thread. What stays under the lock is what must agree
+//! with state the lock protects: resolving the binding (so an unwire or rewire
+//! cannot slip between it and the spawn), the one-live-broker check, and the
+//! spawn of the host that those two authorise.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -34,15 +52,15 @@
 use chief_of_staff_broker_callbacks::InFlight;
 use chief_of_staff_broker_launcher::{
     abandon_pending_on_write_channels, spawn as spawn_broker, start_relay_launching,
-    BrokerKeyFiles, BrokerProgram, BrokerRelay, BrokerSlot, HostGone, PinnedBindingResolver,
-    RelayConfig, ResponseSink,
+    BrokerKeyFiles, BrokerProgram, BrokerRelay, BrokerSlot, ConfinementKind, HostGone, LaunchError,
+    PinnedBindingResolver, RelayConfig, ResponseSink,
 };
 use chief_of_staff_channel_crypto::ChannelId;
 use chief_of_staff_channel_endpoints::MessageMetadataSource;
 use chief_of_staff_host_control_protocol::{
-    ChildControl, ChildEvent, CompletionCall, DataPlaneFailure, DataPlaneRequest,
-    DataPlaneResponse, LaunchBindings, ModelToolCall, OrchestratorControl, OrchestratorEvent,
-    PackageTrust, PackageTrustType, ToolCompletionCall,
+    ChannelBindingAccess, ChildControl, ChildEvent, CompletionCall, DataPlaneFailure,
+    DataPlaneRequest, DataPlaneResponse, LaunchBindings, ModelToolCall, OrchestratorControl,
+    OrchestratorEvent, PackageTrust, PackageTrustType, ToolCompletionCall,
 };
 use chief_of_staff_host_data_plane::HostDataPlaneDispatcher;
 use chief_of_staff_host_runtime::{
@@ -61,6 +79,7 @@ use core::fmt::{self, Display, Formatter};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -71,8 +90,8 @@ use std::time::{Duration, Instant};
 use storage_core::StorageBackend;
 
 mod request_budget;
-pub use request_budget::RequestBudget;
 use request_budget::TokenBucket;
+pub use request_budget::{FrameBudget, RequestBudget};
 
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
 const MAX_FIXED_ARGUMENTS: usize = 128;
@@ -121,12 +140,12 @@ pub enum ProcessSupervisorError {
     /// The host was asked to stop and has not exited yet; try again later.
     StillStopping,
     /// The agent's broker could not be launched, or its keys did not match
-    /// its channel definitions (D18S P2.6d). `start` returns it only if the
-    /// pending reservations cannot be abandoned or a bound channel has no
-    /// key declared. A broker that cannot be started (secret directory, key
-    /// file, binary, confinement, spawn), misses its ready deadline, sends a
-    /// wrong `Ready` or exits is reported by the first call that looks at
-    /// the host afterwards.
+    /// its channel definitions (D18S P2.6d). `start` returns it only if a
+    /// bound channel has no key declared. A broker that cannot be started
+    /// (pending reservations, secret directory, key file, binary,
+    /// confinement, spawn), misses its ready deadline, sends a wrong `Ready`
+    /// or exits is reported by the first call that looks at the host
+    /// afterwards.
     BrokerLaunch,
     /// The agent's previous broker has not finished yet; try again later.
     BrokerBusy,
@@ -135,6 +154,18 @@ pub enum ProcessSupervisorError {
     DispatchBusy,
     /// The agent's broker ended or misbehaved; its host was ended with it.
     Broker,
+    /// The broker's grant ledger could not be used, so it was not launched
+    /// and its host was ended (issue 22162; D18S, grant ledger). Any other
+    /// failure to launch is [`Self::BrokerLaunch`].
+    BrokerLedger,
+    /// An access entry an earlier broker left could not be removed, so the
+    /// next was not launched and its host was ended (issue 22162).
+    BrokerStaleAccess,
+    /// A broker was ended, but an access entry it held could not be taken
+    /// back (issue 22162). Reported once, by the first call that looks at
+    /// its host afterwards. The grant ledger still names the file, and the
+    /// agent's next broker is refused while the entry stays.
+    BrokerRevoke,
     /// The host is bound to a channel, and no channel brokers are
     /// configured to hold its keys (D18S P2.6d-2c). Only refused when
     /// [`ProcessHostSupervisor::refusing_unbrokered_channels`] is set.
@@ -167,6 +198,18 @@ impl Display for ProcessSupervisorError {
             Self::BrokerBusy => "process-supervisor: previous broker still finishing",
             Self::DispatchBusy => "process-supervisor: previous dispatch still finishing",
             Self::Broker => "process-supervisor: broker ended",
+            Self::BrokerLedger => {
+                "process-supervisor: broker not launched: grant ledger refused (storage \
+                 namespace chief-of-staff/windows-grants)"
+            }
+            Self::BrokerStaleAccess => {
+                "process-supervisor: broker not launched: an old access entry could not be \
+                 removed (storage namespace chief-of-staff/windows-grants)"
+            }
+            Self::BrokerRevoke => {
+                "process-supervisor: a broker's access entry could not be removed (storage \
+                 namespace chief-of-staff/windows-grants)"
+            }
             Self::ChannelsNeedBroker => "process-supervisor: channels need a broker",
         })
     }
@@ -342,6 +385,41 @@ pub trait MonotonicClock: Send + Sync {
     fn now_ns(&self) -> u64;
 }
 
+/// How a host's pump waits when the host is over its frame budget (issue
+/// 22506).
+///
+/// Injected, so a test can stand in a pacer that moves a fake clock instead of
+/// sleeping.
+pub trait Pacer: Send + Sync {
+    /// Wait for about `duration`. The pump asks for short waits only, and
+    /// looks at its stop flag between them.
+    fn pause(&self, duration: Duration);
+}
+
+/// The production [`Pacer`]: sleep the calling thread. The supervisor never
+/// builds one itself; the application boundary does, where it builds its
+/// clock.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ThreadPacer;
+
+impl Pacer for ThreadPacer {
+    fn pause(&self, duration: Duration) {
+        thread::sleep(duration);
+    }
+}
+
+/// How long an unanswered request counts as proof that its host is alive,
+/// unless [`ProcessHostSupervisor::with_max_in_flight`] says otherwise.
+///
+/// The longest legitimate request is a model completion. The daemon lets an
+/// operator give an Ollama model a timeout of at most five minutes
+/// (`chief-of-staff-daemon-config`), and that timeout applies to each socket
+/// step, not to the whole request: connecting, writing and then reading a
+/// reply that is not streamed can take about five minutes each. Tool calls
+/// are far shorter (seconds; an approval about a minute). Fifteen minutes is
+/// three of those steps: above anything legitimate, and still an end.
+pub const DEFAULT_MAX_IN_FLIGHT: Duration = Duration::from_secs(15 * 60);
+
 /// Everything the supervisor needs to give each agent its own broker (D18S
 /// P2.6d-2b). Without it, channel requests go to the in-daemon dispatcher,
 /// as before.
@@ -376,6 +454,120 @@ impl ChannelBrokers {
             ready_timeout,
         }
     }
+}
+
+/// Asked at two points of a launch, and able only to delay or refuse them.
+///
+/// It never sees or supplies a byte of a package, so it cannot make one pass:
+/// the same rule as the broker launcher's read gate. Tests use it to hold a
+/// verification open, or to fail a launch late. Without one, nothing is asked.
+pub trait LaunchGate: Send + Sync {
+    /// Asked on the preparation thread before it reads the package. Return
+    /// once it may be read; `false` refuses it.
+    fn admit_verification(&self, registration: &HostRegistration) -> bool;
+
+    /// Asked at commit, under the caller's lock, before the host's pump is
+    /// started; `false` fails the launch. A gate in production must not wait
+    /// here.
+    fn admit_pump(&self, _registration: &HostRegistration) -> bool {
+        true
+    }
+}
+
+/// How many packages are verified at once unless
+/// [`ProcessHostSupervisor::with_max_concurrent_verifications`] says
+/// otherwise.
+///
+/// A verification holds its whole package in memory and keeps a disk busy.
+/// At daemon start every wanted host asks at once, so without a bound that is
+/// all of their packages together. Four is enough that one slow package does
+/// not make every other host wait, and small enough to keep the peak modest.
+pub const DEFAULT_MAX_CONCURRENT_VERIFICATIONS: NonZeroUsize = match NonZeroUsize::new(4) {
+    Some(limit) => limit,
+    None => NonZeroUsize::MIN,
+};
+
+/// What verifying a package yields, carried from the preparation thread back to
+/// the control-plane lock. Everything here comes from the package and the
+/// (immutable) keyring; nothing from durable state, which is read at commit.
+struct PreparedPackage {
+    runtime: AgentPackageRuntime,
+    directory: PathBuf,
+    trust: PackageTrust,
+}
+
+/// One host between its first `start` and its spawn (issue 22681).
+///
+/// A request first waits for one of the verification slots (`thread` is
+/// `None`), oldest `ticket` first. The thread only reads, so there is nothing
+/// to undo when its result is not wanted: the result is dropped. Two flags say
+/// what became of the request:
+///
+/// | `wanted` | `stale` | meaning                                        |
+/// |----------|---------|------------------------------------------------|
+/// | yes      | no      | commit the verdict at the next `start`         |
+/// | no       | yes     | stopped: nothing will be launched              |
+/// | yes      | yes     | stopped or changed, then asked again: verify   |
+/// |          |         | afresh once this thread has finished           |
+///
+/// A withdrawn entry is removed once it has no thread running. Until then it
+/// is kept, so one host never has two preparation threads at once, however
+/// often it is stopped and started while its storage is slow.
+struct PendingLaunch {
+    registration: HostRegistration,
+    ticket: u64,
+    thread: Option<JoinHandle<Result<PreparedPackage, ProcessSupervisorError>>>,
+    wanted: bool,
+    stale: bool,
+}
+
+impl PendingLaunch {
+    /// Whether its thread is still reading, and so holds a slot.
+    fn is_verifying(&self) -> bool {
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+    }
+}
+
+/// Verify one package. Runs on the preparation thread, off the control-plane
+/// lock: it reads the files at the registered path and hashes all of them.
+///
+/// Verifying early and spawning later opens no new hole. What runs is decided
+/// by the host, which verifies the package again for itself and must report
+/// the registered digest before it is `Ready`; a package changed after this
+/// check therefore fails that launch.
+fn prepare_package(
+    registration: &HostRegistration,
+    keyring: &PackageKeyring,
+    gate: Option<&dyn LaunchGate>,
+) -> Result<PreparedPackage, ProcessSupervisorError> {
+    if gate.is_some_and(|gate| !gate.admit_verification(registration)) {
+        return Err(ProcessSupervisorError::PackageVerification);
+    }
+    let package_path = Path::new(registration.package_path().as_str());
+    let package = verify_agent_package(package_path, keyring)
+        .map_err(|_| ProcessSupervisorError::PackageVerification)?;
+    if package.digest() != *registration.package_hash() {
+        return Err(ProcessSupervisorError::PackageMismatch);
+    }
+    // D18V V-D2a. The signature proves who sealed these bytes, not that
+    // the signer may claim what they claim. Refuse here, before bindings
+    // are resolved, a broker launched or a host spawned: the host gets
+    // model and channel access from those, whatever tools it is offered.
+    check_package_manifest(&package).map_err(|error| match error {
+        HostRuntimeError::PackageTierExceeded { .. } => ProcessSupervisorError::PackageTierExceeded,
+        _ => ProcessSupervisorError::PackageManifest,
+    })?;
+    let trust = keyring
+        .trusted_key(package.key_id())
+        .ok_or(ProcessSupervisorError::PackageVerification)
+        .and_then(package_trust_record)?;
+    Ok(PreparedPackage {
+        runtime: package.runtime(),
+        directory: package.path().to_path_buf(),
+        trust,
+    })
 }
 
 /// Monotonic clock measured from one process-local `Instant` origin.
@@ -448,6 +640,10 @@ struct HostLink {
     control: Option<OrchestratorControl>,
     writer: Option<RecordWriter>,
     pending: Option<DataPlaneRequest>,
+    /// The supervisor's clock reading when the pending request arrived, set
+    /// and cleared with `pending`. It bounds how long the request counts as
+    /// liveness (issue 22506).
+    pending_since_ns: Option<u64>,
     /// The pending request is being answered elsewhere: by the agent's
     /// broker's relay (P2.6d-2b), or by the host's dispatch worker
     /// (P2.6d-4). It is not offered to `pending_data_plane_request`, and
@@ -500,6 +696,7 @@ fn respond_on(
     // Cleared and stamped under one lock: a liveness read sees one or the
     // other, never neither.
     link.pending = None;
+    link.pending_since_ns = None;
     link.delegated = false;
     link.last_answered_ns = Some(answered_ns);
     Ok(())
@@ -596,6 +793,19 @@ impl ResponseSink for LinkSink {
     }
 }
 
+/// What a broker that never passed its `Ready` check is reported as. A
+/// refusal the operator has to act on keeps its own name.
+fn launch_failure(error: &LaunchError) -> ProcessSupervisorError {
+    match error {
+        LaunchError::Confinement(failure) => match failure.kind {
+            ConfinementKind::Ledger => ProcessSupervisorError::BrokerLedger,
+            ConfinementKind::Revoke => ProcessSupervisorError::BrokerStaleAccess,
+            ConfinementKind::Other => ProcessSupervisorError::BrokerLaunch,
+        },
+        _ => ProcessSupervisorError::BrokerLaunch,
+    }
+}
+
 /// One agent's broker, while its host lives (D18S P2.6d-2b). Its process
 /// is the launcher's [`BrokerChild`], the same on every OS (P2.8b-2).
 struct OwnedBroker {
@@ -607,10 +817,15 @@ struct OwnedBroker {
     /// relay is stopped.
     relay: Arc<Mutex<BrokerRelay>>,
     identity: (PipelineId, Vec<u8>),
+    /// The channels it may write, and so whose reservations it, or the thread
+    /// still launching it, may abandon or commit.
+    write_channels: Vec<[u8; 16]>,
     /// Latched once an end is seen: the relay's report is consumed when it
     /// is read, and the host must still be ended on a later refresh if
     /// ending it failed this time (P2.6d-2b review round 1).
     ended: Option<ProcessSupervisorError>,
+    /// A teardown failure not yet reported: the next refresh takes it.
+    unreported: Option<ProcessSupervisorError>,
 }
 
 impl OwnedBroker {
@@ -622,7 +837,15 @@ impl OwnedBroker {
     /// daemon's control-plane lock (issue 22659). Until the thread finishes,
     /// [`Self::is_live`] keeps the agent from getting another broker.
     fn end(&mut self) {
-        let started = self.process.end();
+        // An error means a broker was started (and is now ended), so its
+        // relay is stopped like any other.
+        let started = match self.process.end() {
+            Ok(started) => started,
+            Err(_) => {
+                self.unreported = Some(ProcessSupervisorError::BrokerRevoke);
+                true
+            }
+        };
         // A relay poisoned by a pump panic must still be stopped: teardown
         // only stops it, so recovering the lock cannot act on half-done work.
         let mut relay = self.relay.lock().unwrap_or_else(PoisonError::into_inner);
@@ -663,10 +886,10 @@ impl OwnedBroker {
                 (reported, relay.readiness())
             });
             if exited || reported || matches!(verdict, Some(Err(_))) {
-                self.ended = Some(if verdict == Some(Ok(())) {
-                    ProcessSupervisorError::Broker
-                } else {
-                    ProcessSupervisorError::BrokerLaunch
+                self.ended = Some(match verdict {
+                    Some(Ok(())) => ProcessSupervisorError::Broker,
+                    Some(Err(error)) => launch_failure(&error),
+                    None => ProcessSupervisorError::BrokerLaunch,
                 });
             }
         }
@@ -698,6 +921,12 @@ struct PumpShared {
     state: Mutex<PumpState>,
     /// How many requests the budget refused (D18S S-K5).
     rate_limited: AtomicU64,
+    /// How many frames waited for the frame budget (issue 22506).
+    paced: AtomicU64,
+    /// Set once the host is gone: what is left in its queue is finite, and
+    /// whoever is ending the host is waiting for it to be read, so the pump
+    /// stops pacing.
+    draining: AtomicBool,
 }
 
 /// One host's request pump (D18R, host-request pump; issue 22136).
@@ -753,6 +982,10 @@ struct PumpTask {
     records: Receiver<ReaderEvent>,
     link: SharedLink,
     requests: TokenBucket,
+    /// Charged for every frame, before it is decrypted (issue 22506).
+    frames: TokenBucket,
+    clock: Arc<dyn MonotonicClock>,
+    pacer: Arc<dyn Pacer>,
     worker: Option<mpsc::SyncSender<DataPlaneRequest>>,
     relay: Option<Arc<Mutex<BrokerRelay>>>,
     shared: Arc<PumpShared>,
@@ -796,7 +1029,13 @@ impl PumpTask {
                 Ok(ReaderEvent::Record {
                     bytes,
                     received_at_ns,
-                }) => self.handle(&bytes, received_at_ns),
+                }) => {
+                    // Before `handle`, so before the frame is decrypted.
+                    if !self.admit() {
+                        return;
+                    }
+                    self.handle(&bytes, received_at_ns)
+                }
                 Ok(ReaderEvent::Failure(error)) => Err(error),
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -805,6 +1044,49 @@ impl PumpTask {
                 record_pump_failure(&self.shared, error);
                 return;
             }
+        }
+    }
+
+    /// Charge one frame to the host's frame budget, waiting for a token if
+    /// there is none (issue 22506). Returns `false` if the pump was stopped
+    /// while waiting.
+    ///
+    /// Every frame is charged, whatever it turns out to be, because its kind is
+    /// only known once it has been decrypted, and decrypting is the cost being
+    /// bounded. One record is held while waiting; the pump reads no other, so
+    /// the queue fills, the reader blocks, and the host's write blocks on a
+    /// full pipe.
+    ///
+    /// This cannot deadlock against what the supervisor writes to the host:
+    /// that is only queued, never written on this thread ([`RecordWriter`]).
+    /// Nor does it hold up any deadline, which `refresh` enforces by killing
+    /// the host, not through the pump.
+    ///
+    /// The handshake's one record, the hello, is not charged: a host sends it
+    /// once, and any record before the offer ends the host.
+    fn admit(&mut self) -> bool {
+        let mut waited = false;
+        loop {
+            if self.stop.load(Ordering::SeqCst) {
+                return false;
+            }
+            if self.shared.draining.load(Ordering::SeqCst) {
+                return true;
+            }
+            if self.frames.take(self.clock.now_ns()) {
+                return true;
+            }
+            if !waited {
+                waited = true;
+                self.shared.paced.fetch_add(1, Ordering::SeqCst);
+            }
+            // In slices no longer than the stop flag's poll, so a stop is
+            // seen as soon as an idle pump would see it.
+            let wait = self
+                .frames
+                .ns_until_token()
+                .map_or(PUMP_POLL, Duration::from_nanos);
+            self.pacer.pause(wait.min(PUMP_POLL));
         }
     }
 
@@ -963,6 +1245,7 @@ impl PumpTask {
                 {
                     let mut link = lock(&self.link)?;
                     link.pending = Some(request.clone());
+                    link.pending_since_ns = Some(received_at_ns);
                     link.delegated = delegated;
                 }
                 if let Some(relay) = self.relay.as_ref().filter(|_| relayed) {
@@ -1008,6 +1291,12 @@ impl HostPump {
             stop,
             thread: Some(thread),
         })
+    }
+
+    /// Stop pacing: the host is gone, so what it wrote is finite, and ending
+    /// it waits for the pump to read it.
+    fn release(&self) {
+        self.shared.draining.store(true, Ordering::SeqCst);
     }
 
     /// Give the pump a bounded time to work through what is queued and end
@@ -1067,6 +1356,11 @@ struct OwnedInstance {
     channel_id: ChannelId,
     /// This host's request budget (D18S S-K5, P2.6b), until the pump owns it.
     requests: Option<TokenBucket>,
+    /// How fast the pump reads this host.
+    frame_budget: FrameBudget,
+    pacer: Arc<dyn Pacer>,
+    /// How long a pending request counts as liveness.
+    max_in_flight: Duration,
     /// The secure bootstrap still to do, until the pump owns it.
     handshake: Option<Handshake>,
     /// When a host still `Stopping` is killed. Set by `stop`, and so also the
@@ -1124,6 +1418,11 @@ impl OwnedInstance {
     fn finish_exit(&mut self, status: ExitStatus) {
         self.child.take();
         lock_for_teardown(&self.link).writer.take();
+        // A paced pump would leave the reader blocked on a full queue, and
+        // this thread waiting for the reader.
+        if let Some(pump) = self.pump.as_ref() {
+            pump.release();
+        }
         if let Some(reader) = self.reader.take() {
             join_bounded(reader);
         }
@@ -1136,6 +1435,7 @@ impl OwnedInstance {
         let bootstrapped = {
             let mut link = lock_for_teardown(&self.link);
             link.pending = None;
+            link.pending_since_ns = None;
             link.delegated = false;
             link.control.take().is_some()
         };
@@ -1189,7 +1489,20 @@ impl OwnedInstance {
         Ok(())
     }
 
+    /// Look at the host and its broker, and report what has gone wrong.
+    ///
+    /// A teardown that left an access entry behind is reported after
+    /// whatever else there is to say: at once if nothing is, and otherwise
+    /// by the next call, even once the host has exited.
     fn refresh(&mut self) -> Result<(), ProcessSupervisorError> {
+        self.refresh_phase()?;
+        match self.broker.as_mut().and_then(|b| b.unreported.take()) {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
+    }
+
+    fn refresh_phase(&mut self) -> Result<(), ProcessSupervisorError> {
         match self.phase {
             InstancePhase::Exited { .. } => return Ok(()),
             // Nothing the host does now changes what happens to it, so no
@@ -1240,6 +1553,9 @@ impl OwnedInstance {
             // the second absorb is for. A failure found here reaps through
             // `hard_kill_and_reap`, which sees the exit status and
             // finishes the exit itself.
+            if let Some(pump) = self.pump.as_ref() {
+                pump.release();
+            }
             if let Some(reader) = self.reader.take() {
                 join_bounded(reader);
             }
@@ -1323,6 +1639,9 @@ impl OwnedInstance {
             records,
             link: Arc::clone(&self.link),
             requests,
+            frames: TokenBucket::new(self.frame_budget.into()),
+            clock: Arc::clone(&self.clock),
+            pacer: Arc::clone(&self.pacer),
             worker: self.worker.as_ref().and_then(DispatchWorker::handle),
             relay: self.broker.as_ref().map(|broker| Arc::clone(&broker.relay)),
             shared,
@@ -1371,18 +1690,30 @@ impl OwnedInstance {
 
     /// When the host was last known to be alive: its last heartbeat or
     /// authenticated frame, the supervisor's last answer to it, and *now*
-    /// while a request of its is unanswered. A host waiting for its reply is blocked on the supervisor, not hung,
-    /// and cannot heartbeat (D18R, host-request pump).
+    /// while a request of its is unanswered. A host waiting for its reply is
+    /// blocked on the supervisor, not hung, and cannot heartbeat (D18R,
+    /// host-request pump).
+    ///
+    /// That last reading has an end (issue 22506). A dispatch that never
+    /// returns would otherwise keep its host "alive" for good:
+    ///
+    /// ```text
+    ///   since                        since + max_in_flight
+    ///     ├──── reported: now ───────────┼──── reported: stays here ────▶ now
+    ///                                    and ages like any silent host's,
+    ///                                    until the reconciler sees it stale
+    /// ```
     fn liveness_ns(&self) -> Option<u64> {
         let (heartbeat, activity) = self.pump.as_ref().map_or((None, None), |pump| {
             pump.shared.state.lock().map_or((None, None), |state| {
                 (state.last_heartbeat_ns, state.last_activity_ns)
             })
         });
-        let (in_flight, answered) = self.link.lock().map_or((false, None), |link| {
-            (link.pending.is_some(), link.last_answered_ns)
+        let (since, answered) = self.link.lock().map_or((None, None), |link| {
+            (link.pending_since_ns, link.last_answered_ns)
         });
-        let busy = in_flight.then(|| self.clock.now_ns());
+        let bound = u64::try_from(self.max_in_flight.as_nanos()).unwrap_or(u64::MAX);
+        let busy = since.map(|since| self.clock.now_ns().min(since.saturating_add(bound)));
         [self.last_heartbeat_ns, heartbeat, activity, answered, busy]
             .into_iter()
             .flatten()
@@ -1463,18 +1794,31 @@ pub struct ProcessHostSupervisor {
     channel_brokers: Option<ChannelBrokers>,
     refuse_unbrokered_channels: bool,
     request_budget: RequestBudget,
+    frame_budget: FrameBudget,
+    pacer: Arc<dyn Pacer>,
+    max_in_flight: Duration,
     pumps_running: Arc<AtomicUsize>,
     instances: BTreeMap<String, OwnedInstance>,
+    /// Hosts whose package is being, or waiting to be, verified (issue 22681).
+    launches: BTreeMap<String, PendingLaunch>,
+    next_ticket: u64,
+    max_verifications: NonZeroUsize,
+    /// Ended brokers whose relay thread had not finished when their host was
+    /// relaunched. Kept so the one-live-broker check still sees them.
+    retired_brokers: Vec<OwnedBroker>,
+    launch_gate: Option<Arc<dyn LaunchGate>>,
 }
 
 impl ProcessHostSupervisor {
-    /// Construct a supervisor around injected package trust, identity, time, and sessions.
+    /// Construct a supervisor around injected package trust, identity, time,
+    /// waiting and sessions.
     pub fn new(
         config: ProcessSupervisorConfig,
         keyring: Arc<PackageKeyring>,
         launch_bindings: Arc<dyn HostLaunchBindingProvider>,
         identity: Arc<IdentityKeyPair>,
         clock: Arc<dyn MonotonicClock>,
+        pacer: Arc<dyn Pacer>,
         sessions: Box<dyn SessionIdSource>,
     ) -> Self {
         Self {
@@ -1488,9 +1832,46 @@ impl ProcessHostSupervisor {
             channel_brokers: None,
             refuse_unbrokered_channels: false,
             request_budget: RequestBudget::DEFAULT,
+            frame_budget: FrameBudget::DEFAULT,
+            pacer,
+            max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             pumps_running: Arc::new(AtomicUsize::new(0)),
             instances: BTreeMap::new(),
+            launches: BTreeMap::new(),
+            retired_brokers: Vec::new(),
+            next_ticket: 0,
+            max_verifications: DEFAULT_MAX_CONCURRENT_VERIFICATIONS,
+            launch_gate: None,
         }
+    }
+
+    /// Ask `gate` at its two points of each launch. The default asks nobody.
+    pub fn with_launch_gate(mut self, gate: Arc<dyn LaunchGate>) -> Self {
+        self.launch_gate = Some(gate);
+        self
+    }
+
+    /// Set how many packages may be verified at once; the default is
+    /// [`DEFAULT_MAX_CONCURRENT_VERIFICATIONS`]. Hosts beyond it wait, still
+    /// preparing, oldest first.
+    pub fn with_max_concurrent_verifications(mut self, limit: NonZeroUsize) -> Self {
+        self.max_verifications = limit;
+        self
+    }
+
+    /// How many preparation threads are reading a package now: for the audit
+    /// record and for tests.
+    pub fn running_verifications(&self) -> usize {
+        self.launches
+            .values()
+            .filter(|pending| pending.is_verifying())
+            .count()
+    }
+
+    /// How many hosts have a preparation entry, wanted or not yet removed:
+    /// for the audit record and for tests.
+    pub fn pending_launches(&self) -> usize {
+        self.launches.len()
     }
 
     /// Set the per-host request budget (D18S S-K5). Applies to hosts
@@ -1501,6 +1882,38 @@ impl ProcessHostSupervisor {
     pub fn with_request_budget(mut self, budget: RequestBudget) -> Self {
         self.request_budget = budget;
         self
+    }
+
+    /// Set how fast each host's frames are read, heartbeats and refused
+    /// requests included (issue 22506). Applies to hosts started afterwards;
+    /// the default is [`FrameBudget::DEFAULT`]. A zero `burst` reads nothing,
+    /// and a zero `per_second` nothing after the first burst: fail-closed
+    /// misconfigurations, after which the host reads as stale.
+    pub fn with_frame_budget(mut self, budget: FrameBudget) -> Self {
+        self.frame_budget = budget;
+        self
+    }
+
+    /// Set how long an unanswered request counts as proof that its host is
+    /// alive. Applies to hosts started afterwards; the default is
+    /// [`DEFAULT_MAX_IN_FLIGHT`].
+    pub fn with_max_in_flight(mut self, max_in_flight: Duration) -> Self {
+        self.max_in_flight = max_in_flight;
+        self
+    }
+
+    /// How many of a host's frames waited for its frame budget, for the audit
+    /// record.
+    pub fn paced_frames(&self, host_name: &HostName) -> Result<u64, ProcessSupervisorError> {
+        self.instances
+            .get(host_name.as_str())
+            .map(|instance| {
+                instance
+                    .pump
+                    .as_ref()
+                    .map_or(0, |pump| pump.shared.paced.load(Ordering::SeqCst))
+            })
+            .ok_or(ProcessSupervisorError::HostNotFound)
     }
 
     /// How many of a host's data-plane requests its budget has refused,
@@ -1559,6 +1972,15 @@ impl ProcessHostSupervisor {
         self
     }
 
+    /// Whether a host's package is still being verified, so that the next
+    /// `start` is what launches it (issue 22681): for the audit record and for
+    /// tests.
+    pub fn is_preparing(&self, host_name: &HostName) -> bool {
+        self.launches
+            .get(host_name.as_str())
+            .is_some_and(|pending| pending.wanted)
+    }
+
     /// The process id of a host's broker, while it runs: for the audit
     /// record and for tests. `None` for a moment after `start`, until the
     /// broker has been verified and started (issue 22659).
@@ -1580,53 +2002,153 @@ impl ProcessHostSupervisor {
         self
     }
 
-    fn spawn_verified(
+    /// Queue `registration` for verification and return.
+    fn begin_launch(&mut self, registration: &HostRegistration) {
+        self.next_ticket += 1;
+        self.launches.insert(
+            registration.host_name().as_str().to_owned(),
+            PendingLaunch {
+                registration: registration.clone(),
+                ticket: self.next_ticket,
+                thread: None,
+                wanted: true,
+                stale: false,
+            },
+        );
+        self.fill_verification_slots();
+    }
+
+    /// Remove the withdrawn requests that have no thread running: a host
+    /// stopped, and perhaps since deregistered, leaves nothing behind.
+    fn prune_launches(&mut self) {
+        self.launches
+            .retain(|_, pending| pending.wanted || pending.is_verifying());
+    }
+
+    /// Start waiting verifications while slots are free, oldest first. All of
+    /// them are considered, not only the caller's, so a host early in the
+    /// reconciler's walk cannot keep taking the slot a later one waited for.
+    ///
+    /// A thread that cannot be created leaves its host queued for the next
+    /// call.
+    fn fill_verification_slots(&mut self) {
+        while self.running_verifications() < self.max_verifications.get() {
+            let Some(pending) = self
+                .launches
+                .values_mut()
+                .filter(|pending| pending.wanted && pending.thread.is_none())
+                .min_by_key(|pending| pending.ticket)
+            else {
+                return;
+            };
+            let keyring = Arc::clone(&self.keyring);
+            let gate = self.launch_gate.clone();
+            let prepare = pending.registration.clone();
+            let Ok(thread) = thread::Builder::new()
+                .name("host-prepare".into())
+                .spawn(move || prepare_package(&prepare, &keyring, gate.as_deref()))
+            else {
+                return;
+            };
+            pending.thread = Some(thread);
+            // The thread reads the registration as it is now.
+            pending.stale = false;
+        }
+    }
+
+    /// Ask again for a host that is being prepared. Called by `start`, under
+    /// the control-plane lock, so what is checked here still holds when the
+    /// host is spawned.
+    ///
+    /// Without a finished verdict this only records that the host is still
+    /// wanted. With one, the launch is committed: once, since the entry is
+    /// taken out first.
+    fn advance_launch(
         &mut self,
         registration: &HostRegistration,
-    ) -> Result<OwnedInstance, ProcessSupervisorError> {
-        let package_path = Path::new(registration.package_path().as_str());
-        let package = verify_agent_package(package_path, self.keyring.as_ref())
-            .map_err(|_| ProcessSupervisorError::PackageVerification)?;
-        if package.digest() != *registration.package_hash() {
-            return Err(ProcessSupervisorError::PackageMismatch);
+    ) -> Result<(), ProcessSupervisorError> {
+        let name = registration.host_name().as_str();
+        self.prune_launches();
+        let Some(pending) = self.launches.get_mut(name) else {
+            self.begin_launch(registration);
+            return Ok(());
+        };
+        if pending.wanted && pending.registration.package_hash() != registration.package_hash() {
+            return Err(ProcessSupervisorError::ActivePackageMismatch);
         }
-        // D18V V-D2a. The signature proves who sealed these bytes, not that
-        // the signer may claim what they claim. Refuse here, before bindings
-        // are resolved, a broker launched or a host spawned: the host gets
-        // model and channel access from those, whatever tools it is offered.
-        check_package_manifest(&package).map_err(|error| match error {
-            HostRuntimeError::PackageTierExceeded { .. } => {
-                ProcessSupervisorError::PackageTierExceeded
+        // Revalidation. A verdict is only for the registration it was asked
+        // for: a different one (a reload, a repaired record) is verified
+        // afresh.
+        if pending.registration != *registration {
+            pending.registration = registration.clone();
+            pending.stale = true;
+        }
+        pending.wanted = true;
+        if pending.thread.is_none() || pending.is_verifying() {
+            self.fill_verification_slots();
+            return Ok(());
+        }
+        let Some(pending) = self.launches.remove(name) else {
+            return Ok(());
+        };
+        let Some(thread) = pending.thread.filter(|_| !pending.stale) else {
+            self.begin_launch(registration);
+            return Ok(());
+        };
+        // Its thread has finished, so a waiting host may have its slot.
+        self.fill_verification_slots();
+        // A preparation that panicked verified nothing.
+        let prepared = thread
+            .join()
+            .unwrap_or(Err(ProcessSupervisorError::PackageVerification))?;
+        let instance = self.commit_launch(registration, prepared)?;
+        let replaced = self.instances.insert(name.to_owned(), instance);
+        self.retired_brokers.retain(OwnedBroker::is_live);
+        if let Some(broker) = replaced.and_then(|mut old| old.broker.take()) {
+            if broker.is_live() {
+                self.retired_brokers.push(broker);
             }
-            _ => ProcessSupervisorError::PackageManifest,
-        })?;
-        let package_trust = self
-            .keyring
-            .trusted_key(package.key_id())
-            .ok_or(ProcessSupervisorError::PackageVerification)
-            .and_then(package_trust_record)?;
+        }
+        Ok(())
+    }
+
+    /// Launch a verified package. Everything read from durable state is read
+    /// here, under the lock, and not on the preparation thread: a binding
+    /// unwired or rewired while the package was being hashed is seen.
+    fn commit_launch(
+        &mut self,
+        registration: &HostRegistration,
+        prepared: PreparedPackage,
+    ) -> Result<OwnedInstance, ProcessSupervisorError> {
         let launch_bindings = self
             .launch_bindings
-            .launch_bindings(registration, package.runtime())
+            .launch_bindings(registration, prepared.runtime)
             .map_err(|_| ProcessSupervisorError::LaunchBindings)?;
-        validate_runtime_bindings(package.runtime(), &launch_bindings)?;
+        validate_runtime_bindings(prepared.runtime, &launch_bindings)?;
 
         let broker = self.prepare_broker_for(registration, &launch_bindings)?;
+        // The spawn stays under the lock. It must follow the binding read and
+        // the broker check above in one critical section, or it could launch
+        // on authority since withdrawn. It waits on nothing but, briefly, the
+        // process-wide spawn lock.
         let mut instance = self.spawn_host(
             registration,
-            package.runtime(),
-            package.path().to_path_buf(),
-            package_trust,
+            prepared.runtime,
+            prepared.directory,
+            prepared.trust,
             launch_bindings,
         )?;
         if let Some((binding, identity)) = broker {
+            let write_channels = write_channels(binding.launch_bindings());
             match self.start_broker(registration, binding, &instance) {
                 Ok((process, relay)) => {
                     instance.broker = Some(OwnedBroker {
                         process,
                         relay: Arc::new(Mutex::new(relay)),
                         identity,
+                        write_channels,
                         ended: None,
+                        unreported: None,
                     });
                 }
                 Err(error) => {
@@ -1637,8 +2159,24 @@ impl ProcessHostSupervisor {
         }
         // Last, so the pump sees the broker and the worker it hands to. It
         // begins with the secure bootstrap; the host waits for the offer.
-        if let Err(error) = instance.start_pump(&self.pumps_running) {
+        let admitted = self
+            .launch_gate
+            .as_ref()
+            .is_none_or(|gate| gate.admit_pump(registration));
+        let started = if admitted {
+            instance.start_pump(&self.pumps_running)
+        } else {
+            Err(ProcessSupervisorError::ProcessIo)
+        };
+        if let Err(error) = started {
             let _ = instance.hard_kill_and_reap();
+            // The broker's thread may still be abandoning: keep its claim.
+            if let Some(mut broker) = instance.broker.take() {
+                broker.end();
+                if broker.is_live() {
+                    self.retired_brokers.push(broker);
+                }
+            }
             return Err(error);
         }
         Ok(instance)
@@ -1648,11 +2186,14 @@ impl ProcessHostSupervisor {
     /// lock protects, if brokers are configured and the agent has bound
     /// channels (D18S P2.6d-2b). No file of the broker's is touched here.
     ///
-    /// At most one live broker per agent: while a previous one, or its
-    /// relay, is still finishing, the launch is refused and the reconciler
-    /// retries. Only then are the agent's pending reservations abandoned, so
-    /// no late commit can race the abandon. The check and the abandon stay
-    /// together under the lock: both act on shared state.
+    /// At most one live broker per agent, and per writable channel: while a
+    /// previous one, or its relay thread, is still finishing, the launch is
+    /// refused and the reconciler retries. That claim is what lets the new
+    /// relay thread abandon pending reservations off the lock (issue 22681):
+    /// until it finishes, no other broker that could reserve on those
+    /// channels is launched. The channels are compared as well as the agent
+    /// because a rewire can hand a channel to another agent while the old
+    /// thread is still about to abandon on it.
     #[allow(clippy::type_complexity)]
     fn prepare_broker_for(
         &self,
@@ -1680,17 +2221,20 @@ impl ProcessHostSupervisor {
             binding.pipeline_id(),
             binding.agent_id().as_bytes().to_vec(),
         );
-        let busy = self.instances.values().any(|instance| {
-            instance
-                .broker
-                .as_ref()
-                .is_some_and(|broker| broker.identity == identity && broker.is_live())
-        });
+        let writes = write_channels(binding.launch_bindings());
+        let busy = self
+            .instances
+            .values()
+            .filter_map(|instance| instance.broker.as_ref())
+            .chain(&self.retired_brokers)
+            .any(|broker| {
+                (broker.identity == identity
+                    || broker.write_channels.iter().any(|id| writes.contains(id)))
+                    && broker.is_live()
+            });
         if busy {
             return Err(ProcessSupervisorError::BrokerBusy);
         }
-        abandon_pending_on_write_channels(brokers.backend.as_ref(), &binding)
-            .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
         // Which key goes where is a lookup in memory, so a channel with no
         // key declared is still refused before any process exists.
         brokers
@@ -1703,7 +2247,9 @@ impl ProcessHostSupervisor {
     /// Hand the launch to a relay thread for `instance`, without waiting for
     /// any of it (issues 22645 and 22659).
     ///
-    /// On that thread, one step after another: check the secret directories,
+    /// On that thread, one step after another: abandon the agent's pending
+    /// reservations (safe there because of the claim
+    /// [`Self::prepare_broker_for`] took), check the secret directories,
     /// open the key files, hash the broker binary through its open
     /// descriptor, execute that descriptor, Bootstrap, check `Ready`. None of
     /// it needs the control-plane lock, and because the hash and the exec are
@@ -1727,8 +2273,13 @@ impl ProcessHostSupervisor {
         );
         let program = Arc::clone(&brokers.program);
         let keys = brokers.keys.clone();
+        let storage = Arc::clone(&brokers.backend);
         start_relay_launching(
-            Box::new(move || spawn_broker(&program, &binding, &keys)),
+            Box::new(move || {
+                // Before the broker exists, so before it can reserve.
+                abandon_pending_on_write_channels(storage.as_ref(), &binding)?;
+                spawn_broker(&program, &binding, &keys)
+            }),
             Arc::clone(&brokers.backend),
             Arc::clone(&brokers.metadata),
             Box::new(resolver),
@@ -1752,6 +2303,9 @@ impl ProcessHostSupervisor {
         launch_bindings: LaunchBindings,
     ) -> Result<OwnedInstance, ProcessSupervisorError> {
         let request_budget = self.request_budget;
+        let frame_budget = self.frame_budget;
+        let pacer = Arc::clone(&self.pacer);
+        let max_in_flight = self.max_in_flight;
         let ready_timeout = self.config.bootstrap_timeout;
         let dispatcher = self.data_plane_dispatcher.clone();
         let session = self.sessions.next_session()?;
@@ -1839,6 +2393,7 @@ impl ProcessHostSupervisor {
             control: None,
             writer: Some(stdin),
             pending: None,
+            pending_since_ns: None,
             delegated: false,
             fault: None,
             clock: Arc::clone(&self.clock),
@@ -1881,6 +2436,9 @@ impl ProcessHostSupervisor {
             started_at_ns,
             last_heartbeat_ns: None,
             requests: Some(TokenBucket::new(request_budget)),
+            frame_budget,
+            pacer,
+            max_in_flight,
             handshake: Some(Handshake {
                 identity: Arc::clone(&self.identity),
                 host,
@@ -1895,6 +2453,16 @@ impl ProcessHostSupervisor {
             ready_deadline,
         })
     }
+}
+
+/// The channels a binding may write.
+fn write_channels(bindings: &LaunchBindings) -> Vec<[u8; 16]> {
+    bindings
+        .channels()
+        .iter()
+        .filter(|channel| channel.access() == ChannelBindingAccess::Write)
+        .map(|channel| channel.channel_id())
+        .collect()
 }
 
 fn package_runtime_label(runtime: AgentPackageRuntime) -> &'static str {
@@ -1968,6 +2536,14 @@ impl HostSupervisor for ProcessHostSupervisor {
         &mut self,
         registration: &HostRegistration,
     ) -> Result<SupervisorObservation, Self::Error> {
+        // A host being prepared has no process yet. Never committed here: a
+        // query must not launch anything.
+        let name = registration.host_name().as_str();
+        self.prune_launches();
+        if let Some(pending) = self.launches.get(name).filter(|pending| pending.wanted) {
+            return SupervisorObservation::preparing(*pending.registration.package_hash())
+                .map_err(|_| ProcessSupervisorError::Control);
+        }
         let Some(instance) = self.instances.get_mut(registration.host_name().as_str()) else {
             return Ok(SupervisorObservation::absent());
         };
@@ -1999,16 +2575,21 @@ impl HostSupervisor for ProcessHostSupervisor {
                 return Err(ProcessSupervisorError::DispatchBusy);
             }
         }
-        let instance = self.spawn_verified(registration)?;
-        self.instances
-            .insert(registration.host_name().as_str().to_owned(), instance);
-        Ok(())
+        self.advance_launch(registration)
     }
 
     /// Ask a host to stop and return at once. It is `Stopping` until a later
     /// `inspect` finds that it exited, or kills it once the graceful-stop
     /// timeout has passed.
     fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
+        // A host still being prepared has nothing to end. Its verdict, when
+        // it comes, is for a request that has been withdrawn.
+        if let Some(pending) = self.launches.get_mut(host_name.as_str()) {
+            pending.wanted = false;
+            pending.stale = true;
+        }
+        self.prune_launches();
+        self.fill_verification_slots();
         let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
             return Ok(());
         };
@@ -2020,6 +2601,22 @@ impl HostSupervisor for ProcessHostSupervisor {
             return Ok(());
         }
         instance.begin_stop(self.config.graceful_stop_timeout)
+    }
+
+    fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error> {
+        if self
+            .launches
+            .get(host_name.as_str())
+            .is_some_and(|pending| pending.wanted)
+        {
+            return Ok(true);
+        }
+        let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
+            return Ok(false);
+        };
+        // Refresh first: it reaps an exit and enforces the stop timeout.
+        instance.refresh()?;
+        Ok(instance.is_active())
     }
 
     fn launch_failed(&self, host_name: &HostName) -> bool {
@@ -2432,6 +3029,47 @@ mod tests {
         drop(writer);
     }
 
+    /// A link with no channel and no writer: nothing can be answered on it.
+    fn unconnected_link(clock: Arc<dyn MonotonicClock>) -> SharedLink {
+        Arc::new(Mutex::new(HostLink {
+            control: None,
+            writer: None,
+            pending: None,
+            pending_since_ns: None,
+            delegated: false,
+            fault: None,
+            clock,
+            last_answered_ns: None,
+        }))
+    }
+
+    /// A pump with no frame tokens at all, so it admits nothing on its own.
+    /// Its link has no control state: handling a frame fails on it.
+    fn starved_pump(
+        link: &SharedLink,
+        records: Receiver<ReaderEvent>,
+        pacer: Arc<CountingPacer>,
+        shared: Arc<PumpShared>,
+    ) -> PumpTask {
+        let nothing = FrameBudget {
+            burst: 0,
+            per_second: 0,
+        };
+        PumpTask {
+            handshake: None,
+            records,
+            link: Arc::clone(link),
+            requests: TokenBucket::new(RequestBudget::DEFAULT),
+            frames: TokenBucket::new(nothing.into()),
+            clock: Arc::new(SystemMonotonicClock::new()),
+            pacer,
+            worker: None,
+            relay: None,
+            shared,
+            stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     /// An instance whose "host" is a `sleep`, for failure paths a real
     /// host cannot be driven into.
     #[cfg(unix)]
@@ -2445,15 +3083,7 @@ mod tests {
             reader: None,
             records: None,
             pump: None,
-            link: Arc::new(Mutex::new(HostLink {
-                control: None,
-                writer: None,
-                pending: None,
-                delegated: false,
-                fault: None,
-                clock: Arc::clone(&clock),
-                last_answered_ns: None,
-            })),
+            link: unconnected_link(Arc::clone(&clock)),
             clock,
             broker: None,
             worker: None,
@@ -2462,6 +3092,9 @@ mod tests {
             last_heartbeat_ns: None,
             channel_id: ChannelId([0; 16]),
             requests: None,
+            frame_budget: FrameBudget::DEFAULT,
+            pacer: Arc::new(ThreadPacer),
+            max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             handshake: None,
             stop_deadline: None,
             ended_before_ready: false,
@@ -2489,6 +3122,97 @@ mod tests {
     fn assert_ended(instance: &OwnedInstance) {
         assert!(instance.child.is_none(), "the host was left running");
         assert!(matches!(instance.phase, InstancePhase::Exited { .. }));
+    }
+
+    #[cfg(unix)]
+    struct NoMetadata;
+
+    #[cfg(unix)]
+    impl MessageMetadataSource for NoMetadata {
+        fn next_metadata(
+            &self,
+        ) -> Result<
+            chief_of_staff_channel_endpoints::MessageMetadata,
+            chief_of_staff_channel_endpoints::MessageMetadataError,
+        > {
+            unreachable!("no request is relayed")
+        }
+    }
+
+    #[cfg(unix)]
+    struct NoBinding;
+
+    #[cfg(unix)]
+    impl chief_of_staff_broker_callbacks::BindingResolver for NoBinding {
+        fn current_binding(&self) -> Option<HostPipelineBinding> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_ledger_or_revoke_refusal_is_named_and_nothing_else_is() {
+        let refused = |kind| {
+            launch_failure(&LaunchError::Confinement(
+                chief_of_staff_broker_launcher::ConfinementFailure {
+                    kind,
+                    container: None,
+                    detail: String::new(),
+                },
+            ))
+        };
+        assert_eq!(
+            refused(ConfinementKind::Ledger),
+            ProcessSupervisorError::BrokerLedger
+        );
+        assert_eq!(
+            refused(ConfinementKind::Revoke),
+            ProcessSupervisorError::BrokerStaleAccess
+        );
+        assert_eq!(
+            refused(ConfinementKind::Other),
+            ProcessSupervisorError::BrokerLaunch
+        );
+        assert_eq!(
+            launch_failure(&LaunchError::Spawn),
+            ProcessSupervisorError::BrokerLaunch
+        );
+    }
+
+    /// A broker that was never started, with a teardown failure latched, as
+    /// [`OwnedBroker::end`] latches one.
+    #[cfg(unix)]
+    #[test]
+    fn a_teardown_failure_is_reported_once_even_after_the_host_has_exited() {
+        let mut instance = sleeping_instance();
+        instance.hard_kill_and_reap().unwrap();
+        let backend = Arc::new(storage_core::InMemoryStorageBackend::new());
+        let relay = chief_of_staff_broker_launcher::start_relay_over(
+            Box::new(std::io::sink()),
+            mpsc::channel().1,
+            backend,
+            Arc::new(NoMetadata),
+            Box::new(NoBinding),
+            Box::new(LinkSink(Arc::clone(&instance.link))),
+            RelayConfig::default(),
+        )
+        .unwrap();
+        instance.broker = Some(OwnedBroker {
+            process: BrokerSlot::default(),
+            relay: Arc::new(Mutex::new(relay)),
+            identity: (
+                PipelineId::new([0x01, 0x8f, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+                    .unwrap(),
+                b"agent".to_vec(),
+            ),
+            write_channels: Vec::new(),
+            ended: None,
+            unreported: Some(ProcessSupervisorError::BrokerRevoke),
+        });
+        assert_eq!(
+            instance.refresh(),
+            Err(ProcessSupervisorError::BrokerRevoke)
+        );
+        assert_eq!(instance.refresh(), Ok(()));
     }
 
     #[cfg(unix)]
@@ -2539,6 +3263,81 @@ mod tests {
         });
         instance.hard_kill_and_reap().unwrap();
         assert!(instance.link.lock().unwrap().pending.is_none());
+    }
+
+    /// A pacer that only counts, so a pump waits for as long as the test
+    /// leaves it waiting.
+    #[derive(Default)]
+    struct CountingPacer(AtomicU64);
+
+    impl Pacer for CountingPacer {
+        fn pause(&self, _duration: Duration) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn stop_ends_a_pump_that_is_waiting_for_its_frame_budget() {
+        let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
+        let pacer = Arc::new(CountingPacer::default());
+        let (sender, records) = mpsc::sync_channel(1);
+        sender
+            .send(ReaderEvent::Record {
+                bytes: vec![0; 8],
+                received_at_ns: 0,
+            })
+            .unwrap();
+        let shared = Arc::new(PumpShared::default());
+        let link = unconnected_link(clock);
+        let task = starved_pump(&link, records, pacer.clone(), Arc::clone(&shared));
+        let running = Arc::new(AtomicUsize::new(0));
+        let mut pump = HostPump::start(task, &running).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pacer.0.load(Ordering::SeqCst) < 3 {
+            assert!(Instant::now() < deadline, "the pump never waited");
+            thread::yield_now();
+        }
+        assert_eq!(shared.paced.load(Ordering::SeqCst), 1);
+        pump.stop();
+        assert_eq!(running.load(Ordering::SeqCst), 0, "the pump is still there");
+        assert_eq!(shared.state.lock().unwrap().failure, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ending_a_host_releases_its_paced_pump_so_the_reader_can_finish() {
+        let mut instance = sleeping_instance();
+        let (sender, records) = mpsc::sync_channel(1);
+        // A stand-in reader with more to deliver than the queue holds, as for
+        // a host that exits while being paced.
+        instance.reader = Some(thread::spawn(move || {
+            for _ in 0..3 {
+                let record = ReaderEvent::Record {
+                    bytes: vec![0; 8],
+                    received_at_ns: 0,
+                };
+                if sender.send(record).is_err() {
+                    return;
+                }
+            }
+        }));
+        let shared = Arc::new(PumpShared::default());
+        let pacer = Arc::new(CountingPacer::default());
+        let task = starved_pump(&instance.link, records, pacer.clone(), Arc::clone(&shared));
+        instance.pump = Some(HostPump::start(task, &Arc::new(AtomicUsize::new(0))).unwrap());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pacer.0.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the pump never waited");
+            thread::yield_now();
+        }
+        instance.hard_kill_and_reap().unwrap();
+        // The held frame was read after all (and refused, there being no
+        // channel), rather than left until the pump was stopped.
+        assert_eq!(
+            shared.state.lock().unwrap().failure,
+            Some(ProcessSupervisorError::Control)
+        );
     }
 
     #[cfg(unix)]

@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -129,6 +130,11 @@ SELF_FILES = {
     "code/scripts/benchmark_content_guard.py",
     "code/scripts/benchmark_banned_shingles.txt",
     "code/scripts/tests/test_benchmark_content_guard.py",
+}
+SCOPE_INPUTS = SELF_FILES | {
+    "code/scripts/benchmark_guard_allowlist.txt",
+    "code/scripts/portfolio_checks.d/benchmark-content-guard.json",
+    "code/specs/data/BENCHMARK-CONTENT-POLICY.md",
 }
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -245,10 +251,52 @@ def candidate_files(root: Path | None) -> list[Path]:
         return [p for p in root.rglob("*") if p.is_file()]
     repo = HERE.parent.parent
     res = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "code"],
-        capture_output=True, text=True, check=True,
+        ["git", "-C", str(repo), "ls-files", "-z", "--", "code"],
+        capture_output=True, check=True,
     )
-    return [repo / line for line in res.stdout.splitlines() if (repo / line).is_file()]
+    return [
+        repo / os.fsdecode(name) for name in res.stdout.split(b"\0")
+        if name and (repo / os.fsdecode(name)).is_file()
+    ]
+
+
+def changed_repository_files(base: str, repo: Path = REPO) -> list[Path] | None:
+    """Find incremental inputs, or request a full scan when scope is uncertain."""
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        return None
+    git = ["git", "-C", str(repo)]
+    if subprocess.run(
+        [*git, "merge-base", "--is-ancestor", base, "HEAD"], check=False
+    ).returncode:
+        return None
+    diff = subprocess.run(
+        [*git, "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv",
+         "--no-renames", base, "HEAD", "--"],
+        capture_output=True,
+        check=False,
+    )
+    if diff.returncode or (diff.stdout and not diff.stdout.endswith(b"\0")):
+        return None
+    paths = [Path(os.fsdecode(path)) for path in diff.stdout.split(b"\0") if path]
+    # Changing a filter or a policy input can affect unchanged files.
+    if any(path.name == ".gitattributes" or path.as_posix() in SCOPE_INPUTS for path in paths):
+        return None
+
+    # The full working-tree scan follows symlinks to files. A changed target
+    # outside code/ could affect such a path without changing the link itself.
+    entries = subprocess.run(
+        [*git, "ls-files", "--stage", "-z", "--", "code/"],
+        capture_output=True,
+        check=False,
+    )
+    if entries.returncode or any(
+        entry.startswith(b"120000 ") for entry in entries.stdout.split(b"\0")
+    ):
+        return None
+    return [
+        repo / path for path in paths
+        if path.parts[0] == "code" and (repo / path).is_file()
+    ]
 
 
 def check_paths(paths: list[Path]) -> list[str]:
@@ -289,8 +337,13 @@ def rel_path(p: Path, root: Path | None) -> str:
 
 def scan(root: Path | None, banned: dict[str, set[str]],
          allowlist: set[str] | None = None) -> list[str]:
+    return scan_files(candidate_files(root), root, banned, allowlist)
+
+
+def scan_files(files: list[Path], root: Path | None, banned: dict[str, set[str]],
+               allowlist: set[str] | None = None) -> list[str]:
+    """Apply the full content policy to an already selected set of files."""
     allowed = allowlist or set()
-    files = candidate_files(root)
     problems = check_paths(files)
     for p in files:
         rel = rel_path(p, root)
@@ -320,7 +373,15 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(generate(json.loads(args.generate.read_text())))
         return 0
     allowed, errors = load_allowlist()
-    problems = errors + scan(args.root, load_banned(), allowed)
+    banned = load_banned()
+    paths = None
+    if args.root is None and (base := os.environ.get("BENCHMARK_CONTENT_DIFF_BASE")):
+        paths = changed_repository_files(base)
+    if paths is None:
+        problems = errors + scan(args.root, banned, allowed)
+    else:
+        print(f"benchmark_content_guard: scanning {len(paths)} changed file(s)")
+        problems = errors + scan_files(paths, None, banned, allowed)
     if problems:
         print("benchmark_content_guard: unpublishable benchmark content found:")
         for line in problems:
