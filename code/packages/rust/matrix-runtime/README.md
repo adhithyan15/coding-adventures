@@ -68,6 +68,16 @@ let placed = rt.plan(&g).unwrap();
 print!("{}", placed.dump());
 ```
 
+## Complete availability captures
+`availability_snapshot::plan_with_availability_snapshot` accepts one
+fallible callback for the caller's current request boundary. It requests
+the healthy compute executors plus CPU ingress, checks all readings for
+identity, epoch and capacity, and then applies the existing logical
+memory planner to their remaining bytes. The outcome distinguishes capture
+failure, invalid readings and placement failure. See the
+[availability snapshot contract](../../../specs/MX04-buffer-availability-snapshot.md)
+for accounting assumptions and error precedence.
+
 ## Cost-model-driven routing
 
 Each backend exposes a `BackendProfile` (re-exported from
@@ -171,17 +181,6 @@ other placements, including CPU, when an executor exceeds its budget.
 Admission measures the serial plan's explicit logical buffers. Allow extra
 headroom for backend workspaces, alignment, staging, and concurrent runs.
 Execution still handles allocation failure after the snapshot is taken.
-
-### Complete availability captures
-
-`availability_snapshot::plan_with_availability_snapshot` accepts one
-fallible callback for the caller's current request boundary. It requests
-the healthy compute executors plus CPU ingress, checks all readings for
-identity, epoch and capacity, and then applies the existing logical
-memory planner to their remaining bytes. The outcome distinguishes capture
-failure, invalid readings and placement failure. See the
-[availability snapshot contract](../../../specs/MX04-buffer-availability-snapshot.md)
-for accounting assumptions and error precedence.
 
 ## Out of scope (V1)
 
