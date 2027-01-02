@@ -1,7 +1,7 @@
 use coding_adventures_sha256::sha256;
 use neural_framework::paged_state::{
-    Backing, Error, PageAddress, PagedState, PairedPagedState, PairedProfile, PairedRequest,
-    PairedUpdate, Profile, PublicationError, Request, Update,
+    Backing, Error, PageAddress, PagedState, PairedPageDemand, PairedPagePhase, PairedPagedState,
+    PairedProfile, PairedRequest, PairedUpdate, Profile, PublicationError, Request, Update,
 };
 use std::{cell::RefCell, collections::BTreeMap, io, rc::Rc};
 
@@ -635,4 +635,237 @@ fn each_callback_can_refuse_without_publishing() {
     assert_eq!(memory.0.borrow().manifest, previous);
     assert_eq!(state.cursor().unwrap(), 0);
     assert_eq!(advance(&mut state, request(1)).unwrap().expert, 2);
+}
+
+const ROUTER_DEMAND: PairedPageDemand = PairedPageDemand {
+    phase: PairedPagePhase::Router,
+    encoded_read_bytes: 216,
+    encoded_stage_bytes: 216,
+    page_buffer_bytes: 408,
+};
+const EXPERT_DEMAND: PairedPageDemand = PairedPageDemand {
+    phase: PairedPagePhase::SelectedExpert(2),
+    encoded_read_bytes: 232,
+    encoded_stage_bytes: 232,
+    page_buffer_bytes: 440,
+};
+
+fn within_cap(demand: PairedPageDemand, cap: usize) -> Result<(), &'static str> {
+    if demand.page_buffer_bytes <= cap {
+        Ok(())
+    } else {
+        Err("page quota")
+    }
+}
+
+#[test]
+fn admission_byte_boundaries_and_exact_fit_retry_preserve_authority() {
+    let memory = Memory::default();
+    let mut state = initial(memory.clone());
+    let before_manifest = memory.0.borrow().manifest.clone();
+    let before_banks = memory.0.borrow().banks.clone();
+    let select = |weights: &[f64]| {
+        assert_eq!(weights[0], 1.0);
+        Ok(2)
+    };
+    for (cap, demand_count, expected_visits) in
+        [(407, 1, vec![]), (439, 2, vec![Visit::Read(0, 0, 216)])]
+    {
+        memory.0.borrow_mut().visits.clear();
+        let mut demands = Vec::new();
+        assert!(matches!(
+            state.update_pair_with_admission(
+                request(1),
+                |demand| {
+                    demands.push(demand);
+                    within_cap(demand, cap)
+                },
+                select,
+                |_, _, _| unreachable!(),
+                |_, _, _| unreachable!(),
+            ),
+            Err(Error::Callback("page quota"))
+        ));
+        assert_eq!(demands, [ROUTER_DEMAND, EXPERT_DEMAND][..demand_count]);
+        assert_eq!(memory.0.borrow().visits, expected_visits);
+        assert_eq!(memory.0.borrow().manifest, before_manifest);
+        assert_eq!(memory.0.borrow().banks, before_banks);
+        assert_eq!(state.cursor().unwrap(), 0);
+        assert_eq!(state.with_weights(0, |weights| weights[0]).unwrap(), 1.0);
+        assert_eq!(state.with_weights(2, |weights| weights[0]).unwrap(), 3.0);
+    }
+
+    memory.0.borrow_mut().visits.clear();
+    let mut demands = Vec::new();
+    let retry = state.update_pair_with_admission(
+        request(1),
+        |demand| {
+            let visits = &memory.0.borrow().visits;
+            match demand.phase {
+                PairedPagePhase::Router => assert!(visits.is_empty()),
+                PairedPagePhase::SelectedExpert(_) => assert_eq!(visits, &[Visit::Read(0, 0, 216)]),
+            }
+            demands.push(demand);
+            within_cap(demand, 440)
+        },
+        select,
+        |_, weights, momentum| {
+            weights[0] = -weights[0];
+            momentum[0] += 0.25;
+            Ok(())
+        },
+        |expert, weights, momentum| {
+            assert_eq!(expert, 2);
+            weights[0] += momentum[0];
+            Ok(())
+        },
+    );
+    assert_eq!(demands, [ROUTER_DEMAND, EXPERT_DEMAND]);
+
+    let control = Memory::default();
+    let mut unconditional = initial(control.clone());
+    control.0.borrow_mut().visits.clear();
+    assert_eq!(
+        retry.unwrap(),
+        advance(&mut unconditional, request(1)).unwrap()
+    );
+    assert_eq!(memory.0.borrow().manifest, control.0.borrow().manifest);
+    assert_eq!(memory.0.borrow().banks, control.0.borrow().banks);
+    assert_eq!(memory.0.borrow().visits, control.0.borrow().visits);
+}
+
+#[test]
+fn invalid_requests_duplicate_and_uncertain_handle_bypass_admission() {
+    fn zero_quota(
+        state: &mut PairedPagedState<Memory>,
+        request: PairedRequest,
+    ) -> Result<PairedUpdate, Error> {
+        state.update_pair_with_admission(
+            request,
+            |demand| {
+                assert_eq!(within_cap(demand, 0), Err("page quota"));
+                panic!("zero-quota request must skip admission")
+            },
+            |_| unreachable!(),
+            |_, _, _| unreachable!(),
+            |_, _, _| unreachable!(),
+        )
+    }
+
+    let memory = Memory::default();
+    let mut state = initial(memory.clone());
+    memory.0.borrow_mut().visits.clear();
+    assert!(matches!(
+        zero_quota(&mut state, request(2)),
+        Err(Error::Sequence)
+    ));
+    assert!(memory.0.borrow().visits.is_empty());
+    advance(&mut state, request(1)).unwrap();
+
+    memory.0.borrow_mut().visits.clear();
+    assert_eq!(
+        zero_quota(&mut state, request(1)).unwrap(),
+        PairedUpdate {
+            outcome: Update::AlreadyCommitted,
+            expert: 2,
+        }
+    );
+    let other = PairedRequest {
+        fingerprint: [9; 32],
+        ..request(1)
+    };
+    assert!(matches!(
+        zero_quota(&mut state, other),
+        Err(Error::Sequence)
+    ));
+    assert!(memory.0.borrow().visits.is_empty());
+
+    memory.0.borrow_mut().publication = Publication::LoseAfter;
+    assert!(matches!(
+        advance(&mut state, request(2)),
+        Err(Error::PublicationUncertain(_))
+    ));
+    memory.0.borrow_mut().visits.clear();
+    assert!(matches!(
+        zero_quota(&mut state, request(2)),
+        Err(Error::NeedsReopen)
+    ));
+    assert!(memory.0.borrow().visits.is_empty());
+    drop(state);
+    let mut state = PairedPagedState::open(memory.clone(), profile()).unwrap();
+    assert_eq!(
+        zero_quota(&mut state, request(2)).unwrap(),
+        PairedUpdate {
+            outcome: Update::AlreadyCommitted,
+            expert: 3,
+        }
+    );
+    assert!(memory.0.borrow().visits.is_empty());
+}
+
+#[test]
+fn injected_reservation_and_execution_faults_preserve_authority() {
+    let memory = Memory::default();
+    let mut state = initial(memory.clone());
+    memory.0.borrow_mut().visits.clear();
+    let before = memory.0.borrow().manifest.clone();
+    assert!(matches!(
+        state.update_pair_with_admission(
+            request(1),
+            |_| Err("injected allocation reservation failure"),
+            |_| unreachable!(),
+            |_, _, _| unreachable!(),
+            |_, _, _| unreachable!(),
+        ),
+        Err(Error::Callback("injected allocation reservation failure"))
+    ));
+    assert!(memory.0.borrow().visits.is_empty());
+
+    assert!(matches!(
+        state.update_pair_with_admission(
+            request(1),
+            |demand| {
+                assert_eq!(demand, ROUTER_DEMAND);
+                Ok(())
+            },
+            |_| Ok(0),
+            |_, _, _| unreachable!(),
+            |_, _, _| unreachable!(),
+        ),
+        Err(Error::PageIndex)
+    ));
+    assert_eq!(memory.0.borrow().visits, [Visit::Read(0, 0, 216)]);
+    memory.0.borrow_mut().visits.clear();
+
+    assert!(matches!(
+        state.update_pair_with_admission(
+            request(1),
+            |demand| within_cap(demand, 440),
+            |_| Ok(2),
+            |_, weights, _| {
+                weights[0] = 99.0;
+                Ok(())
+            },
+            |_, weights, _| {
+                weights[0] = 99.0;
+                Err("injected expert executor failure")
+            },
+        ),
+        Err(Error::Callback("injected expert executor failure"))
+    ));
+    assert_eq!(
+        memory.0.borrow().visits,
+        [
+            Visit::Read(0, 0, 216),
+            Visit::Stage(0, 1, 216),
+            Visit::Read(2, 0, 232),
+        ]
+    );
+    assert_eq!(memory.0.borrow().manifest, before);
+    assert_eq!(state.cursor().unwrap(), 0);
+    assert_eq!(state.with_weights(0, |weights| weights[0]).unwrap(), 1.0);
+    assert_eq!(
+        advance(&mut state, request(1)).unwrap().outcome,
+        Update::Committed
+    );
 }
