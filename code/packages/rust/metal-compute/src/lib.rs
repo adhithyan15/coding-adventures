@@ -793,6 +793,9 @@ impl MetalDevice {
 // Tests
 // --------------------------------------------------------------------------
 
+#[cfg(test)]
+mod strict_compile_tests;
+
 #[cfg(all(test, target_vendor = "apple"))]
 mod tests {
     use super::apple::*;
