@@ -131,18 +131,23 @@ fn asymmetric_nhwc_depthwise_wire_and_channel_controls() {
     );
 
     let mut changed = input;
-    for position in changed.chunks_exact_mut(3) {
+    let (positions, tail) = changed.as_chunks_mut::<3>();
+    assert!(tail.is_empty());
+    for position in positions {
         position[1] += 8.0;
     }
     let isolated = native(graph, &changed);
-    assert!(observed
-        .chunks_exact(12)
-        .zip(isolated.chunks_exact(12))
-        .all(|(a, b)| a[..4] == b[..4] && a[8..] == b[8..]));
-    assert!(observed
-        .chunks_exact(12)
-        .zip(isolated.chunks_exact(12))
-        .any(|(a, b)| a[4..8] != b[4..8]));
+    let (before, before_tail) = observed.as_chunks::<12>();
+    let (after, after_tail) = isolated.as_chunks::<12>();
+    assert_eq!(before.len(), after.len());
+    assert!(before_tail.is_empty() && after_tail.is_empty());
+    let mut changed_lane = false;
+    for (a, b) in before.iter().zip(after) {
+        assert_eq!(a[..4], b[..4]);
+        assert_eq!(a[8..], b[8..]);
+        changed_lane |= a[4..8] != b[4..8];
+    }
+    assert!(changed_lane);
 }
 
 #[test]
