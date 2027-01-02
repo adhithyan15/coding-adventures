@@ -9,11 +9,13 @@ resolver = "2"
 exclude = ["os-kernel"]
 members = [
     "command-stream",
+    "device-link",
     "event-hub",
     "fault-plan",
     "mono-clock",
     "print-media",
     "print-raster",
+    "record-log",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",

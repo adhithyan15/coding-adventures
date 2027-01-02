@@ -6497,6 +6497,16 @@ name = "device-driver-framework"
 version = "0.1.0"
 
 [[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "device-link",
+ "fault-plan",
+ "mono-clock",
+]
+
+[[package]]
 name = "device-physics"
 version = "0.1.0"
 
@@ -12819,6 +12829,15 @@ name = "real-fpga-export"
 version = "0.1.0"
 dependencies = [
  "hdl-ir",
+]
+
+[[package]]
+name = "record-log"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "fault-plan",
+ "record-log",
 ]
 
 [[package]]
