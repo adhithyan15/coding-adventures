@@ -68,7 +68,7 @@
 )]
 
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, Parser};
+use cli_builder::{load_spec_from_str, utf8_args, write_output, Parser, OUTPUT_OK};
 use std::process::ExitCode;
 
 // CLOC11.01 added these three modules to give the previously-empty
@@ -265,16 +265,33 @@ pub fn parse_and_run_with_streams(args: &[String]) -> (String, String, ExitCode)
 /// args. cli-builder will re-add the canonical program name from
 /// the spec.
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let converted = std::env::args_os().enumerate().map(|(position, arg)| {
+        arg.into_string()
+            .map_err(|bad| (position, bad.to_string_lossy().into_owned()))
+    });
+    let args: Vec<String> = match utf8_args(converted) {
+        Ok(args) => args.into_iter().skip(1).collect(),
+        // Status 1, as for every other parse error.
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+    };
     // CLOC11.75 — use the streaming variant so the CV summary
     // line can land on stderr when
     // `--correlation_vector_summary_stderr` is set; without
     // that flag stderr_text is always empty and main behaves
     // identically to pre-CLOC11.75.
     let (stdout, stderr, code) = parse_and_run_with_streams(&args);
-    print!("{}", stdout);
+    // Not `print!`: that panics if the reader has closed the pipe, for help
+    // text and compiled JavaScript alike (`closurec --help | head`).
+    let written = write_output(&mut std::io::stdout(), &stdout);
     if !stderr.is_empty() {
         eprint!("{}", stderr);
+    }
+    if written != OUTPUT_OK {
+        return ExitCode::from(written);
     }
     code
 }

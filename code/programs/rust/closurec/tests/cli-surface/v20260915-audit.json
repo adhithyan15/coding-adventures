@@ -11,7 +11,7 @@
     "extracted_surface_sha256": "a7d2346f5ad4bbe77acfe8bc176065d08ea3a8fa9ceb4ee4d05ade68644c8947"
   },
   "local_spec_path": "cli.spec.json",
-  "local_spec_sha256": "b80c3243e01323d87a8ef4a0922cb569c479f44cb3502cb63acba984c5e20431",
+  "local_spec_sha256": "113cdc05e5dc92887fd3d5b4dc582ac7a47c1040dc5a6ad1875b5857a47bbcec",
   "counts": {
     "upstream_options": 102,
     "upstream_aliases": 7,
