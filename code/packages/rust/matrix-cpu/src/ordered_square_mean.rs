@@ -175,3 +175,20 @@ fn round_positive(numerator: u64, power: i32, divisor: u64) -> u32 {
     // The carry at exponent 127 encodes positive infinity.
     (((quantum + 149) as u32) << 23) + rounded
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adjacent_addition_gaps_preserve_nearest_even() {
+        let one = 0x3f80_0000;
+        let odd = one + 1;
+        let half_ulp = 0x3380_0000;
+        let below_half_ulp = half_ulp - 1;
+        assert_eq!(add_positive(one, half_ulp), one);
+        assert_eq!(add_positive(odd, half_ulp), one + 2);
+        assert_eq!(add_positive(odd, below_half_ulp), odd);
+        assert_eq!(add_positive(below_half_ulp, odd), odd);
+    }
+}
