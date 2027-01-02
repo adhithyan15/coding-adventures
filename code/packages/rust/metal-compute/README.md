@@ -13,6 +13,22 @@ by `objc-bridge`.
 macOS / Apple Silicon / Intel Mac only.  On other platforms every constructor
 returns `Err(MetalError::NotSupported)`.
 
+## Owned packed page ingress on macOS
+
+Enable `owned-page-ingress` to fill the logical prefix of one anonymous VM
+page and import it into the selected Metal device. `MetalPageIngress` checks
+the entire runtime page against the supplied budget. It widens little-endian
+FP16 or BF16 into a private, existing F32 Metal buffer and returns that same
+buffer after checked completion. The application can then bind it to its
+next Metal pass.
+
+Call `retire` after use. A native reference can keep the page charged until
+the matching Metal deallocator completes the unmap. Inspect `snapshot` and
+acknowledge the released generation before importing another page.
+
+Run the opt-in native qualification with
+`cargo test --locked -p metal-compute --features owned-page-ingress`.
+
 ## Usage
 
 ```rust
@@ -76,22 +92,6 @@ should follow a successful `finish()`.
 | `MetalFunction` | Reference to a compute kernel function |
 | `MetalComputePipeline` | Compiled PSO ready for dispatch |
 | `MetalCommandQueue` | Serialised command queue — use `dispatch(|enc| { ... })` |
-
-## Owned packed page ingress on macOS
-
-Enable `owned-page-ingress` to fill the logical prefix of one anonymous VM
-page and import it into the selected Metal device. `MetalPageIngress` checks
-the entire runtime page against the supplied budget. It widens little-endian
-FP16 or BF16 into a private, existing F32 Metal buffer and returns that same
-buffer after checked completion. The application can then bind it to its
-next Metal pass.
-
-Call `retire` after use. A native reference can keep the page charged until
-the matching Metal deallocator completes the unmap. Inspect `snapshot` and
-acknowledge the released generation before importing another page.
-
-Run the opt-in native qualification with
-`cargo test --locked -p metal-compute --features owned-page-ingress`.
 
 ## Unified memory on Apple Silicon
 
