@@ -58,3 +58,55 @@ fn governing_section_absent_when_no_binding_query() {
     assert!(ok, "cli should succeed: {out}");
     assert!(!out.contains("\"governing\""), "no governing section for a ground query: {out}");
 }
+
+#[test]
+fn recall_keeps_each_ordered_derivation_that_governance_groups() {
+    let dir = scratch("paired_projections");
+    std::fs::write(
+        dir.join("case.adj"),
+        r#"
+relate first(alpha) source "first premise" locator "2:7" trust inferred
+relate second(alpha) source "second premise" locator "9:15" trust inferred
+rule { head: chosen($C) when: first($C) source "first inference" }
+rule { head: chosen($C) when: second($C) source "second inference" }
+? chosen($C)
+? missing($C)
+"#,
+    )
+    .unwrap();
+
+    let (ok, output) = run(&dir.join("case.adj"));
+    assert!(ok, "{output}");
+    let doc: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let recalls = doc["recall"].as_array().unwrap();
+    let governed = doc["governing"].as_array().unwrap();
+    assert_eq!(recalls.len(), 2);
+    assert_eq!(governed.len(), 2);
+    let proofs = recalls[0]["answers"].as_array().unwrap();
+    let answers = governed[0]["answers"].as_array().unwrap();
+    assert_eq!(proofs.len(), 2);
+    assert_eq!(answers.len(), 1);
+    for (i, (premise, inference, locator)) in [
+        ("first premise", "first inference", "2:7"),
+        ("second premise", "second inference", "9:15"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let proof = &proofs[i];
+        assert_eq!(proof["bindings"], answers[0]["bindings"]);
+        assert_eq!(proof["bindings"]["C"], "alpha");
+        assert_eq!(proof["citations"][0]["source"], premise);
+        assert_eq!(proof["citations"][0]["locator"], locator);
+        let steps = proof["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0]["source"], inference);
+        assert_eq!(steps[1]["source"], premise);
+    }
+    assert_eq!(answers[0]["term"], "chosen(alpha)");
+    assert_eq!(answers[0]["status"], "governing");
+    assert_eq!(recalls[1]["answers"], serde_json::json!([]));
+    assert_eq!(recalls[1]["abstained"], true);
+    assert_eq!(governed[1]["answers"], serde_json::json!([]));
+    assert_eq!(governed[1]["has_conflict"], false);
+}

@@ -42,12 +42,12 @@ use adj_lang_cli::trace_json::{
 };
 use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, sensitive_input, FsProvider};
 use logic_core::{atom, compound, var, LogicVar, Term};
-use logic_engine::govern::Standing;
+use logic_engine::govern::{enumerate_governing_with_recall, Standing};
 use logic_engine::{
     differential, enumerate_all, enumerate_governing, enumerate_governing_within,
     numeric_exact_magnitude, ContextOrder, DerivationOrigin, DifferentialDecision, Fact,
     GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult, LrAggregateWarning, Proof,
-    SearchBudget,
+    ProofDAG, SearchBudget,
 };
 
 mod explain;
@@ -978,27 +978,22 @@ fn main() -> ExitCode {
         all_query_strs
     };
 
-    // Relational recall: each binding query resolves to its bindings + the citing
-    // edge's provenance (or abstains with an empty answer set). 0 answer-time
-    // model calls — pure SLD over the grounded knowledge graph.
-    let recall: Vec<String> = recall_queries
+    // Recall projects the original search before governance can mark an
+    // incomplete context order. Render one goal at a time to keep one DAG live.
+    let (recall, governing): (Vec<_>, Vec<_>) = recall_queries
         .iter()
-        .map(|q| recall_json(q, &lowered.kb))
-        .collect();
+        .map(|q| {
+            let (recall, result) = enumerate_governing_with_recall(q, &lowered.kb, |dag| {
+                recall_json(q, &lowered.kb, dag)
+            });
+            (recall, governing_json(q, &result))
+        })
+        .unzip();
     let recall_section = if recall.is_empty() {
         String::new()
     } else {
         format!(",\"recall\":[{}]", recall.join(","))
     };
-
-    // ADJ73 governance: the precedence-resolved view of each binding query — every answer
-    // tagged governing / defeated(by) / conflict_peer. For non-functional predicates this
-    // mirrors `recall` (all governing); for a functional predicate with `priority:` tiers it
-    // shows the override chain. 0 answer-time model calls.
-    let governing: Vec<String> = recall_queries
-        .iter()
-        .map(|q| governing_json(q, &lowered.kb))
-        .collect();
     let governing_section = if governing.is_empty() {
         String::new()
     } else {
@@ -1496,8 +1491,7 @@ fn recall_bindings(vars: &[LogicVar], proof: &Proof) -> Vec<String> {
 /// every answer's bindings and proof as JSON. An empty answer set is **abstention**
 /// (`"abstained": true`): no grounded edge supports an answer, so none is
 /// fabricated. 0 answer-time model calls — pure SLD over the CAS-grounded facts.
-fn recall_json(query: &Term, kb: &KnowledgeBase) -> String {
-    let dag = enumerate_all(query, kb);
+fn recall_json(query: &Term, kb: &KnowledgeBase, dag: &ProofDAG) -> String {
     let mut vars: Vec<LogicVar> = Vec::new();
     collect_vars(query, &mut vars);
     let mut answers: Vec<String> = Vec::new();
@@ -2104,8 +2098,7 @@ fn interpolated_lookup_json(rl: &LoweredRangeLookup, kb: &KnowledgeBase) -> Stri
 /// standing. For a predicate that is NOT declared `functional`, every answer is `governing`
 /// (no conflict) — so this section is the precedence-resolved view, alongside the raw `recall`.
 /// 0 answer-time model calls (pure SLD + a resolution post-pass over the grounded graph).
-fn governing_json(query: &Term, kb: &KnowledgeBase) -> String {
-    let res = enumerate_governing(query, kb);
+fn governing_json(query: &Term, res: &GovernedResult) -> String {
     let mut vars: Vec<LogicVar> = Vec::new();
     collect_vars(query, &mut vars);
     let answers: Vec<String> = res

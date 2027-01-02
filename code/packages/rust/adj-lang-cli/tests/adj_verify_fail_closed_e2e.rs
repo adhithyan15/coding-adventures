@@ -432,10 +432,21 @@ fn the_cli_crowns_no_answer_when_the_context_order_is_truncated() {
         .arg(&program)
         .output()
         .expect("run adj-lang-cli");
-    let out = String::from_utf8(out.stdout).unwrap();
-    assert!(!out.contains("\"status\":\"governing\""), "{out}");
-    assert!(out.contains("\"has_conflict\":null"), "{out}");
-    assert!(out.contains("search_limit_exceeded"), "{out}");
+    assert!(out.status.success());
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let recall = &doc["recall"][0];
+    let governance = &doc["governing"][0];
+    assert_eq!(recall["abstained"], false);
+    assert!(recall.get("abstention").is_none());
+    assert_eq!(recall["answers"].as_array().unwrap().len(), 2);
+    assert_eq!(governance["answers"].as_array().unwrap().len(), 2);
+    assert_eq!(governance["has_conflict"], serde_json::Value::Null);
+    assert_eq!(governance["abstention"]["reason"], "search_limit_exceeded");
+    assert!(governance["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|a| a["status"] == "conflict_peer"));
 }
 
 /// A symbolic solve folds its observed inputs into literals, so no

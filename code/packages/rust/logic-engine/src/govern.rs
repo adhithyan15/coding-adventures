@@ -304,7 +304,21 @@ fn defeats(a: &GovernedAnswer, b: &GovernedAnswer, order: &ContextRanks) -> bool
 /// none of which are declared functional, every answer is [`GovernStatus::Governing`] and the
 /// result is just `enumerate_all` grouped by distinct answer.
 pub fn enumerate_governing(query: &Term, kb: &KnowledgeBase) -> GovernedResult {
+    enumerate_governing_with_recall(query, kb, |_| ()).1
+}
+
+/// Project recall from the query search, then resolve governance on the same DAG.
+///
+/// The projection sees the original search truncation. Governance can separately
+/// mark its result truncated when the search for the context order is incomplete.
+/// The same knowledge base supplies both views, preserving fact and rule IDs.
+pub fn enumerate_governing_with_recall<T>(
+    query: &Term,
+    kb: &KnowledgeBase,
+    project_recall: impl FnOnce(&ProofDAG) -> T,
+) -> (T, GovernedResult) {
     let dag = enumerate_all(query, kb);
+    let recall = project_recall(&dag);
     let (mut result, order_truncated) = govern(
         query,
         dag,
@@ -332,7 +346,7 @@ pub fn enumerate_governing(query: &Term, kb: &KnowledgeBase) -> GovernedResult {
         }
         result.dag.truncated = true;
     }
-    result
+    (recall, result)
 }
 
 /// [`enumerate_governing`] for a caller that must not be handed a partial
@@ -471,6 +485,33 @@ mod tests {
     use super::*;
     use crate::{BodyLiteral, Fact, KnowledgeBase, Priority, Provenance, Rule, TrustTier};
     use logic_core::Term;
+
+    #[test]
+    fn recall_keeps_query_completion_when_governance_truncates_context_order() {
+        let mut kb = KnowledgeBase::new();
+        kb.declare_functional("ruling", 1);
+        kb.add_fact(Fact::certain(comp(
+            "outranks_context",
+            vec![atom("high"), atom("low")],
+        )));
+        let edge = comp("outranks_context", vec![var("Higher"), var("Lower")]);
+        kb.add_rule(Rule::certain(edge.clone(), vec![BodyLiteral::Pos(edge)]));
+        kb.add_rule(
+            Rule::certain(comp("ruling", vec![atom("allow")]), vec![]).with_context("high"),
+        );
+        kb.add_rule(Rule::certain(comp("ruling", vec![atom("deny")]), vec![]).with_context("low"));
+
+        let query = comp("ruling", vec![var("V")]);
+        let ((recall_truncated, proof_count), governed) =
+            enumerate_governing_with_recall(&query, &kb, |dag| (dag.truncated, dag.proofs.len()));
+
+        assert!(!recall_truncated);
+        assert_eq!(proof_count, 2);
+        assert_eq!(governed.dag.proofs.len(), proof_count);
+        assert!(governed.truncated());
+        assert_eq!(governed.conflict_status(), ConflictStatus::Unknown);
+        assert_eq!(governed.governing().count(), 0);
+    }
 
     /// Only contexts that are actually compared are kept, so a long context
     /// chain does not cost its square in memory.
