@@ -59,7 +59,10 @@ const MAX_TOTAL_BUFFER_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub fn run_graph_on_cpu(graph: &Graph, inputs: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, String> {
     check_input_count(graph.inputs.len(), inputs.len())?;
     let mut placed = plan_cpu_graph(graph)?;
-    check_total_buffer_bytes(&placed, MAX_TOTAL_BUFFER_BYTES)?;
+    check_total_buffer_bytes(
+        placed.tensors.iter().map(tensor_bytes),
+        MAX_TOTAL_BUFFER_BYTES,
+    )?;
     for (i, input) in graph.inputs.iter().enumerate() {
         let expected = input
             .shape
@@ -116,50 +119,62 @@ impl PreparedCpuGraph {
                 "max_reservation_bytes {max_reservation_bytes} exceeds limit of {MAX_TOTAL_BUFFER_BYTES} bytes"
             ));
         }
+        // The ordinary MatrixIR validator uses each constant ID as a
+        // tensor-table index. Establish these references before planning.
+        if graph
+            .constants
+            .iter()
+            .any(|c| graph.tensor(c.tensor.id) != Some(&c.tensor))
+        {
+            return Err("prepared CPU constant differs from its declared tensor".into());
+        }
         let mut placed = plan_cpu_graph(graph)?;
-        check_total_buffer_bytes(&placed, max_reservation_bytes)?;
         crate::dispatch::validate_tensor_extents(&placed)?;
         placed
             .validate()
             .map_err(|error| format!("prepared CPU placement is invalid: {error:?}"))?;
 
-        // In the ordinary CPU plan, each tensor has one address. A fresh
-        // executor issues its first ID at FIRST_BUFFER_ID and then advances
-        // once per reservation. Freeze the translation before accepting data
-        // and verify every allocation reply at run time.
-        let mut reservations = Vec::with_capacity(placed.tensors.len());
-        let mut positions = HashMap::with_capacity(placed.tensors.len());
-        for (index, tensor) in placed.tensors.iter().enumerate() {
-            if tensor.residency.executor != CPU_EXECUTOR
-                || positions.insert(tensor.residency.buffer, index).is_some()
-            {
+        // Match the ordinary allocator's first encounter order. Descriptors
+        // unused by the schedule may share a planner address. The active
+        // references below must fit that address's one reservation.
+        let mut reservations = Vec::new();
+        let mut positions = HashMap::new();
+        for tensor in &placed.tensors {
+            if tensor.residency.executor != CPU_EXECUTOR {
                 return Err(format!(
-                    "prepared CPU tensor {:?} requires a unique CPU placement",
+                    "prepared tensor {:?} requires a CPU placement",
                     tensor.id
                 ));
             }
-            reservations.push(BufferExtent {
-                buffer: BufferId(FIRST_BUFFER_ID + index as u64),
-                bytes: tensor_bytes(tensor)?,
-            });
+            if let Entry::Vacant(entry) = positions.entry(tensor.residency.buffer) {
+                let index = reservations.len();
+                entry.insert(index);
+                reservations.push(BufferExtent {
+                    buffer: BufferId(FIRST_BUFFER_ID + index as u64),
+                    bytes: tensor_bytes(tensor)?,
+                });
+            }
         }
-        let index = |residency: Residency| {
+        check_total_buffer_bytes(
+            reservations.iter().map(|r| Ok(r.bytes)),
+            max_reservation_bytes,
+        )?;
+        let reservation = |residency: Residency| {
             positions
                 .get(&residency.buffer)
-                .copied()
                 .filter(|_| residency.executor == CPU_EXECUTOR)
+                .map(|&index| reservations[index])
         };
+        let fits = |residency, bytes| reservation(residency).is_some_and(|r| r.bytes >= bytes);
         for step in &placed.ops {
             let consistent = match step {
-                PlacedOp::Alloc { residency, bytes } => {
-                    index(*residency).is_some_and(|i| reservations[i].bytes == *bytes)
-                }
-                PlacedOp::Free { residency } => index(*residency).is_some(),
+                PlacedOp::Alloc { residency, bytes } => fits(*residency, *bytes),
+                PlacedOp::Free { residency } => reservation(*residency).is_some(),
                 PlacedOp::Compute { executor, .. } => *executor == CPU_EXECUTOR,
                 PlacedOp::Transfer { .. } => false,
             };
             if !consistent {
-                return Err("prepared CPU schedule references an unexpected placement".into());
+                return Err("prepared CPU schedule references an incompatible reservation".into());
             }
         }
 
@@ -168,25 +183,46 @@ impl PreparedCpuGraph {
             .iter()
             .zip(&graph.inputs)
             .map(|(t, original)| {
-                if t.id != original.id || t.dtype != original.dtype || t.shape != original.shape
+                if t.id != original.id
+                    || t.dtype != original.dtype
+                    || t.shape != original.shape
                     || placed.tensor(t.id) != Some(t)
                 {
                     return Err("prepared CPU input differs from its declared placement".into());
                 }
-                tensor_bytes(t)
+                let bytes = tensor_bytes(t)?;
+                if !fits(t.residency, bytes) {
+                    return Err("prepared CPU input exceeds its reservation".into());
+                }
+                Ok(bytes)
             })
-            .collect::<Result<_, _>>()?;
-        if placed.outputs.len() != graph.outputs.len()
-            || placed.outputs.iter().zip(&graph.outputs).any(|(t, id)| {
-                t.id != *id || placed.tensor(t.id) != Some(t)
-            })
-        {
-            return Err("prepared CPU output differs from its declared placement".into());
+            .collect::<Result<_, String>>()?;
+        if placed.outputs.len() != graph.outputs.len() {
+            return Err("prepared CPU output count differs from the graph".into());
         }
+        let outputs = placed
+            .outputs
+            .iter()
+            .zip(&graph.outputs)
+            .map(|(t, id)| {
+                if t.id != *id || placed.tensor(t.id) != Some(t) {
+                    return Err("prepared CPU output differs from its declared placement".into());
+                }
+                let bytes = tensor_bytes(t)?;
+                let slot = reservation(t.residency)
+                    .filter(|slot| slot.bytes >= bytes)
+                    .ok_or("prepared CPU output exceeds its reservation")?;
+                Ok(BufferExtent {
+                    buffer: slot.buffer,
+                    bytes,
+                })
+            })
+            .collect::<Result<_, String>>()?;
         for constant in &placed.constants {
             if placed
                 .tensor(constant.tensor)
                 .is_none_or(|t| t.residency != constant.residency)
+                || !fits(constant.residency, constant.bytes.len() as u64)
             {
                 return Err("prepared CPU constant differs from its declared placement".into());
             }
@@ -194,17 +230,12 @@ impl PreparedCpuGraph {
         rewrite_residencies(&mut placed, |buffer| {
             positions.get(&buffer).map(|&i| reservations[i].buffer)
         });
-        let outputs = placed
-            .outputs
-            .iter()
-            .map(|t| {
-                Ok(BufferExtent {
-                    buffer: t.residency.buffer,
-                    bytes: tensor_bytes(t)?,
-                })
-            })
-            .collect::<Result<_, String>>()?;
-        Ok(Self { placed, reservations, input_bytes, outputs })
+        Ok(Self {
+            placed,
+            reservations,
+            input_bytes,
+            outputs,
+        })
     }
 
     /// Execute the prepared placement on a fresh CPU executor, returning
@@ -282,11 +313,14 @@ fn tensor_bytes(tensor: &PlacedTensor) -> Result<u64, String> {
         .ok_or_else(|| format!("tensor {:?} byte size overflows u64", tensor.id))
 }
 
-fn check_total_buffer_bytes(placed: &ComputeGraph, limit: u64) -> Result<(), String> {
+fn check_total_buffer_bytes(
+    sizes: impl Iterator<Item = Result<u64, String>>,
+    limit: u64,
+) -> Result<(), String> {
     let mut total = 0u64;
-    for tensor in &placed.tensors {
+    for bytes in sizes {
         total = total
-            .checked_add(tensor_bytes(tensor)?)
+            .checked_add(bytes?)
             .ok_or_else(|| "graph total byte size overflows u64".to_string())?;
         if total > limit {
             let bound = if limit == MAX_TOTAL_BUFFER_BYTES {
@@ -319,7 +353,12 @@ fn rewrite_residencies(placed: &mut ComputeGraph, mapped: impl Fn(BufferId) -> O
             residency.buffer = buffer;
         }
     };
-    for tensor in placed.tensors.iter_mut().chain(&mut placed.inputs).chain(&mut placed.outputs) {
+    for tensor in placed
+        .tensors
+        .iter_mut()
+        .chain(&mut placed.inputs)
+        .chain(&mut placed.outputs)
+    {
         rewrite(&mut tensor.residency);
     }
     for constant in &mut placed.constants {
@@ -343,7 +382,11 @@ fn upload(
     label: impl std::fmt::Display,
     request: &mut impl FnMut(ExecutorRequest) -> ExecutorResponse,
 ) -> Result<(), String> {
-    match request(ExecutorRequest::UploadBuffer { buffer, offset: 0, data }) {
+    match request(ExecutorRequest::UploadBuffer {
+        buffer,
+        offset: 0,
+        data,
+    }) {
         ExecutorResponse::BufferUploaded { buffer: actual } if actual == buffer => Ok(()),
         ExecutorResponse::BufferUploaded { buffer: actual } => Err(format!(
             "UploadBuffer ({label}) returned {actual:?}; expected {buffer:?}"
@@ -359,7 +402,12 @@ fn execute_placed_graph(
     request: &mut impl FnMut(ExecutorRequest) -> ExecutorResponse,
 ) -> Result<Vec<Vec<u8>>, String> {
     for constant in &placed.constants {
-        upload(constant.residency.buffer, constant.bytes.clone(), "constant", request)?;
+        upload(
+            constant.residency.buffer,
+            constant.bytes.clone(),
+            "constant",
+            request,
+        )?;
     }
     for (i, input) in inputs.iter().enumerate() {
         let buffer = placed
@@ -372,7 +420,10 @@ fn execute_placed_graph(
     }
 
     let job_id = 1;
-    match request(ExecutorRequest::Dispatch { job_id, graph: placed.clone() }) {
+    match request(ExecutorRequest::Dispatch {
+        job_id,
+        graph: placed.clone(),
+    }) {
         ExecutorResponse::DispatchDone { job_id: actual, .. } if actual == job_id => {}
         ExecutorResponse::DispatchDone { job_id: actual, .. } => {
             return Err(format!("Dispatch returned job {actual}; expected {job_id}"));
@@ -383,13 +434,21 @@ fn execute_placed_graph(
     let mut outputs = Vec::with_capacity(placed.outputs.len());
     for output in output_extents {
         let BufferExtent { buffer, bytes } = output?;
-        match request(ExecutorRequest::DownloadBuffer { buffer, offset: 0, len: bytes }) {
-            ExecutorResponse::BufferData { buffer: actual, data }
-                if actual == buffer && data.len() as u64 == bytes =>
-            {
+        match request(ExecutorRequest::DownloadBuffer {
+            buffer,
+            offset: 0,
+            len: bytes,
+        }) {
+            ExecutorResponse::BufferData {
+                buffer: actual,
+                data,
+            } if actual == buffer && data.len() as u64 == bytes => {
                 outputs.push(data);
             }
-            ExecutorResponse::BufferData { buffer: actual, data } => {
+            ExecutorResponse::BufferData {
+                buffer: actual,
+                data,
+            } => {
                 return Err(format!(
                     "DownloadBuffer returned {actual:?} with {} bytes; expected {buffer:?} with {bytes} bytes",
                     data.len()
