@@ -81,7 +81,7 @@ pub fn ordered_square_mean_f32_le(residual: &[u8]) -> Result<[u8; 4], OrderedSqu
             return Err(OrderedSquareMeanError::NonFinite { index, word });
         }
         let (significand, power) = decode(magnitude);
-        let square = round_positive(significand * significand, power * 2, 1);
+        let square = round_dyadic(significand * significand, power * 2);
         if square == INFINITY {
             return Err(OrderedSquareMeanError::Overflow {
                 index,
@@ -128,7 +128,35 @@ fn add_positive(left: u32, right: u32) -> u32 {
     if gap >= 25 {
         return larger;
     }
-    round_positive((large << gap) + small, small_power, 1)
+    round_dyadic((large << gap) + small, small_power)
+}
+
+// A square or aligned positive sum has an exact dyadic value. Its
+// output binade follows directly from the numerator's leading bit.
+fn round_dyadic(numerator: u64, power: i32) -> u32 {
+    if numerator == 0 {
+        return 0;
+    }
+    let exponent = power + numerator.ilog2() as i32;
+    if exponent > 127 {
+        return INFINITY;
+    }
+    if exponent < MIN_QUANTUM_EXPONENT - 1 {
+        return 0;
+    }
+    let quantum = (exponent - 23).max(MIN_QUANTUM_EXPONENT);
+    let shift = quantum - power;
+    let rounded = if shift <= 0 {
+        numerator << -shift
+    } else {
+        // When the exponent is at least -150, the right shift is no
+        // greater than the bit length of the (at most 48-bit) numerator.
+        let discarded = numerator & ((1u64 << shift) - 1);
+        let half = 1u64 << (shift - 1);
+        let quotient = numerator >> shift;
+        quotient + u64::from(discarded > half || (discarded == half && quotient & 1 != 0))
+    };
+    pack_rounded(rounded as u32, quantum)
 }
 
 // Round numerator × 2^power / divisor. The numerator has at most 48 bits
@@ -167,6 +195,10 @@ fn round_positive(numerator: u64, power: i32, divisor: u64) -> u32 {
     let round_up = twice_remainder > scaled_divisor
         || (twice_remainder == scaled_divisor && quotient & 1 != 0);
     let rounded = (quotient + u64::from(round_up)) as u32;
+    pack_rounded(rounded, quantum)
+}
+
+fn pack_rounded(rounded: u32, quantum: i32) -> u32 {
     if rounded < HIDDEN_BIT {
         return rounded;
     }
@@ -190,5 +222,34 @@ mod tests {
         assert_eq!(add_positive(odd, half_ulp), one + 2);
         assert_eq!(add_positive(odd, below_half_ulp), odd);
         assert_eq!(add_positive(below_half_ulp, odd), odd);
+    }
+
+    #[test]
+    fn packing_ties_and_carries() {
+        assert_eq!(round_dyadic(1, -150), 0);
+        assert_eq!(round_dyadic(3, -150), 2);
+        assert_eq!(round_dyadic(0x00ff_ffff, -150), 0x0080_0000);
+        assert_eq!(round_dyadic(0x01ff_ffff, 103), 0x7f80_0000);
+    }
+
+    #[test]
+    fn every_possible_bit_size_and_exponent_matches_ratio_rounding() {
+        let mut state = 0xf902_51da_1128_2480u64;
+        for bits in 1..=48 {
+            for power in -298..=208 {
+                for delta in [0, 1, 3, 7] {
+                    state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let mask = (1u64 << (bits - 1)) - 1;
+                    let significand = (1u64 << (bits - 1)) | ((state ^ delta) & mask);
+                    for value in [significand, (1u64 << bits) - 1] {
+                        assert_eq!(
+                            round_dyadic(value, power),
+                            round_positive(value, power, 1),
+                            "n={value:x}, p={power}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
