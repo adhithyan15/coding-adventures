@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/dense-wire-proof",
+  "capabilities": [],
+  "justification": "Pure original-byte validation and ADJ fact/citation orchestration. The consumer supplies rule text and a narrow native proof executor bound to an explicitly chosen executable. No filesystem, subprocess, network, environment, or backend discovery access occurs in the package. Provider effects and scope enforcement remain application obligations."
+}

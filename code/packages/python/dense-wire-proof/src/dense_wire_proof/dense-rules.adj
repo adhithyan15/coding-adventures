@@ -1,0 +1,30 @@
+rule { head: current_report($R) when: target_subject($S), target_encounter($E), frame_subject($R,$S), frame_encounter($R,$E), report_opcode($R), original_frame($R), frame_heading($R), target_line(note) source "explicit report authority and both original identity literals bind this frame to the target" }
+rule { head: excluded_source($R,reference) when: reference_opcode($R) source "reference material has no report authority" }
+rule { head: excluded_source($R,question) when: question_opcode($R) source "a question has no report authority" }
+rule { head: excluded_source($R,other_subject) when: report_opcode($R), frame_subject($R,$S), not target_subject($S) source "the report subject differs byte for byte from the target" }
+rule { head: excluded_source($R,other_encounter) when: report_opcode($R), frame_encounter($R,$E), not target_encounter($E) source "the report encounter differs byte for byte from the target" }
+
+rule { head: current_cell($C,$O,$F,$V) when: frame_cell($R,$C), current_report($R), field_code($C,$Code), field_schema($Code,$O,$F), state_opcode($C,$Opcode), state_schema($F,$Opcode,$V), literal_witness($C), whole_cell($C) source "the original field code, state opcode and separate literal are in an in-scope report" }
+rule { head: conflicting_sites($F,$A,$X,$B,$Y) when: current_cell($A,$O,$F,$X), current_cell($B,$O,$F,$Y), state_before($X,$Y) source "distinct wire states exist at separate current sites of this field" }
+rule { head: conflicted_field($F) when: conflicting_sites($F,$A,$X,$B,$Y) }
+rule { head: eligible($C,$O,$F,$V) when: current_cell($C,$O,$F,$V), not conflicted_field($F) source "only structurally eligible sites enter the model evidence join" }
+rule { head: assertion($C,$O,$F,$V) when: eligible($C,$O,$F,$V), model_prediction($P,$C,$O,$F,$V) source "an independent expert prediction agrees with the exact wire witnesses" }
+rule { head: explicit_uncertainty($C,$O,$F) when: assertion($C,$O,$F,uncertain) source "the uncertain opcode is explicit at this admitted evidence site" }
+rule { head: cross_owner_evidence($C,$O,$D,$P) when: assertion($C,$O,$F,$V), assertion($D,$P,$G,$W), owner_before($O,$P) source "two independent expert owners supplied accepted evidence sites" }
+
+rule { head: accepted_prediction($P) when: model_prediction($P,$C,$O,$F,$V), eligible($C,$O,$F,$V) }
+rule { head: matched_model_codes($P) when: model_prediction($P,$C,$O,$F,$V), field_code($C,$Code), field_schema($Code,$O,$F), state_opcode($C,$Opcode), state_schema($F,$Opcode,$V) }
+rule { head: rejected_prediction($P,not_a_cell_site) when: unknown_prediction_site($P) }
+rule { head: rejected_prediction($P,$Reason) when: model_prediction($P,$C,$O,$F,$V), frame_cell($R,$C), excluded_source($R,$Reason) }
+rule { head: rejected_prediction($P,field_conflict) when: model_prediction($P,$C,$O,$F,$V), current_cell($C,$Owner,$Field,$Value), conflicted_field($Field) }
+rule { head: rejected_prediction($P,wire_disagreement) when: model_prediction($P,$C,$O,$F,$V), not matched_model_codes($P) }
+
+? assertion($C,$O,$F,$V)
+? current_report($R)
+? excluded_source($R,$Reason)
+? eligible($C,$O,$F,$V)
+? conflicting_sites($F,$A,$X,$B,$Y)
+? explicit_uncertainty($C,$O,$F)
+? cross_owner_evidence($C,$O,$D,$P)
+? accepted_prediction($P)
+? rejected_prediction($P,$Reason)
