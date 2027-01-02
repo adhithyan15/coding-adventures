@@ -484,3 +484,6 @@ mod tests {
         assert!(err.contains("byte length mismatch"), "got: {}", err);
     }
 }
+
+#[cfg(test)]
+mod prepared_tests;
