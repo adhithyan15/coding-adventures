@@ -6,8 +6,8 @@ use executor_protocol::{
 };
 use matrix_ir::{DType, Graph, GraphBuilder, Shape, TensorId};
 use matrix_runtime::{
-    local_graph_storage, run_local_graph, run_local_graph_with_budget, BackendProfile,
-    LocalGraphStorage, LocalRunFailure,
+    local_graph_storage, local_graph_storage_from_descriptors, run_local_graph,
+    run_local_graph_with_budget, BackendProfile, LocalGraphStorage, LocalRunFailure,
 };
 
 const DEVICE: ExecutorId = ExecutorId(7);
@@ -193,7 +193,11 @@ fn local_budget_charges_dispatch_buffers_before_any_endpoint_request() {
     let profile = profile();
     // Four F32 tensors: an input, a constant, and two operation results.
     // At reservation time the operation buffers are one-byte placeholders.
-    let storage = local_graph_storage(&graph, &inputs, &profile).unwrap();
+    let storage = local_graph_storage_from_descriptors(&graph, &profile).unwrap();
+    assert_eq!(
+        storage,
+        local_graph_storage(&graph, &inputs, &profile).unwrap()
+    );
     assert_eq!(
         storage,
         LocalGraphStorage {
@@ -234,6 +238,32 @@ fn local_budget_charges_dispatch_buffers_before_any_endpoint_request() {
     assert_eq!(output.outputs, [5.0_f32.to_le_bytes(), input]);
     assert_eq!(endpoint.calls, 12);
     assert!(endpoint.live.is_empty());
+}
+
+#[test]
+fn descriptor_storage_validates_capabilities_and_graph() {
+    let graph = graph();
+    let mut unsupported_dtype = profile();
+    unsupported_dtype.supported_dtypes = 0;
+    assert_eq!(
+        local_graph_storage_from_descriptors(&graph, &unsupported_dtype),
+        Err(LocalRunFailure::UnsupportedProfile)
+    );
+    let mut unsupported_op = profile();
+    unsupported_op.supported_ops = 0;
+    assert_eq!(
+        local_graph_storage_from_descriptors(&graph, &unsupported_op),
+        Err(LocalRunFailure::UnsupportedProfile)
+    );
+
+    // Constants are already part of the graph. Their bytes must match the
+    // validated descriptors even when the caller has no input payloads yet.
+    let mut bad_constant = graph.clone();
+    bad_constant.constants[0].bytes.pop();
+    assert_eq!(
+        local_graph_storage_from_descriptors(&bad_constant, &profile()),
+        Err(LocalRunFailure::InvalidGraph)
+    );
 }
 
 #[test]
