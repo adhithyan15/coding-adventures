@@ -8,9 +8,15 @@ const DTYPES: [DType; 4] = [DType::F32, DType::F64, DType::I32, DType::U8];
 
 fn encode(dtype: DType, values: &[f64]) -> Vec<u8> {
     match dtype {
-        DType::F32 => values.iter().flat_map(|&x| (x as f32).to_le_bytes()).collect(),
+        DType::F32 => values
+            .iter()
+            .flat_map(|&x| (x as f32).to_le_bytes())
+            .collect(),
         DType::F64 => values.iter().flat_map(|x| x.to_le_bytes()).collect(),
-        DType::I32 => values.iter().flat_map(|&x| (x as i32).to_le_bytes()).collect(),
+        DType::I32 => values
+            .iter()
+            .flat_map(|&x| (x as i32).to_le_bytes())
+            .collect(),
         DType::U8 => values.iter().map(|&x| x as u8).collect(),
     }
 }
@@ -60,38 +66,71 @@ fn elementwise_predicates_and_selection_match_scalar_words_for_every_dtype() {
         let lt = graph.less(&x, &y);
         let gt = graph.greater(&x, &y);
         let selected = graph.where_(&lt, &sum, &sub);
-        for output in [&neg, &abs, &sum, &sub, &mul, &max, &min, &eq, &lt, &gt, &selected] {
+        for output in [
+            &neg, &abs, &sum, &sub, &mul, &max, &min, &eq, &lt, &gt, &selected,
+        ] {
             graph.output(output);
         }
 
         let mut expected = vec![Vec::new(); 11];
         for (x, y) in left.into_iter().zip(right) {
             let values = [
-                -x, x.abs(), x + y, x - y, x * y, x.max(y), x.min(y),
-                i64::from(x == y), i64::from(x < y), i64::from(x > y),
+                -x,
+                x.abs(),
+                x + y,
+                x - y,
+                x * y,
+                x.max(y),
+                x.min(y),
+                i64::from(x == y),
+                i64::from(x < y),
+                i64::from(x > y),
                 if x < y { x + y } else { x - y },
             ];
             for (slot, value) in expected.iter_mut().zip(values) {
                 slot.push(integer_word(dtype, value));
             }
         }
-        let expected: Vec<_> = expected.iter().enumerate().map(|(i, values)| {
-            encode(if (7..10).contains(&i) { DType::U8 } else { dtype }, values)
-        }).collect();
+        let expected: Vec<_> = expected
+            .iter()
+            .enumerate()
+            .map(|(i, values)| {
+                encode(
+                    if (7..10).contains(&i) {
+                        DType::U8
+                    } else {
+                        dtype
+                    },
+                    values,
+                )
+            })
+            .collect();
         let input = [
             encode(dtype, &left.map(|x| x as f64)),
             encode(dtype, &right.map(|x| x as f64)),
         ];
-        assert_eq!(checked_outputs(&graph.build().unwrap(), &input), expected, "{dtype:?}");
+        assert_eq!(
+            checked_outputs(&graph.build().unwrap(), &input),
+            expected,
+            "{dtype:?}"
+        );
     }
 }
 
 fn decode_float(dtype: DType, data: &[u8]) -> Vec<f64> {
     match dtype {
-        DType::F32 => data.as_chunks::<4>().0.iter()
-            .map(|word| f64::from(f32::from_le_bytes(*word))).collect(),
-        DType::F64 => data.as_chunks::<8>().0.iter()
-            .map(|word| f64::from_le_bytes(*word)).collect(),
+        DType::F32 => data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| f64::from(f32::from_le_bytes(*word)))
+            .collect(),
+        DType::F64 => data
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| f64::from_le_bytes(*word))
+            .collect(),
         _ => unreachable!("this fixture only builds floating operations"),
     }
 }
@@ -102,9 +141,19 @@ fn floating_nonlinear_and_division_match_independent_reference_values() {
 
     let references = [
         [0.5, 1.0, 2.0, 3.0],
-        [1.284_025_416_687_741_4, E, 54.598_150_033_144_236, 8_103.083_927_575_384],
+        [
+            1.284_025_416_687_741_4,
+            E,
+            54.598_150_033_144_236,
+            8_103.083_927_575_384,
+        ],
         [-2.0 * LN_2, 0.0, 2.0 * LN_2, 2.197_224_577_336_219_6],
-        [0.244_918_662_403_709_13, 0.761_594_155_955_764_9, 0.999_329_299_739_067, 0.999_999_969_540_041],
+        [
+            0.244_918_662_403_709_13,
+            0.761_594_155_955_764_9,
+            0.999_329_299_739_067,
+            0.999_999_969_540_041,
+        ],
         [4.0, 1.0, 0.25, 1.0 / 9.0],
         [0.125, 0.5, 8.0, 18.0],
         [0.0625, 1.0, 2.0, 3.0],
@@ -123,15 +172,20 @@ fn floating_nonlinear_and_division_match_independent_reference_values() {
         for output in [&sqrt, &exp, &log, &tanh, &recip, &div, &pow] {
             graph.output(output);
         }
-        let input = [encode(dtype, &[0.25, 1.0, 4.0, 9.0]), encode(dtype, &[2.0, 2.0, 0.5, 0.5])];
+        let input = [
+            encode(dtype, &[0.25, 1.0, 4.0, 9.0]),
+            encode(dtype, &[2.0, 2.0, 0.5, 0.5]),
+        ];
         let outputs = checked_outputs(&graph.build().unwrap(), &input);
         assert_eq!(outputs.len(), references.len());
         for (slot, (data, expected)) in outputs.iter().zip(references).enumerate() {
             let actual = decode_float(dtype, data);
             assert_eq!(actual.len(), expected.len());
             for (value, expected) in actual.into_iter().zip(expected) {
-                assert!((value - expected).abs() <= tolerance * expected.abs().max(1.0),
-                    "{dtype:?} output {slot}: {value} vs {expected}");
+                assert!(
+                    (value - expected).abs() <= tolerance * expected.abs().max(1.0),
+                    "{dtype:?} output {slot}: {value} vs {expected}"
+                );
             }
         }
     }
@@ -150,7 +204,11 @@ fn reductions_cover_all_and_disconnected_axes_preserving_group_order() {
                 for r in 0..rows {
                     for c in 0..cols {
                         let unsigned = i64::from((p * 5 + r * 3 + c) % 11);
-                        let value = if dtype == DType::U8 { unsigned } else { unsigned - 6 };
+                        let value = if dtype == DType::U8 {
+                            unsigned
+                        } else {
+                            unsigned - 6
+                        };
                         values.push(value);
                         by_row[r as usize].push(value);
                         by_plane_column[(p * cols + c) as usize].push(value);
@@ -165,7 +223,12 @@ fn reductions_cover_all_and_disconnected_axes_preserving_group_order() {
             for (axes, collapsed, kept, groups) in [
                 (&[][..], vec![], vec![1, 1, 1], &all[..]),
                 (&[2, 0][..], vec![rows], vec![1, rows, 1], &by_row[..]),
-                (&[1][..], vec![planes, cols], vec![planes, 1, cols], &by_plane_column[..]),
+                (
+                    &[1][..],
+                    vec![planes, cols],
+                    vec![planes, 1, cols],
+                    &by_plane_column[..],
+                ),
             ] {
                 for (keep_dims, shape) in [(false, collapsed), (true, kept)] {
                     let sum = graph.reduce_sum(&x, axes.to_vec(), keep_dims);
@@ -190,8 +253,15 @@ fn reductions_cover_all_and_disconnected_axes_preserving_group_order() {
                     }
                 }
             }
-            let input = [encode(dtype, &values.iter().map(|&x| x as f64).collect::<Vec<_>>())];
-            assert_eq!(checked_outputs(&graph.build().unwrap(), &input), expected, "{dtype:?}");
+            let input = [encode(
+                dtype,
+                &values.iter().map(|&x| x as f64).collect::<Vec<_>>(),
+            )];
+            assert_eq!(
+                checked_outputs(&graph.build().unwrap(), &input),
+                expected,
+                "{dtype:?}"
+            );
         }
     }
 }
@@ -212,13 +282,16 @@ fn rectangular_matrix_products_match_wide_dot_products_for_each_dtype() {
                     i64::from((i * scale + 1) % 11) - 5
                 }
             };
-            let a: Vec<_> = (0..m*k).map(|index| value(index, 9)).collect();
-            let b: Vec<_> = (0..k*n).map(|index| value(index, 3)).collect();
+            let a: Vec<_> = (0..m * k).map(|index| value(index, 9)).collect();
+            let b: Vec<_> = (0..k * n).map(|index| value(index, 3)).collect();
             let mut expected = Vec::new();
             for row in a.chunks_exact(k as usize) {
                 for column in 0..n as usize {
-                    let dot: i64 = row.iter().zip(b[column..].iter().step_by(n as usize))
-                        .map(|(lhs, rhs)| lhs * rhs).sum();
+                    let dot: i64 = row
+                        .iter()
+                        .zip(b[column..].iter().step_by(n as usize))
+                        .map(|(lhs, rhs)| lhs * rhs)
+                        .sum();
                     expected.push(integer_word(dtype, dot));
                 }
             }
@@ -226,7 +299,10 @@ fn rectangular_matrix_products_match_wide_dot_products_for_each_dtype() {
                 encode(dtype, &a.iter().map(|&x| x as f64).collect::<Vec<_>>()),
                 encode(dtype, &b.iter().map(|&x| x as f64).collect::<Vec<_>>()),
             ];
-            assert_eq!(checked_outputs(&graph.build().unwrap(), &inputs), [encode(dtype, &expected)]);
+            assert_eq!(
+                checked_outputs(&graph.build().unwrap(), &inputs),
+                [encode(dtype, &expected)]
+            );
         }
     }
 }
@@ -235,9 +311,7 @@ fn rectangular_matrix_products_match_wide_dot_products_for_each_dtype() {
 fn cast_matrix_and_endpoint_rounding_match_literal_words() {
     let mut graph = GraphBuilder::new();
     let matrix = DTYPES.map(|dtype| graph.input(dtype, Shape::from(&[4])));
-    let float_cases = [DType::F32, DType::F64].map(|dtype| {
-        graph.input(dtype, Shape::from(&[6]))
-    });
+    let float_cases = [DType::F32, DType::F64].map(|dtype| graph.input(dtype, Shape::from(&[6])));
     let input = graph.input(DType::I32, Shape::from(&[2]));
 
     let mut inputs = Vec::new();
@@ -288,19 +362,35 @@ fn composed_layout_operations_preserve_independent_word_order() {
 
             let word_bytes = dtype.size_bytes();
             let make_words = |n, base| -> Vec<Vec<u8>> {
-                (0..n).map(|index| (0..word_bytes)
-                    .map(|byte| (base + index * 17 + byte * 31) as u8)
-                    .collect()).collect()
+                (0..n)
+                    .map(|index| {
+                        (0..word_bytes)
+                            .map(|byte| (base + index * 17 + byte * 31) as u8)
+                            .collect()
+                    })
+                    .collect()
             };
-            let matrix = make_words((2*columns) as usize, 7);
+            let matrix = make_words((2 * columns) as usize, 7);
             let tail_words = make_words(retained as usize, 129);
-            let repeated: Vec<_> = matrix.iter().cycle().take(matrix.len()*2).flatten().copied().collect();
+            let repeated: Vec<_> = matrix
+                .iter()
+                .cycle()
+                .take(matrix.len() * 2)
+                .flatten()
+                .copied()
+                .collect();
             let mut transposed = Vec::new();
             let mut sliced = Vec::new();
             let mut joined = Vec::new();
             for column in 0..columns as usize {
                 let words = [&matrix[column], &matrix[columns as usize + column]];
-                let lanes: Vec<_> = words.into_iter().cycle().take(4).flatten().copied().collect();
+                let lanes: Vec<_> = words
+                    .into_iter()
+                    .cycle()
+                    .take(4)
+                    .flatten()
+                    .copied()
+                    .collect();
                 transposed.extend_from_slice(&lanes);
                 if column % 2 == 0 {
                     sliced.extend_from_slice(&lanes);
@@ -308,7 +398,10 @@ fn composed_layout_operations_preserve_independent_word_order() {
                     joined.extend_from_slice(&tail_words[column / 2]);
                 }
             }
-            let inputs = [matrix.into_iter().flatten().collect(), tail_words.into_iter().flatten().collect()];
+            let inputs = [
+                matrix.into_iter().flatten().collect(),
+                tail_words.into_iter().flatten().collect(),
+            ];
             let expected = [repeated, transposed, sliced.clone(), sliced, joined];
             assert_eq!(checked_outputs(&graph.build().unwrap(), &inputs), expected);
         }
