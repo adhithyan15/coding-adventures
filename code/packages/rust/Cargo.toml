@@ -8,10 +8,11 @@ resolver = "2"
 # (independent of this `members` list) and applies the documented SKIP.
 exclude = ["os-kernel"]
 members = [
-    "print-media",
     "command-stream",
+    "device-link",
     "fault-plan",
     "mono-clock",
+    "print-media",
     "print-raster",
     "ca-capability-analyzer",
     "ca-assurance-report",
