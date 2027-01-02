@@ -121,3 +121,37 @@ fn exported_inputs_and_other_storage_profiles_keep_the_original_refusal() {
         assert_eq!(format!("{original_error:?}"), format!("{trial:?}"));
     }
 }
+
+#[test]
+fn generated_extents_keep_the_same_placement_at_inclusive_caps() {
+    let (runtime, accelerator) = split_runtime();
+    let mut generator = 0x5296_8d31_u32;
+    for _ in 0..96 {
+        generator ^= generator << 13;
+        generator ^= generator >> 17;
+        generator ^= generator << 5;
+        let width = 1 + generator % 1_048_576;
+        let bytes = u64::from(width) * 4;
+        let graph = alternating_graph(DType::F32, width, false);
+        let fits = HashMap::from([(CPU_EXECUTOR, 2 * bytes), (accelerator, 3 * bytes)]);
+        let candidate = runtime
+            .plan_with_memory_budget_and_copy_retirement(&graph, &fits)
+            .unwrap();
+        let ordinary = runtime.plan(&graph).unwrap();
+        let score = candidate.placement_score().unwrap();
+        assert_eq!(candidate.outputs, ordinary.outputs);
+        assert_eq!(
+            score.transfers,
+            ordinary.placement_score().unwrap().transfers
+        );
+
+        for (executor, limit) in fits {
+            let mut below = HashMap::from([(CPU_EXECUTOR, 2 * bytes), (accelerator, 3 * bytes)]);
+            below.insert(executor, limit - 1);
+            assert!(matches!(
+                runtime.plan_with_memory_budget_and_copy_retirement(&graph, &below),
+                Err(MemoryPlanError::BudgetExceeded { .. })
+            ));
+        }
+    }
+}

@@ -172,6 +172,14 @@ Admission measures the serial plan's explicit logical buffers. Allow extra
 headroom for backend workspaces, alignment, staging, and concurrent runs.
 Execution still handles allocation failure after the snapshot is taken.
 
+For serialized execution, opt in with
+`runtime.plan_with_memory_budget_and_copy_retirement(&graph, &available_bytes)`.
+This preserves every schedule admitted by the existing planner. On budget
+refusal it tries the original placement with explicit frees after eligible
+transfers of run-owned F32 input copies. Both copies still count during the
+transfer. The schedule executor must complete each transfer before executing
+its following free.
+
 ## Out of scope (V1)
 
 Reserved for later:

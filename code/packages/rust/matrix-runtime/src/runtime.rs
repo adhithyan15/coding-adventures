@@ -111,7 +111,7 @@ impl Runtime {
         graph: &Graph,
         available_bytes: &HashMap<ExecutorId, u64>,
     ) -> Result<ComputeGraph, crate::MemoryPlanError> {
-        self.plan_with_memory_budget(graph, available_bytes)
+        crate::memory_budget::plan_with_copy_retirement(graph, self.registry(), available_bytes)
     }
 }
 

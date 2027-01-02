@@ -6,8 +6,8 @@
 
 use crate::{plan, PlanError, Registry};
 use compute_ir::{ComputeGraph, ExecutorId, PlacedOp, Residency, CPU_EXECUTOR};
-use matrix_ir::{Graph, TensorId};
-use std::collections::{BTreeMap, HashMap};
+use matrix_ir::{DType, Graph, TensorId};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Errors from planning with a snapshot of available logical buffer bytes.
 #[derive(Clone, Debug)]
@@ -121,6 +121,102 @@ fn validate_byte_metadata(graph: &Graph) -> Result<(), MemoryPlanError> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn plan_with_copy_retirement(
+    graph: &Graph,
+    registry: &Registry,
+    available_bytes: &HashMap<ExecutorId, u64>,
+) -> Result<ComputeGraph, MemoryPlanError> {
+    let refusal = match plan_with_memory_budget(graph, registry, available_bytes) {
+        Err(error @ MemoryPlanError::BudgetExceeded { .. }) => error,
+        result => return result,
+    };
+
+    // The legacy search has already tried its placement alternatives.
+    // Recover only its original candidate and shorten its copy lifetimes.
+    let Ok(mut candidate) = plan(graph, registry) else {
+        return Err(refusal);
+    };
+    if retire_transferred_inputs(&mut candidate)
+        && candidate.placement_score().is_ok()
+        && matches!(first_overrun(&candidate, available_bytes), Ok(None))
+    {
+        return Ok(candidate);
+    }
+    Err(refusal)
+}
+
+fn retire_transferred_inputs(graph: &mut ComputeGraph) -> bool {
+    let output_ids: HashSet<_> = graph.outputs.iter().map(|tensor| tensor.id).collect();
+    let eligible_extents: HashMap<_, _> = graph
+        .inputs
+        .iter()
+        .filter(|tensor| tensor.dtype == DType::F32 && !output_ids.contains(&tensor.id))
+        .filter_map(|tensor| Some((tensor.id, tensor.shape.byte_size(tensor.dtype)?)))
+        .collect();
+    if eligible_extents.is_empty() {
+        return false;
+    }
+
+    let mut protected: HashSet<_> = graph
+        .outputs
+        .iter()
+        .map(|tensor| tensor.residency)
+        .collect();
+    let mut allocated = HashSet::new();
+    for residency in graph
+        .inputs
+        .iter()
+        .map(|tensor| tensor.residency)
+        .chain(graph.constants.iter().map(|constant| constant.residency))
+    {
+        if !allocated.insert(residency) {
+            protected.insert(residency);
+        }
+    }
+    for operation in &graph.ops {
+        match operation {
+            PlacedOp::Alloc { residency, .. } => {
+                if !allocated.insert(*residency) {
+                    protected.insert(*residency);
+                }
+            }
+            PlacedOp::Free { residency } => {
+                protected.insert(*residency);
+            }
+            _ => {}
+        }
+    }
+
+    let original = std::mem::take(&mut graph.ops);
+    let operation_count = original.len();
+    graph.ops.reserve(operation_count);
+    for operation in original {
+        let retire = match &operation {
+            PlacedOp::Transfer {
+                tensor,
+                src,
+                dst,
+                bytes,
+                ..
+            } if *bytes != 0
+                && src.executor != dst.executor
+                && eligible_extents.get(tensor) == Some(bytes)
+                && !protected.contains(src) =>
+            {
+                Some(*src)
+            }
+            _ => None,
+        };
+        graph.ops.push(operation);
+        // The new residency is current only after Transfer completes. Keep
+        // both buffers live for the copy and free the old residency afterwards.
+        if let Some(residency) = retire {
+            graph.ops.push(PlacedOp::Free { residency });
+        }
+    }
+    graph.ops.len() != operation_count
 }
 
 fn retry_placement(
