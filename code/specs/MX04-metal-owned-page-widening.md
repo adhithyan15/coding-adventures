@@ -23,12 +23,24 @@ Exactly one widening may complete for the imported page. The bitwise shader
 preserves finite values, signed zeros and signed infinities. It maps NaN
 inputs to canonical positive quiet F32 NaN. A failed or indeterminate GPU
 completion publishes no successful result. A caller may retire after a
-definitive terminal error and import a fresh page after settlement. The
-checked submission consumes its command handle. An indeterminate status
-therefore leaves the slot charged and blocks further command use, explicit
-retirement and acknowledgment. A caller cannot poll or recover that slot.
-Dropping the owner relinquishes only its native references. Metal's retained
-command keeps the buffers alive through native use.
+definitive terminal error and import a fresh page after settlement.
+
+The checked synchronous call submits once, waits, and returns the same
+destination buffer on native status `Completed`. On any other status, it
+returns the existing command status error. An indeterminate status leaves the
+slot charged and keeps the original submitted command, queue, input and
+destination owned together. Pass the same generation to `poll_widen` to
+observe that command without waiting, resubmitting, or encoding more work.
+
+A poll reports the raw status while settlement remains unconfirmed.
+Status `Completed` hands the same destination back once. Status `Error`
+consumes the observation, discards the destination and permits retirement.
+Any other status leaves the slot charged and blocks a new command or explicit
+retirement. Stale generations and polls before submission or after settlement
+refuse before querying Metal. The API guarantees neither progress nor a
+timeout if the device never reports a terminal status. Dropping the owner
+relinquishes its native references. Metal's retained command keeps its
+resources alive through native use.
 
 Retirement drops the owner's native buffer reference. A native deallocator
 callback must match the same address and extent, and the OS unmap must succeed
@@ -56,4 +68,7 @@ dispatch, constructor refusal, matching asynchronous retirement after an
 extra native reference, repeat settlement and stale generation rejection.
 Replay all 65,536 narrow word encodings for each format against a separate
 dyadic value oracle. Simulate an indeterminate and a failed completion
-without interrupting a real GPU command.
+without interrupting a real GPU command. For recovery, mask the first
+observation of a genuine submission, then read the same command again.
+Check original output identity, one-time delivery, terminal failure and
+retirement, no re-encoding, old generations and fresh retry after settlement.
