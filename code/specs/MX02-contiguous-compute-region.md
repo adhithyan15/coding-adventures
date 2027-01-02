@@ -12,7 +12,7 @@ path. ComputeIR records placement and has no host-versus-native execution bit.
 
 At the start of the range, each required external tensor must have one unambiguous
 current physical binding in the placement. The check follows prior transfers,
-allocations, releases and Compute writes. Physical identity is the pair of
+allocations, releases and Compute writes. The placement address is the pair of
 executor and buffer IDs. Distinct tensors writing the same address in one
 allocation generation make that storage ambiguous until release. Repeated
 ingress of the same logical tensor is ambiguous at the affected bindings.
