@@ -77,6 +77,19 @@ On M-series chips (M1, M2, M3, …) the CPU and GPU share one physical memory
 die.  `MetalBuffer` allocated with `Shared` storage mode is a direct pointer
 into this unified pool — both sides see writes immediately with zero copy cost.
 
+## Safe and precise shader compilation
+
+On Apple, `device.compile_safe_precise(source)` requests safe Metal
+arithmetic optimizations and precise single-precision math functions. It
+checks both native settings before compiling. Unavailable or rejected
+settings return a typed `SafePreciseCompileError`, and ordinary
+`device.compile(source)` uses the usual Metal defaults.
+
+Use explicit contraction controls with shaders that depend on separately
+rounded operations. Device-specific behavior such as subnormal flushing
+still requires qualification for each kernel. See the [MX04 compilation
+contract](../../../specs/MX04-metal-safe-precise-compilation.md).
+
 ## Thread safety
 
 `MetalDevice`, `MetalLibrary`, `MetalComputePipeline`, and `MetalCommandQueue`
