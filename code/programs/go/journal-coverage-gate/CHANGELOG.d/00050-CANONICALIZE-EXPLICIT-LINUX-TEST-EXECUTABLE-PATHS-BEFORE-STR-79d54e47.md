@@ -1,0 +1,1 @@
+- Canonicalize explicit Linux test executable paths before strict inspection; preserve symlink refusal and cleanup-fault assertions.

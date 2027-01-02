@@ -1,0 +1,38 @@
+{
+  "upstream_commit": "7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3",
+  "release": "v0.12.0",
+  "url": "https://github.com/pomsky-lang/pomsky/releases/download/v0.12.0/pomsky-bin-x86_64-unknown-linux-gnu.tar.xz",
+  "content_type": "application/octet-stream",
+  "archive_bytes": 745340,
+  "archive_sha256": "4081b2f172a62b001c23f924c01cb575fe1447096188168f745546abcef89c60",
+  "executable": "/workspace/safex-research/pomsky-official-v0.12.0/pomsky-bin-x86_64-unknown-linux-gnu/pomsky",
+  "files": [
+    {
+      "path": "pomsky-bin-x86_64-unknown-linux-gnu/pomsky",
+      "bytes": 2477448,
+      "sha256": "afe0362508ec10ff0952c494273dd7f799a9979533dd401d0a78dd349998f2e9"
+    },
+    {
+      "path": "pomsky-bin-x86_64-unknown-linux-gnu/README.md",
+      "bytes": 1306,
+      "sha256": "66ab50a90205acf84910a750ab88941f56fd0221f6f1c7afc9d1215b22637d99"
+    },
+    {
+      "path": "pomsky-bin-x86_64-unknown-linux-gnu/LICENSE-MIT",
+      "bytes": 1058,
+      "sha256": "9550eb3b48280b3f408c54c57002c0c08b6292267bb7b44051c1ce84465a5a9f"
+    },
+    {
+      "path": "pomsky-bin-x86_64-unknown-linux-gnu/LICENSE-APACHE",
+      "bytes": 10741,
+      "sha256": "811f4d4d7ae8f88090dcd14cddf1982ca75cc30b5604e6ebb636693d9b885788"
+    },
+    {
+      "path": "pomsky-bin-x86_64-unknown-linux-gnu/CHANGELOG.md",
+      "bytes": 25684,
+      "sha256": "bc2c2d2926eb6ceb0371b60b6f775873940c2020f2151f2cbdf6ef127e2fb243"
+    }
+  ],
+  "status": "hash-verified safe extraction and ELF inspection only; not executed",
+  "note": "Archive digest bound to official release metadata already retained. No signature/authenticity or reproducible-local-build claim."
+}

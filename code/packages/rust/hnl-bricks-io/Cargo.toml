@@ -1,14 +1,15 @@
 [package]
 name = "hnl-bricks-io"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
-description = "Timing and peripheral brick family for the HNL netlist builder (ING05 slice B14): vga-timing, the line and frame counters of a VGA signal."
+description = "Timing and peripheral brick family for the HNL netlist builder (ING05): port-latch, input-sync and gpio (B4), reset-sync (B9) and vga-timing (B14)."
 license = "MIT"
 readme = "README.md"
 
 [dependencies]
 hnl-builder = { path = "../hnl-builder" }
 hnl-bricks-comb = { path = "../hnl-bricks-comb" }
+hnl-bricks-mem = { path = "../hnl-bricks-mem" }
 
 [dev-dependencies]
 gate-netlist-format = { path = "../gate-netlist-format" }

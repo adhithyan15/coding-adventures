@@ -15,3 +15,4 @@ scripted/webkit01.dat:2 — needs a script engine: nested document.write feeds t
 scripted_foster01.dat:1 — needs a script engine: the script removes <html> and re-appends the table mid-parse (BR02 P9)
 scripted_foster01.dat:2 — needs a script engine: the script removes <html> and re-appends the table mid-parse (BR02 P9)
 template.dat:124 — in a template-context fragment, </form> must close the open <div> (upstream: "FG" at the top level); the parser keeps the div open ("EF" inside it). Imported 2026-09-25 (BR02 P1.3); fix with the spec-structured tree builder (BR02 P2)
+tricky01.dat:8 — misnested <font> around tables: the parser does not yet move the formatting elements as the adoption agency algorithm requires. A repair that recognised this input's text was removed 2026-12-28 (BR02 §3); fix with the spec-structured tree builder (BR02 P2)

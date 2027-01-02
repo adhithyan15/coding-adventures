@@ -18,6 +18,54 @@
 use std::fmt;
 
 // ---------------------------------------------------------------------------
+// Making user input safe to show
+// ---------------------------------------------------------------------------
+//
+// Error messages quote what the user typed: an unknown flag name, a bad value,
+// an extra positional. argv is not always typed by the person reading the
+// message (a script may forward a file name it found on disk), and a terminal
+// *interprets* some characters instead of showing them:
+//
+//   | range              | name       | what it can do                        |
+//   |--------------------|------------|---------------------------------------|
+//   | U+0000..U+001F     | C0 control | ESC starts colour/title sequences;    |
+//   |                    |            | CR and LF forge extra output lines    |
+//   | U+007F             | DEL        | erases on some terminals              |
+//   | U+0080..U+009F     | C1 control | U+009B is a one-character "ESC ["     |
+//   | U+061C, U+200E/F,  | bidi       | reorders the *displayed* text so it   |
+//   | U+202A..U+202E,    | controls   | reads differently from its bytes      |
+//   | U+2066..U+2069     |            |                                       |
+//   | U+2028, U+2029     | separators | line breaks to some log viewers       |
+//
+// We show each of these as a visible Rust-style escape (`\n`, `\u{1b}`)
+// instead. Everything else, including non-Latin text and emoji, is unchanged.
+
+/// Return `text` with every terminal-significant character spelled out.
+///
+/// Applying it twice gives the same result as applying it once, because the
+/// escapes themselves are plain ASCII.
+///
+/// ```
+/// # use cli_builder::errors::escape_control_chars;
+/// assert_eq!(escape_control_chars("--a\u{1b}[2J"), "--a\\u{1b}[2J");
+/// assert_eq!(escape_control_chars("héllo"), "héllo");
+/// ```
+pub fn escape_control_chars(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        // `char::is_control` is exactly Unicode category Cc: C0, DEL and C1.
+        let hidden = c.is_control()
+            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if hidden {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
 // Individual parse error
 // ---------------------------------------------------------------------------
 
@@ -50,10 +98,13 @@ pub struct ParseError {
 
 impl ParseError {
     /// Construct a new `ParseError` without a suggestion.
+    ///
+    /// The message is passed through [`escape_control_chars`]. Doing it here,
+    /// rather than at each call site, means no error path can forget to.
     pub fn new(error_type: impl Into<String>, message: impl Into<String>, context: Vec<String>) -> Self {
         ParseError {
             error_type: error_type.into(),
-            message: message.into(),
+            message: escape_control_chars(&message.into()),
             suggestion: None,
             context,
         }
@@ -68,8 +119,8 @@ impl ParseError {
     ) -> Self {
         ParseError {
             error_type: error_type.into(),
-            message: message.into(),
-            suggestion: Some(suggestion.into()),
+            message: escape_control_chars(&message.into()),
+            suggestion: Some(escape_control_chars(&suggestion.into())),
             context,
         }
     }

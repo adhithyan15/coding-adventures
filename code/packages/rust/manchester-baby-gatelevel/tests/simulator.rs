@@ -1,8 +1,11 @@
 use manchester_baby_gatelevel::{
-    BabyError, BabyState, ManchesterBabyGateLevel, ESTIMATED_GATE_COUNT, FLIP_FLOP_COUNT,
-    STORE_WORDS,
+    BabyError, BabyState, ExecutionResult as GateResult, ManchesterBabyGateLevel, StepTrace,
+    ESTIMATED_GATE_COUNT, FLIP_FLOP_COUNT, STORE_WORDS,
 };
-use manchester_baby_simulator::{encode_instruction, BabySimulator as FunctionalBaby, Function};
+use manchester_baby_simulator::{
+    encode_instruction, BabySimulator as FunctionalBaby, ExecutionResult as FunctionalResult,
+    Function,
+};
 
 const STP: u32 = encode_instruction(Function::Stop, 0);
 
@@ -18,12 +21,7 @@ fn instruction(function: Function, operand: u8) -> u32 {
     encode_instruction(function, operand)
 }
 
-fn assert_matches_functional(program: &[u8], max_steps: usize) {
-    let gate = ManchesterBabyGateLevel::new()
-        .execute(program, max_steps)
-        .unwrap();
-    let functional = FunctionalBaby::new().execute(program, max_steps).unwrap();
-
+fn assert_results_match_functional(gate: &GateResult, functional: &FunctionalResult) {
     assert_eq!(gate.final_state.store, functional.final_state.store);
     assert_eq!(
         gate.final_state.accumulator,
@@ -32,6 +30,17 @@ fn assert_matches_functional(program: &[u8], max_steps: usize) {
     assert_eq!(gate.final_state.ci, functional.final_state.ci);
     assert_eq!(gate.final_state.halted, functional.final_state.halted);
     assert_eq!(gate.steps, functional.steps);
+    assert_eq!(
+        gate.traces.len(),
+        gate.steps,
+        "gate-level trace count must equal retired steps",
+    );
+    assert_eq!(
+        functional.traces.len(),
+        functional.steps,
+        "functional trace count must equal retired steps",
+    );
+    assert_eq!(gate.traces.len(), functional.traces.len());
     for (gate_trace, functional_trace) in gate.traces.iter().zip(&functional.traces) {
         assert_eq!(gate_trace.pc_before, functional_trace.pc_before);
         assert_eq!(gate_trace.pc_after, functional_trace.pc_after);
@@ -39,6 +48,14 @@ fn assert_matches_functional(program: &[u8], max_steps: usize) {
         assert_eq!(gate_trace.mnemonic, functional_trace.mnemonic);
         assert_eq!(gate_trace.description, functional_trace.description);
     }
+}
+
+fn assert_matches_functional(program: &[u8], max_steps: usize) {
+    let gate = ManchesterBabyGateLevel::new()
+        .execute(program, max_steps)
+        .unwrap();
+    let functional = FunctionalBaby::new().execute(program, max_steps).unwrap();
+    assert_results_match_functional(&gate, &functional);
 }
 
 fn assert_lockstep_matches_functional(program: &[u8], max_steps: usize) {
@@ -78,6 +95,31 @@ fn assert_lockstep_matches_functional(program: &[u8], max_steps: usize) {
     }
 
     panic!("lockstep program did not halt within {max_steps} steps");
+}
+
+#[test]
+#[should_panic(expected = "gate-level trace count must equal retired steps")]
+fn differential_checker_rejects_a_truncated_trace_with_state_and_steps_intact() {
+    let mut store = [0; STORE_WORDS];
+    store[0] = instruction(Function::LoadNegative, 28);
+    store[1] = STP;
+    store[28] = 5;
+    let program = image(store);
+    let mut gate = ManchesterBabyGateLevel::new()
+        .execute(&program, 10)
+        .unwrap();
+    let functional = FunctionalBaby::new().execute(&program, 10).unwrap();
+
+    gate.traces.pop();
+    assert_eq!(gate.steps, functional.steps);
+    assert_eq!(gate.final_state.store, functional.final_state.store);
+    assert_eq!(
+        gate.final_state.accumulator,
+        functional.final_state.accumulator
+    );
+    assert_eq!(gate.final_state.ci, functional.final_state.ci);
+    assert_eq!(gate.final_state.halted, functional.final_state.halted);
+    assert_results_match_functional(&gate, &functional);
 }
 
 #[test]
@@ -338,4 +380,136 @@ fn errors_have_actionable_messages() {
     assert!(BabyError::MaxStepsExceeded { max_steps: 9 }
         .to_string()
         .contains("9"));
+}
+
+#[test]
+fn bounded_run_preserves_committed_store_prefix_and_replays_after_reset() {
+    let mut initial_store = [0; STORE_WORDS];
+    initial_store[0] = instruction(Function::LoadNegative, 28);
+    initial_store[1] = instruction(Function::Store, 29);
+    initial_store[2] = STP;
+    initial_store[28] = 42;
+    initial_store[29] = 99;
+    let program = image(initial_store);
+
+    let mut gate = ManchesterBabyGateLevel::new();
+    let mut functional = FunctionalBaby::new();
+    assert_eq!(gate.load(&program, 0), Ok(STORE_WORDS));
+    assert_eq!(functional.load(&program, 0), Ok(STORE_WORDS));
+
+    let negative_42 = 0xffff_ffd6;
+    let mut committed_store = initial_store;
+    committed_store[29] = negative_42;
+    let committed = BabyState {
+        store: committed_store,
+        accumulator: negative_42,
+        ci: 1,
+        halted: false,
+    };
+
+    assert_eq!(
+        gate.run(2),
+        Err(BabyError::MaxStepsExceeded { max_steps: 2 })
+    );
+    assert_eq!(
+        functional.run(2),
+        Err(manchester_baby_simulator::BabyError::MaxStepsExceeded { max_steps: 2 })
+    );
+    assert_eq!(gate.get_state(), committed);
+    let functional_committed = functional.get_state();
+    assert_eq!(functional_committed.store, committed.store);
+    assert_eq!(functional_committed.accumulator, committed.accumulator);
+    assert_eq!(functional_committed.ci, committed.ci);
+    assert_eq!(functional_committed.halted, committed.halted);
+
+    assert_eq!(
+        gate.load(&word(STP), STORE_WORDS),
+        Err(BabyError::InvalidOrigin {
+            origin: STORE_WORDS
+        })
+    );
+    assert_eq!(
+        functional.load(&word(STP), STORE_WORDS),
+        Err(manchester_baby_simulator::BabyError::InvalidOrigin {
+            origin: STORE_WORDS
+        })
+    );
+    assert_eq!(gate.get_state(), committed);
+    let functional_committed = functional.get_state();
+    assert_eq!(functional_committed.store, committed.store);
+    assert_eq!(functional_committed.accumulator, committed.accumulator);
+    assert_eq!(functional_committed.ci, committed.ci);
+    assert_eq!(functional_committed.halted, committed.halted);
+
+    let resumed_gate = gate.run(1).unwrap();
+    let resumed_functional = functional.run(1).unwrap();
+    assert_results_match_functional(&resumed_gate, &resumed_functional);
+    assert_eq!(
+        resumed_gate.traces,
+        vec![StepTrace {
+            pc_before: 1,
+            pc_after: 2,
+            instruction: STP,
+            mnemonic: "STP".to_owned(),
+            description: "STP @ line 2".to_owned(),
+        }]
+    );
+    let mut halted = committed.clone();
+    halted.ci = 2;
+    halted.halted = true;
+    assert_eq!(resumed_gate.final_state, halted);
+    let gate_before_halted_step = gate.get_state();
+    let functional_before_halted_step = functional.get_state();
+    assert_eq!(gate.step(), Err(BabyError::Halted));
+    assert_eq!(
+        functional.step(),
+        Err(manchester_baby_simulator::BabyError::Halted)
+    );
+    assert_eq!(gate.get_state(), gate_before_halted_step);
+    assert_eq!(functional.get_state(), functional_before_halted_step);
+
+    gate.reset();
+    functional.reset();
+    assert_eq!(gate.load(&program, 0), Ok(STORE_WORDS));
+    assert_eq!(functional.load(&program, 0), Ok(STORE_WORDS));
+    let replay_gate = gate.run(3).unwrap();
+    let replay_functional = functional.run(3).unwrap();
+    assert_results_match_functional(&replay_gate, &replay_functional);
+    assert_eq!(
+        replay_gate.traces,
+        vec![
+            StepTrace {
+                pc_before: 31,
+                pc_after: 0,
+                instruction: instruction(Function::LoadNegative, 28),
+                mnemonic: "LDN 28".to_owned(),
+                description: "LDN 28 @ line 0".to_owned(),
+            },
+            StepTrace {
+                pc_before: 0,
+                pc_after: 1,
+                instruction: instruction(Function::Store, 29),
+                mnemonic: "STO 29".to_owned(),
+                description: "STO 29 @ line 1".to_owned(),
+            },
+            StepTrace {
+                pc_before: 1,
+                pc_after: 2,
+                instruction: STP,
+                mnemonic: "STP".to_owned(),
+                description: "STP @ line 2".to_owned(),
+            },
+        ]
+    );
+    let mut final_store = initial_store;
+    final_store[29] = negative_42;
+    assert_eq!(
+        replay_gate.final_state,
+        BabyState {
+            store: final_store,
+            accumulator: negative_42,
+            ci: 2,
+            halted: true,
+        }
+    );
 }

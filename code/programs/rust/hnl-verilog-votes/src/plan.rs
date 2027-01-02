@@ -149,7 +149,11 @@ pub fn plan(e: &Entry) -> Result<Plan, String> {
         Err(err @ VerilogError::AsyncNotHazardFree { .. }) => Strict::Refused(err.to_string()),
         Err(err) => return Err(format!("{}: strict write: {err}", e.name)),
     };
-    let gold = gold_verilog(net).map_err(|err| format!("{}: {err}", e.name))?;
+    // An entry may bring its own gold model, written from something other than the netlist.
+    let gold = match &e.gold {
+        Some(g) => g.clone(),
+        None => gold_verilog(net).map_err(|err| format!("{}: {err}", e.name))?,
+    };
     let steps = build(net, &e.events).map_err(|err| format!("{}: trace: {err}", e.name))?;
     let tb = testbench(net, &steps, TbOptions { poke: e.poke });
     let checks = check_count(&steps);
@@ -175,7 +179,10 @@ pub fn plan(e: &Entry) -> Result<Plan, String> {
             "strict_async refuses an R/S cone: hazard-prone, so an event simulation could differ from the zero-delay reference (spec 2.2)".to_string(),
         )
     };
-    let mutants = if MUTANT_DESIGNS.contains(&e.name.as_str()) {
+    let mutants = if MUTANT_DESIGNS.contains(&e.name.as_str())
+        || e.name.starts_with("rom_image_")
+        || e.name == "reset_sync_s3"
+    {
         mutate(&verilog)
     } else {
         Vec::new()

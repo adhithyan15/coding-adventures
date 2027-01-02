@@ -2569,6 +2569,15 @@ impl NetlistBuilder {
         self.defs.modules.contains_key(name)
     }
 
+    /// The body of the module called `name`, if one is defined (here or in an enclosing scope).
+    ///
+    /// [`has_module`](Self::has_module) says only that the name is taken.  A block that defines
+    /// its module once and then reuses it needs this too: whoever got there first may have put a
+    /// different circuit under that name.  Compare the body with the one you would have built.
+    pub fn module(&self, name: &str) -> Option<&Module> {
+        self.defs.modules.get(name)
+    }
+
     /// Define a child module `name`.  `f` receives a child builder that
     /// already knows every module defined so far (so blocks can nest); its
     /// result becomes one HNL module.  Errors inside the child (or a name

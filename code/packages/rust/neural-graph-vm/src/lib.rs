@@ -419,6 +419,9 @@ fn single_input_value(
         .ok_or_else(|| format!("source node has no value: {}", incoming[0].from))
 }
 
+/// Native MatrixIR lowering for a bounded diagonal state-space recurrence.
+pub mod diagonal_ssm;
+
 #[cfg(test)]
 mod tests {
     use super::*;

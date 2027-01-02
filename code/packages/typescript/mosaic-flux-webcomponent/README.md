@@ -104,7 +104,12 @@ v0.1.0. Initial release.
 ## Testing
 
 ```bash
-npm test
+(cd ../test-bootstrap && npm ci && npm run build)
+npm ci && npm test
 ```
 
-Coverage thresholds: 80% lines/branches/functions/statements. jsdom environment provides `customElements`, shadow DOM, and HTMLElement.
+Node's test runner with `@coding-adventures/test-bootstrap`. Coverage gate: 95% lines, branches and functions, over every file in `src/`. Tests run without a DOM: the lifecycle hooks are called directly and the element registry is a fake, so the browser's own custom-element behaviour is not exercised.
+
+## Injected host services
+
+`devToolsMiddleware(options, host)`, `composeMiddleware(middleware, log)` and `loggerMiddleware(sink)` take the ambient facilities they use as an optional last argument; the defaults are `globalThis` and `console`. `defineMosaicElement` takes an optional registry (default `customElements`).

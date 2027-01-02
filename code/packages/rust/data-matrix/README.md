@@ -6,6 +6,10 @@ Encodes any string or byte slice into a valid, scannable Data Matrix ECC200
 symbol. Outputs a `ModuleGrid` (abstract boolean grid) that can be passed to
 `barcode-2d`'s `layout()` for pixel-level rendering.
 
+**Scope of the 0.3.0 scannability fix: this Rust crate only.** The ports of
+this encoder in the repository's other languages have not been corrected and
+still produce symbols that scanners cannot read (tracked in issue #22654).
+
 ## What is Data Matrix?
 
 Data Matrix was invented in 1989 and standardised as ISO/IEC 16022:2006.
@@ -26,11 +30,20 @@ input bytes
   → symbol selection   (smallest symbol whose capacity ≥ codeword count)
   → pad to capacity    (scrambled-pad codewords fill unused slots)
   → RS blocks + ECC    (GF(256)/0x12D, b=1 convention)
-  → interleave blocks  (data round-robin then ECC round-robin)
-  → grid init          (L-finder + timing border + alignment borders)
+  → interleave ECC     (data keeps its order; check symbols round-robin)
+  → grid init          (a finder + clock frame around every data region)
   → Utah placement     (diagonal codeword placement, no masking!)
   → ModuleGrid
 ```
+
+## Verifying that symbols scan
+
+`tests/reference_symbols.rs` compares every module of all 30 sizes with a second,
+independent implementation (own GF(256) arithmetic, own size table, placement
+ported from ISO/IEC 16022 Annex F), and pins three golden symbols that were
+decoded by Apple's Vision barcode detector. Version 0.2.0 passed its size and
+codeword tests while producing unreadable symbols, so change the encoder only
+with these module-level tests in place.
 
 ## Key differences from QR Code
 
@@ -66,7 +79,7 @@ assert!(scene.width > 0.0);
 ```rust
 use data_matrix::{DataMatrixOptions, SymbolShape};
 
-// Square only (default — 30 sizes from 10×10 to 144×144):
+// Square only (default — 24 sizes from 10×10 to 144×144):
 let opts = DataMatrixOptions { shape: SymbolShape::Square };
 
 // Rectangular only (6 sizes: 8×18, 8×32, 12×26, 12×36, 16×36, 16×48):
@@ -98,11 +111,27 @@ L-finder is inherently self-delimiting).
 ## Error types
 
 - `DataMatrixError::InputTooLong(String)` — encoded codeword count exceeds maximum symbol capacity (1558 for 144×144).
+- `DataMatrixError::InvalidLayout(String)` — `encode_and_layout` was given a
+  configuration `barcode-2d` refuses (module size of zero or less, hex modules).
+  Up to 0.2.0 this panicked.
 
 ## Dependencies
 
 - `barcode-2d` — `ModuleGrid` type and `layout()` pixel geometry
 - `paint-instructions` — `PaintScene` type (for `encode_and_layout` return type)
+
+## Verification status
+
+| Item | State |
+| --- | --- |
+| Line coverage | 96.6% (`cargo llvm-cov`); BUILD gates 95% on Linux with tarpaulin |
+| Branch coverage | 74.4% (116/156, `lib.rs` including its unit tests), measured with the method in the `hnl-builder` README; **ungated**, below the 95% target |
+| Reference comparison | all 30 sizes, module for module |
+| Real-scanner evidence | three golden symbols (all small, single region); larger sizes were checked by hand once, not in the build |
+| Properties, fuzzing | none in this crate; the reference tests are examples, not properties |
+| Formal proof (E5) | **not-yet-provable**: no proof front end covers this code |
+| Assurance report (VER01) | not produced |
+| Capabilities | none; `--check-module` and `--verify-cert` run in BUILD |
 
 ## Spec
 

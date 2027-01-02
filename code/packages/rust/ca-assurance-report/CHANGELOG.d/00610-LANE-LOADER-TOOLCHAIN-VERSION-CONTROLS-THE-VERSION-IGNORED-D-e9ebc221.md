@@ -1,0 +1,1 @@
+- **Lane loader toolchain-version controls.** The version-ignored digest and loader tests now mutate `toolchain.version` through the strict JSON value model, derive the replacement from the checked-in value, and assert the actual field changed while other manifest values remain intact. The name-change digest rejection control remains active.

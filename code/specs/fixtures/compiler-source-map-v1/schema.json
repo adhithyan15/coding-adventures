@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Compiler Source Map v1 Conformance Cases",
+  "type": "object",
+  "required": ["version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "cases": {
+      "type": "array",
+      "minItems": 30,
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "operation", "outcome"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": [
+              "position",
+              "source_to_ast",
+              "ast_to_ir",
+              "ir_to_ir",
+              "ir_to_mc",
+              "chain",
+              "error"
+            ]
+          },
+          "operation": {
+            "enum": [
+              "format_position",
+              "source_to_ast_lookup",
+              "ast_to_ir_lookup_ast",
+              "ast_to_ir_lookup_ir",
+              "ir_to_ir_lookup_original",
+              "ir_to_ir_lookup_new",
+              "ir_to_ir_conflict",
+              "ir_to_mc_lookup_ir",
+              "ir_to_mc_lookup_offset",
+              "chain_source_to_mc",
+              "chain_mc_to_source",
+              "validate_position",
+              "validate_pass_name",
+              "validate_ir_span",
+              "validate_ast_ir_id"
+            ]
+          },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "invalidPosition",
+              "invalidIdentifier",
+              "invalidSpan",
+              "invalidPassName",
+              "conflictingMapping",
+              "budgetExceeded"
+            ]
+          },
+          "position": {
+            "type": "object",
+            "required": ["file", "line", "column", "length"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "line": { "type": "integer" },
+              "column": { "type": "integer" },
+              "length": { "type": "integer" }
+            }
+          },
+          "pass_name": { "type": "string" },
+          "source_to_ast": { "type": "array" },
+          "ast_to_ir": { "type": "array" },
+          "ir_to_ir": { "type": "array" },
+          "ir_to_mc": { "type": "array" },
+          "has_ir_to_mc": { "type": "boolean" },
+          "query_id": { "type": "integer" },
+          "query_offset": { "type": "integer" },
+          "mc_offset": { "type": "integer" },
+          "mc_length": { "type": "integer" },
+          "expected": {},
+          "conflict_order": {
+            "enum": ["map_then_delete", "delete_then_map"]
+          }
+        }
+      }
+    }
+  }
+}

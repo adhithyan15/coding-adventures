@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event Loop v1 Conformance Cases",
+  "type": "object",
+  "required": ["version", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "cases": {
+      "type": "array",
+      "minItems": 24,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "outcome",
+          "sources",
+          "handlers",
+          "max_iterations"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": [
+              "registration",
+              "barrier",
+              "exit",
+              "stop",
+              "idle",
+              "reset",
+              "error"
+            ]
+          },
+          "outcome": { "enum": ["ok", "error"] },
+          "error_kind": {
+            "enum": [
+              "invalidBudget",
+              "iterationBudgetExceeded",
+              "maxSourcesExceeded",
+              "maxHandlersExceeded",
+              "maxQueueExceeded"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "polls"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "polls": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "handlers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "rules"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["on_event", "action"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "on_event": { "type": "string" },
+                      "action": {
+                        "enum": [
+                          "continue",
+                          "exit",
+                          "stop_self",
+                          "stop_handle"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "max_iterations": { "type": "integer" },
+          "runs": { "type": "integer", "minimum": 1 },
+          "emit_idle": { "type": "boolean" },
+          "stop_before_run": { "type": "boolean" },
+          "stop_on_poll_source": { "type": "string" },
+          "stop_on_poll_index": { "type": "integer", "minimum": 0 },
+          "expected_trace": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}
