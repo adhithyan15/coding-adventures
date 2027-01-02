@@ -53,7 +53,10 @@ Use `paged_state::PairedPagedState` for a V3 store that commits the router
 and one selected expert together. The selector sees the prior router
 weights. Both update callbacks receive the chosen page index and
 their own role-specific buffers. See [NN38g](../../../specs/NN38g-rust-paired-paged-state.md)
-for the wire format and retry contract.
+for the wire format and retry contract. Use `update_pair_with_admission`
+to give a scheduler the exact page I/O and explicit buffer demand of each
+phase. It can refuse before the router read or after expert selection but
+before mutation. See [NN38h](../../../specs/NN38h-rust-paired-page-admission.md).
 
 The host defines optimizer arithmetic, training and data identity, and the
 request fingerprint. The [paged-state spec](../../../specs/NN38a-rust-paged-state.md)

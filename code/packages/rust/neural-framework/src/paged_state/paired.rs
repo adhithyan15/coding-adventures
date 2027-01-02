@@ -66,6 +66,44 @@ pub struct PairedUpdate {
     pub expert: u16,
 }
 
+/// Working-page phase of a sparse V3 update.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PairedPagePhase {
+    /// The router at logical page zero.
+    Router,
+    /// The positive logical index of the selected expert page.
+    SelectedExpert(u16),
+}
+
+/// Requested paging bytes for one phase of a sparse V3 update.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PairedPageDemand {
+    pub phase: PairedPagePhase,
+    /// Exact full-page read length in bytes.
+    pub encoded_read_bytes: usize,
+    /// Exact full-page stage length in bytes.
+    pub encoded_stage_bytes: usize,
+    /// Payload of the encoded buffer and both decoded binary64 vectors.
+    pub page_buffer_bytes: usize,
+}
+
+impl PairedPageDemand {
+    fn new(phase: PairedPagePhase, page_profile: Profile) -> Result<Self, Error> {
+        let encoded_bytes = page_profile.page_bytes();
+        let page_buffer_bytes = page_profile
+            .width()
+            .checked_mul(2 * size_of::<f64>())
+            .and_then(|decoded_bytes| encoded_bytes.checked_add(decoded_bytes))
+            .ok_or(Error::InvalidProfile)?;
+        Ok(Self {
+            phase,
+            encoded_read_bytes: encoded_bytes,
+            encoded_stage_bytes: encoded_bytes,
+            page_buffer_bytes,
+        })
+    }
+}
+
 /// A V3 store that stages the router and one expert under its backing lease.
 pub struct PairedPagedState<B> {
     backing: B,
@@ -143,12 +181,33 @@ impl<B: Backing> PairedPagedState<B> {
 
     /// Select on the prior router, then transform the router and one expert.
     ///
-    /// Each callback receives only its own page and the chosen expert index.
+    /// Each update callback receives its own page and the chosen expert index.
     /// Successful staging publishes a single V3 manifest. An exact duplicate
     /// recalls its expert and leaves the backing pages and callbacks untouched.
     pub fn update_pair(
         &mut self,
         request: PairedRequest,
+        select: impl FnOnce(&[f64]) -> Result<u16, &'static str>,
+        apply_router: impl FnOnce(u16, &mut [f64], &mut [f64]) -> Result<(), &'static str>,
+        apply_expert: impl FnOnce(u16, &mut [f64], &mut [f64]) -> Result<(), &'static str>,
+    ) -> Result<PairedUpdate, Error> {
+        self.update_pair_with_admission(request, |_| Ok(()), select, apply_router, apply_expert)
+    }
+
+    /// Admit the router before its read, then admit the selected expert
+    /// before either page is mutated or staged. Either refusal is returned
+    /// as [`Error::Callback`] and leaves the committed pages unchanged.
+    ///
+    /// The router buffers are still live when the callback considers the
+    /// prospective expert phase. Those buffers are released before the expert
+    /// read allocates its buffers. Each demand counts its own phase's page
+    /// buffers, excluding manifests, backing buffers, allocator overhead,
+    /// and allocations in caller callbacks.
+    /// Exact duplicates and rejected requests skip both admission calls.
+    pub fn update_pair_with_admission(
+        &mut self,
+        request: PairedRequest,
+        mut admit: impl FnMut(PairedPageDemand) -> Result<(), &'static str>,
         select: impl FnOnce(&[f64]) -> Result<u16, &'static str>,
         apply_router: impl FnOnce(u16, &mut [f64], &mut [f64]) -> Result<(), &'static str>,
         apply_expert: impl FnOnce(u16, &mut [f64], &mut [f64]) -> Result<(), &'static str>,
@@ -164,11 +223,22 @@ impl<B: Backing> PairedPagedState<B> {
             return Err(Error::Sequence);
         }
 
+        let profile = self.manifest.profile;
+        admit(PairedPageDemand::new(
+            PairedPagePhase::Router,
+            profile.page_profile(0),
+        )?)
+        .map_err(Error::Callback)?;
         let mut router = self.read_page(0, true)?;
         let expert = select(&router.weights).map_err(Error::Callback)?;
-        if !self.manifest.profile.is_expert(expert) {
+        if !profile.is_expert(expert) {
             return Err(Error::PageIndex);
         }
+        admit(PairedPageDemand::new(
+            PairedPagePhase::SelectedExpert(expert),
+            profile.page_profile(expert),
+        )?)
+        .map_err(Error::Callback)?;
         apply_router(expert, &mut router.weights, &mut router.optimizer)
             .map_err(Error::Callback)?;
         // Staging consumes the router buffers before the expert read.

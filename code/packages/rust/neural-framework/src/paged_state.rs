@@ -340,4 +340,6 @@ fn manifest_bytes(backing: &mut impl Backing) -> Result<Option<Vec<u8>>, Error> 
 
 mod paired;
 
-pub use paired::{PairedPagedState, PairedProfile, PairedRequest, PairedUpdate};
+pub use paired::{
+    PairedPageDemand, PairedPagePhase, PairedPagedState, PairedProfile, PairedRequest, PairedUpdate,
+};
