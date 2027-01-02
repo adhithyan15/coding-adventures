@@ -50,3 +50,42 @@ rows and descriptors of future values do not reserve an address. This API
 checks a prepared placement with a preallocated region. Schedules with
 allocations between Compute records need their own explicit preparation step
 before they can pass this check.
+
+## Checking ordered disjoint regions
+
+A scheduler with a fixed list of ranges can call
+`ComputeGraph::check_disjoint_compute_regions(&[(range, executor), ...])`.
+The method borrows the graph and request list for the lifetime of its report.
+The report exposes both borrows and one outcome per request in request order.
+Each outcome has the same type, binding order and error precedence as the
+single-region check on that graph and request. Touching ranges are allowed,
+as are gaps and different requested executors.
+
+The method first checks every request in order. Empty or out-of-bounds
+intervals report `InvalidRange` with their request index. A start before
+the preceding end reports `NotMonotoneDisjoint` with its request index.
+The first malformed request rejects the list as a whole. An empty list
+returns an empty report immediately.
+
+With a nonempty well-formed list, the ordinary validator runs once over
+the entire graph, including the suffix after the final request. A graph
+validation error is returned in every outcome. For a valid graph, ingress
+ownership is initialized once and the original placement is replayed in
+order through the end of the final region. In each region the check stops
+at its first refusal, but replay still applies the refused record and the
+rest of that region. A later request therefore starts with the same
+canonical history as a standalone check.
+
+Replay retains allocation generations, ambiguous occupancy and ever-bound
+tensor IDs across regions. A transfer leaves its source address occupied
+until release. The ownership of a Compute result remembers its producing
+record. A selected operand supplied by a successful earlier member in the
+same range is staged. A value produced by a previous range is an external
+input if its binding is unambiguous at this read.
+
+Each record through the last selected end participates in one ownership
+transition. Each selected record is checked at most once. Those bounds
+describe the additional replay and admission work. The unchanged graph
+validator still has its own costs, including scanning current bindings
+during a release. Endpoint execution, retention and completion are subject
+to the same separate qualification as in the single-region check.
