@@ -84,13 +84,15 @@ fn hit_touches_recency_and_mismatched_extent_leaves_it_alone() {
     cache.get_or_load(c, 2, fill).unwrap();
     cache.get_or_load(a, 2, unexpected_read).unwrap();
     // A remains after C took the LRU slot. Loading B again invokes the reader.
+    let mut read = false;
     let reloaded = cache
-        .get_or_load(b, 2, |_, bytes| {
-            bytes.fill(99);
-            Ok::<_, Infallible>(2)
+        .get_or_load(b, 2, |key, bytes| {
+            read = true;
+            fill(key, bytes)
         })
         .unwrap();
-    assert_eq!(reloaded, [99, 99]);
+    assert!(read);
+    assert_eq!(reloaded, [1, 1]);
     // This extent forces two evictions.
     cache.get_or_load(d, 3, fill).unwrap();
     assert_eq!(cache.resident_bytes(), 3);
