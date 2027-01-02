@@ -39,7 +39,7 @@ mod specialised_table;
 mod specialiser;
 
 pub use calibrate::calibrate;
-pub use graph_execution::{run_graph_on_cpu, PreparedCpuGraph};
+pub use graph_execution::run_graph_on_cpu;
 pub use specialised_table::{SpecialisedKernelFn, SpecialisedTable};
 pub use specialiser::{build_specialised_kernel, specialiser, CpuSpecialiser};
 
@@ -51,6 +51,7 @@ use matrix_runtime::Runtime;
 use std::sync::{Arc, Mutex};
 
 pub use buffers::BufferStore;
+pub use graph_execution::PreparedCpuGraph;
 
 /// Default `BackendProfile` for a CPU executor.  Coarse defaults; real
 /// numbers should come from a calibration run.  See spec MX04 §"CPU

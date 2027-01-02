@@ -70,16 +70,6 @@ let buf_a = match block_on(t.request(ExecutorRequest::AllocBuffer { bytes: 12 })
 
 See `tests/integration.rs` for the full pipeline.
 
-## Buffer model
-
-`BufferStore` is a HashMap of `BufferId → Vec<u8>`:
-
-- **Tensor layout**: dtype-encoded little-endian, row-major.
-- **Bounds**: `read` and `write` use `checked_add` for offset+len to
-  prevent overflow; out-of-range accesses return `Err` rather than
-  panicking.
-- **Lifetime**: `AllocBuffer` adds, `FreeBuffer` removes.  Idempotent.
-
 ## Reusing a CPU graph plan
 
 Use `PreparedCpuGraph` when the graph stays fixed across invocations:
@@ -101,6 +91,16 @@ outputs retain their positions and zero-byte tensors use empty vectors.
 
 See the [prepared CPU graph spec](../../../specs/MX04-prepared-cpu-graph.md)
 for the reservation and response contract.
+
+## Buffer model
+
+`BufferStore` is a HashMap of `BufferId → Vec<u8>`:
+
+- **Tensor layout**: dtype-encoded little-endian, row-major.
+- **Bounds**: `read` and `write` use `checked_add` for offset+len to
+  prevent overflow; out-of-range accesses return `Err` rather than
+  panicking.
+- **Lifetime**: `AllocBuffer` adds, `FreeBuffer` removes.  Idempotent.
 
 ## Tests: 27 passing
 
