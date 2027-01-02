@@ -24,14 +24,24 @@ fn profile(kind: &str, ops: u32, gflops: u32) -> BackendProfile {
 }
 
 fn split_runtime() -> (Runtime, ExecutorId) {
+    split_runtime_with_limit(u32::MAX)
+}
+
+fn split_runtime_with_limit(max_dim: u32) -> (Runtime, ExecutorId) {
     let mut runtime = Runtime::new(profile("cpu", 1 << 7, 40));
-    let accelerator = runtime.register("gpu", profile("gpu", (1 << 0) | (1 << 1), 40));
+    let mut gpu = profile("gpu", (1 << 0) | (1 << 1), 40);
+    gpu.max_dim = max_dim;
+    let accelerator = runtime.register("gpu", gpu);
     (runtime, accelerator)
 }
 
 fn alternating_graph(dtype: DType, width: u32, export_input: bool) -> Graph {
+    alternating_shape(dtype, Shape::from(&[width]), export_input)
+}
+
+fn alternating_shape(dtype: DType, shape: Shape, export_input: bool) -> Graph {
     let mut builder = GraphBuilder::new();
-    let input = builder.input(dtype, Shape::from(&[width]));
+    let input = builder.input(dtype, shape);
     let negative = builder.neg(&input);
     let doubled = builder.add(&input, &input);
     let absolute = builder.abs(&input);
@@ -154,4 +164,27 @@ fn generated_extents_keep_the_same_placement_at_inclusive_caps() {
             ));
         }
     }
+}
+
+#[test]
+fn equal_byte_shapes_respect_the_metal_axis_limit_on_retry() {
+    let (runtime, accelerator) = split_runtime_with_limit(65_535);
+    let bytes = 1 << 20;
+    let caps = HashMap::from([(CPU_EXECUTOR, 2 * bytes), (accelerator, 3 * bytes)]);
+    let oversized = alternating_graph(DType::F32, 262_144, false);
+    let original = runtime
+        .plan_with_memory_budget(&oversized, &caps)
+        .unwrap_err();
+    let retired = runtime
+        .plan_with_memory_budget_and_copy_retirement(&oversized, &caps)
+        .unwrap_err();
+    assert_eq!(format!("{original:?}"), format!("{retired:?}"));
+
+    let tiled = alternating_shape(DType::F32, Shape::from(&[512, 512]), false);
+    let accepted = runtime
+        .plan_with_memory_budget_and_copy_retirement(&tiled, &caps)
+        .unwrap();
+    let score = accepted.placement_score().unwrap();
+    assert_eq!(score.executors[&CPU_EXECUTOR].peak_live_bytes, 2 * bytes);
+    assert_eq!(score.executors[&accelerator].peak_live_bytes, 3 * bytes);
 }
