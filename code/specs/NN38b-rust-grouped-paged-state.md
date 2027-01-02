@@ -21,7 +21,9 @@ output, and stages the pair at the next revision. A page borrow finishes
 before the next page operation.
 
 Each successful stage counts toward the roster once. Previous-page reads
-leave the roster count unchanged. Publication requires every fresh stage
+leave the roster count unchanged. Even a page whose numerical payload
+stays the same needs a fresh stage in V2. Use NN38a for a selected-page
+update that carries the remaining pages forward. Publication requires every fresh stage
 and a successful return from the outer callback. The store reports an
 incomplete roster as a typed error. An extra stage, failed page access,
 callback refusal, nonfinite value or reported stage error aborts the

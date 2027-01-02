@@ -1048,3 +1048,75 @@ fn grouped_diagnostics_expose_shape_and_backing_failures() {
     ));
     assert_eq!(model.cursor().unwrap(), 0);
 }
+
+#[test]
+fn grouped_v2_requires_a_fresh_stage_for_every_page_after_refusal() {
+    let selected_backing = Memory::default();
+    let mut selected = create(selected_backing.clone());
+    let writes = selected_backing.0.borrow().stage_writes;
+    assert_eq!(
+        selected
+            .update(request(1, 0), |weights, _| {
+                weights[0] -= 0.5;
+                Ok(())
+            })
+            .unwrap(),
+        Update::Committed
+    );
+    assert_eq!(selected_backing.0.borrow().stage_writes, writes + 1);
+    assert_eq!(selected.cursor().unwrap(), 1);
+    assert_eq!(selected.with_weights(0, |weights| weights[0]).unwrap(), 0.5);
+    assert_eq!(selected.with_weights(1, |weights| weights[0]).unwrap(), 2.0);
+    assert_eq!(selected.with_weights(2, |weights| weights[0]).unwrap(), 3.0);
+
+    let grouped_backing = Memory::default();
+    let mut grouped = create_group(grouped_backing.clone());
+    let previous_manifest = grouped_backing.0.borrow().manifest.clone();
+    let job = group_job(1);
+
+    // Complete bytes in an inactive bank confer no credit on a later attempt.
+    assert!(matches!(
+        grouped.update_all(job, |group| {
+            advance_group(group)?;
+            Err(Error::Callback("defer publication").into())
+        }),
+        Err(GroupedError::State(Error::Callback("defer publication")))
+    ));
+    assert_eq!(grouped_backing.0.borrow().manifest, previous_manifest);
+    assert!((0..3).all(|page| grouped_backing.0.borrow().pages.contains_key(&(page, 1))));
+    drop(grouped);
+
+    let mut grouped = GroupedPagedState::open(grouped_backing.clone(), profile()).unwrap();
+    let writes = grouped_backing.0.borrow().stage_writes;
+    assert!(matches!(
+        grouped.update_all(job, |group| {
+            group.transform_next(|page, weights, _| {
+                assert_eq!(page, 0);
+                weights[0] -= 0.5;
+                Ok(())
+            })?;
+            for (page, expected) in [(1, 2.0), (2, 3.0)] {
+                assert_eq!(
+                    group.with_previous_weights(page, |weights| weights[0])?,
+                    expected
+                );
+            }
+            Ok(())
+        }),
+        Err(GroupedError::Incomplete {
+            expected: 3,
+            staged: 1,
+        })
+    ));
+    assert_eq!(grouped_backing.0.borrow().stage_writes, writes + 1);
+    assert_eq!(grouped_backing.0.borrow().manifest, previous_manifest);
+    assert_eq!(grouped.cursor().unwrap(), 0);
+    assert_eq!(grouped.with_weights(0, |weights| weights[0]).unwrap(), 1.0);
+
+    assert_eq!(
+        grouped.update_all(job, advance_group).unwrap(),
+        Update::Committed
+    );
+    assert_eq!(grouped_backing.0.borrow().stage_writes, writes + 4);
+    assert_eq!(grouped.cursor().unwrap(), 1);
+}
