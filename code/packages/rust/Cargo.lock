@@ -6493,6 +6493,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-capabilities"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "device-driver-framework"
 version = "0.1.0"
 

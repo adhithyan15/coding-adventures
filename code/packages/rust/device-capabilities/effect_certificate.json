@@ -1,0 +1,22 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/device-capabilities",
+  "source_digest": "33832522ff99a77a8bdddd4fa953a6c8617a543ac047221090bb8421c5d65fb2",
+  "manifest_digest": "ba8e982cc771f9555cde8662c57029982d3499e06d0ce5969fd23d75ef6f1301",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "grade",
+      "signature": "pub fn grade(camera: &Camera) -> Option<Grade>",
+      "effects": []
+    },
+    {
+      "name": "best_camera",
+      "signature": "pub fn best_camera(cameras: &[Camera]) -> Option<(usize, Grade)>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

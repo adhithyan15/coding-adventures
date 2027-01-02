@@ -274,7 +274,7 @@ assert handling, assert recovery):
 | `SecretStore` | every `SecretError`; value lost (reinstall); save acknowledged but not kept |
 | `JournalStore` | every `JournalError`; torn tail; crash between any two records; `replace` failing half way; a log from a newer version |
 | `Clock`/`WallClock`/`Entropy` | clock stalls; wall clock unset, wrong, stepping backwards; entropy unavailable |
-| `HardwareFacts` | permission not yet given; a device vanishing between two reads; malformed descriptors (already fuzzed in `usb-wire`) |
+| `HardwareFacts` | permission not yet given; a device vanishing between two reads; malformed descriptors (already fuzzed in `usb-wire`); a failed authenticator, network or form-factor probe, which must give `Unknown`, never `Absent` or a guessed value ([PRN33](PRN33-device-capabilities.md)) |
 
 ## 6. The execution model: sans-IO machines
 
