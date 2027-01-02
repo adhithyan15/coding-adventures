@@ -28,6 +28,7 @@ The qualification uses exact ordered F32 operations with an observed
 fusion-sensitive result, an order-sensitive accumulation and signed zero.
 The API does not establish universal cross-device bitwise equivalence for
 arbitrary shader source. Rounding checks are limited to the tested profile.
+Device-specific subnormal flushing remains possible with these settings.
 
 This crate's existing non-Apple device stub retains its existing interface.
 There is no alternate compiler invocation if strict options cannot be

@@ -82,6 +82,9 @@
 //! Each thread sees its position via `gid = [[thread_position_in_grid]]`
 //! (1D, 2D, or 3D).  Guard-returns are used for excess threads at edges.
 
+mod strict_compile;
+pub use strict_compile::SafePreciseCompileError;
+
 pub const VERSION: &str = "0.1.0";
 
 // --------------------------------------------------------------------------
@@ -119,9 +122,6 @@ impl std::fmt::Display for MetalError {
 }
 
 impl std::error::Error for MetalError {}
-
-mod strict_compile;
-pub use strict_compile::SafePreciseCompileError;
 
 // --------------------------------------------------------------------------
 // Apple-only implementation
