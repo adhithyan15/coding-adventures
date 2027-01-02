@@ -74,7 +74,7 @@ pub fn profile() -> BackendProfile {
         gflops_f64: 40, // MXF-1 gave the CPU f64 kernels; it runs them at ≈ its f32 rate
         gflops_u8: 60,
         gflops_i32: 50,
-        host_to_device_bw: 100, // host = device for CPU; effectively no transfer cost
+        host_to_device_bw: 100,    // host = device for CPU; effectively no transfer cost
         device_to_host_bw: 100,
         device_internal_bw: 100,
         launch_overhead_ns: 0,
@@ -364,9 +364,9 @@ impl CpuExecutor {
                         // semantically fine — the next request sees
                         // the partial state and bounds-checks anew on
                         // every buffer access.
-                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            kernel(buffers, &inputs, &outputs)
-                        }));
+                        let result = std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| kernel(buffers, &inputs, &outputs)),
+                        );
                         match result {
                             Ok(Ok(timings)) => ExecutorResponse::DispatchDone { job_id, timings },
                             Ok(Err(e)) => ExecutorResponse::Error {
