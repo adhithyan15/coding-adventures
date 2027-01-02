@@ -1,0 +1,43 @@
+# MX02 — Contiguous compute region admission
+
+A scheduler can call `ComputeGraph::check_contiguous_compute_region(range, executor)`
+before proposing a checked command for part of a placed graph. The range indexes
+`ComputeGraph::ops` with an inclusive start and exclusive end. It must be nonempty
+and fully in bounds. The graph is evaluated with the existing ComputeIR validator.
+
+Every selected record must be a Compute on the requested executor and a non-Const
+MatrixIR operation. All allocation, transfer and release records stay outside.
+An endpoint must separately attest that the members actually use its native
+path. ComputeIR records placement and has no host-versus-native execution bit.
+
+At the start of the range, each required external tensor must have one unambiguous
+current physical binding in the placement. The check follows prior transfers,
+allocations, releases and Compute writes. Physical identity is the pair of
+executor and buffer IDs. Distinct tensors writing the same address in one
+allocation generation make that storage ambiguous until release. Repeated
+ingress of the same logical tensor is ambiguous at the affected bindings.
+A transfer carries any source ownership ambiguity to its destination. Reads
+of tensors produced earlier in the region use their new bindings.
+
+Each selected write must define a tensor ID that has never been bound earlier
+and must target storage reserved by an earlier allocation. The reservation must
+be unwritten in its current allocation generation. An explicit release followed
+by another allocation can start a new generation at the same address.
+A write to an input, an earlier result or any otherwise occupied destination
+is refused. These rules exclude in-place updates, hidden alias dependencies,
+and logical rebindings inside the region. They also reject an aliased write
+even when the other logical alias does not appear in the selected operations.
+
+Success returns unique external bindings in first operand occurrence order
+and the complete list of staged write destinations in placed order. The latter
+includes intermediates and is a write set, not a list of graph outputs.
+A failure is typed. The check visits range bounds first, ordinary graph validation
+second, then selected operations in placed order. Per member it checks record kind,
+executor and Const, then operands in their declared order, then the logical output
+and its destination reservation.
+
+The result describes the graph schedule and claims no execution authority. The
+endpoint still validates its supported operations and byte extents, owns real
+physical retention and temporary resources, preserves member order, and checks
+completion before making results visible or advancing into the suffix. The helper
+does not change placement, packet encoding, runtime publication or wire format.
