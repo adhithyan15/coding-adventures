@@ -420,6 +420,7 @@ fn single_input_value(
 }
 
 /// Native MatrixIR lowering for a bounded diagonal state-space recurrence.
+pub mod depthwise_conv2d;
 pub mod diagonal_ssm;
 
 #[cfg(test)]
