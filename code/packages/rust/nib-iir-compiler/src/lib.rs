@@ -745,11 +745,23 @@ impl Compiler {
             ),
         );
 
+        // P0 #21475: when both blocks definitely return (the checker's own
+        // N10 rule, reused here so lowering agrees with checking by
+        // construction), no path falls through to a merge — emitting the
+        // merge jump and merge label would leave a jump-after-terminator
+        // and a dangling trailing label, which the LLVM/JVM/CLR/BEAM
+        // backends reject. The nested form works by recursion: an inner
+        // both-return `if` is itself a definitely-returning block.
+        let dead_merge = nib_type_checker::block_definitely_returns(then_block)
+            && else_block.map(nib_type_checker::block_definitely_returns) == Some(true);
+
         self.compile_block(then_block, types, env, out)?;
-        self.emit_to(
-            out,
-            IIRInstr::new("jmp", None, vec![Operand::Var(end_lbl.clone())], "void"),
-        );
+        if !dead_merge {
+            self.emit_to(
+                out,
+                IIRInstr::new("jmp", None, vec![Operand::Var(end_lbl.clone())], "void"),
+            );
+        }
 
         self.emit_to(
             out,
@@ -759,10 +771,12 @@ impl Compiler {
             self.compile_block(eb, types, env, out)?;
         }
 
-        self.emit_to(
-            out,
-            IIRInstr::new("label", None, vec![Operand::Var(end_lbl)], "void"),
-        );
+        if !dead_merge {
+            self.emit_to(
+                out,
+                IIRInstr::new("label", None, vec![Operand::Var(end_lbl)], "void"),
+            );
+        }
         Ok(())
     }
 
@@ -3548,6 +3562,74 @@ mod tests {
             ins.iter()
                 .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
             "B must fold to 7; got {ins:?}"
+        );
+    }
+
+    #[test]
+    fn if_else_with_both_branches_returning_has_no_merge() {
+        // P0 #21475: both branches end in `return`, so no path falls
+        // through to a merge. The IIR must not contain the merge jump or
+        // the merge label (a jump-after-terminator and a dangling
+        // trailing label, which LLVM/JVM/CLR/BEAM reject) — only the
+        // `else` label the false branch jumps to.
+        let m = compile_source(
+            "fn f(a: u8) -> u8 { if a > 10 { return 1; } else { return 2; } } fn main() -> u8 { return f(50); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        assert!(
+            ins.iter().all(|i| i.op != "jmp"),
+            "no merge jump when both branches return; got {ins:?}"
+        );
+        let labels: Vec<_> = ins.iter().filter(|i| i.op == "label").collect();
+        assert_eq!(
+            labels.len(),
+            1,
+            "only the else label, no merge label; got {ins:?}"
+        );
+    }
+
+    #[test]
+    fn if_else_with_one_branch_returning_keeps_its_merge() {
+        // The complement: when the `else` falls through, the merge jump
+        // and merge label carry control to the code after the `if`.
+        let m = compile_source(
+            "fn f(a: u8) -> u8 { if a > 10 { return 1; } else { let b: u8 = 2; } return 3; } fn main() -> u8 { return f(50); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        assert!(
+            ins.iter().any(|i| i.op == "jmp"),
+            "merge jump carries the fall-through; got {ins:?}"
+        );
+        assert_eq!(
+            ins.iter().filter(|i| i.op == "label").count(),
+            2,
+            "else label plus merge label; got {ins:?}"
+        );
+    }
+
+    #[test]
+    fn if_else_with_then_falling_through_keeps_its_merge() {
+        // The mirror: the `then` falls through (so the checker's rule is
+        // false on its left side) while the `else` returns. The merge
+        // jump and merge label still carry the fall-through past it.
+        let m = compile_source(
+            "fn f(a: u8) -> u8 { if a > 10 { let b: u8 = 1; } else { return 2; } return 3; } fn main() -> u8 { return f(50); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        assert!(
+            ins.iter().any(|i| i.op == "jmp"),
+            "merge jump carries the fall-through; got {ins:?}"
+        );
+        assert_eq!(
+            ins.iter().filter(|i| i.op == "label").count(),
+            2,
+            "else label plus merge label; got {ins:?}"
         );
     }
 
