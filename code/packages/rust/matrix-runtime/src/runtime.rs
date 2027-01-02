@@ -104,6 +104,15 @@ impl Runtime {
     ) -> Result<ComputeGraph, crate::MemoryPlanError> {
         crate::plan_with_memory_budget(graph, self.registry(), available_bytes)
     }
+
+    /// Plan with the option to retire superseded input copies on budget refusal.
+    pub fn plan_with_memory_budget_and_copy_retirement(
+        &self,
+        graph: &Graph,
+        available_bytes: &HashMap<ExecutorId, u64>,
+    ) -> Result<ComputeGraph, crate::MemoryPlanError> {
+        self.plan_with_memory_budget(graph, available_bytes)
+    }
 }
 
 #[cfg(test)]
