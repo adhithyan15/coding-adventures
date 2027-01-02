@@ -10,6 +10,8 @@ pub const MAX_PAGES: u16 = 256;
 /// Largest number of binary64 values in each of a page's two vectors.
 pub const MAX_WIDTH: u32 = 65_536;
 
+mod state_view;
+
 /// Format limits and identities used when creating and opening a store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Profile {

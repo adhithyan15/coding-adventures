@@ -39,6 +39,12 @@ streams for reproducibility, not cryptography. Training/model sizes are
 caller-owned: this is a small CPU reference framework, not a hostile workload
 scheduler or a measured large-model backend.
 
+### Read-only page export
+
+Use `PagedState::with_state` to borrow the weights and optimizer vectors
+of one committed page. The [complete page view](../../../specs/NN38i-rust-paged-state-view.md)
+defines validation, working memory, and the caller's export boundary.
+
 ### Paged weights and optimizer state
 
 Use `paged_state::PagedState` for a model whose host selects one page for each
