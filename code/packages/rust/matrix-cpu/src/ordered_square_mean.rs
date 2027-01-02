@@ -72,9 +72,10 @@ pub fn ordered_square_mean_f32_le(residual: &[u8]) -> Result<[u8; 4], OrderedSqu
         bytes => return Err(OrderedSquareMeanError::UnsupportedExtent { bytes }),
     };
 
+    let (words, _) = residual.as_chunks::<4>();
     let mut total = 0;
-    for (index, bytes) in residual.chunks_exact(4).enumerate() {
-        let word = u32::from_le_bytes(bytes.try_into().expect("four-byte chunk"));
+    for (index, &bytes) in words.iter().enumerate() {
+        let word = u32::from_le_bytes(bytes);
         let magnitude = word & ABS_MASK;
         if magnitude >= INFINITY {
             return Err(OrderedSquareMeanError::NonFinite { index, word });
