@@ -114,13 +114,14 @@ impl ComputeGraph {
         self.validate().map_err(Error::InvalidGraph)?;
 
         let mut state = Ownership::ingress(self);
-        let mut region = RegionCheck::new(range.clone(), executor);
-        for i in 0..range.start {
-            state.apply(self, i);
+        let mut region = RegionCheck::new(range.len(), executor);
+        for step in &self.ops[..range.start] {
+            state.apply(self, step);
         }
-        for i in range {
-            region.check(self, i, &state)?;
-            state.apply(self, i);
+        let start = range.start;
+        for (offset, step) in self.ops[range].iter().enumerate() {
+            region.check(self, start + offset, step, &state)?;
+            state.apply(self, step);
         }
         Ok(region.result)
     }
@@ -170,17 +171,17 @@ impl ComputeGraph {
         let mut results = Vec::with_capacity(ranges.len());
         let mut cursor = 0;
         for (range, executor) in ranges {
-            for i in cursor..range.start {
-                state.apply(self, i);
+            for step in &self.ops[cursor..range.start] {
+                state.apply(self, step);
             }
-            let mut region = RegionCheck::new(range.clone(), *executor);
+            let mut region = RegionCheck::new(range.len(), *executor);
             let mut refused = None;
-            for i in range.clone() {
+            for (offset, step) in self.ops[range.clone()].iter().enumerate() {
                 if refused.is_none() {
-                    refused = region.check(self, i, &state).err();
+                    refused = region.check(self, range.start + offset, step, &state).err();
                 }
                 // This is the real placed history regardless of admission.
-                state.apply(self, i);
+                state.apply(self, step);
             }
             results.push(refused.map_or(Ok(region.result), Err));
             cursor = range.end;
@@ -194,21 +195,20 @@ impl ComputeGraph {
 }
 
 struct RegionCheck {
-    range_start: usize,
     executor: ExecutorId,
-    external_seen: HashSet<TensorId>,
+    // Both admitted writes and external reads already listed for this range.
+    seen: HashSet<TensorId>,
     result: ContiguousComputeRegion,
 }
 
 impl RegionCheck {
-    fn new(range: Range<usize>, executor: ExecutorId) -> Self {
+    fn new(len: usize, executor: ExecutorId) -> Self {
         Self {
-            range_start: range.start,
             executor,
-            external_seen: HashSet::new(),
+            seen: HashSet::new(),
             result: ContiguousComputeRegion {
                 required_inputs: Vec::new(),
-                staged_outputs: Vec::with_capacity(range.len()),
+                staged_outputs: Vec::with_capacity(len),
             },
         }
     }
@@ -217,6 +217,7 @@ impl RegionCheck {
         &mut self,
         graph: &ComputeGraph,
         op_index: usize,
+        step: &PlacedOp,
         ownership: &Ownership,
     ) -> Result<(), ContiguousComputeRegionError> {
         use ContiguousComputeRegionError as Error;
@@ -224,7 +225,7 @@ impl RegionCheck {
             op,
             executor: actual,
             ..
-        } = &graph.ops[op_index]
+        } = step
         else {
             return Err(Error::NonCompute { op_index });
         };
@@ -240,20 +241,11 @@ impl RegionCheck {
         }
         for tensor in op.inputs() {
             let residency = ownership.bindings[&tensor];
-            match ownership.storage.get(&residency) {
-                Some(Slot::Owned {
-                    tensor: owner,
-                    producer,
-                }) if *owner == tensor => {
-                    // A producer inside this range has a staged destination.
-                    // The same binding is external in any following range.
-                    if producer.is_none_or(|index| index < self.range_start)
-                        && self.external_seen.insert(tensor)
-                    {
-                        self.result.required_inputs.push((tensor, residency));
-                    }
-                }
-                _ => return Err(Error::AmbiguousInput { op_index, tensor }),
+            if ownership.storage.get(&residency) != Some(&Slot::Owned(tensor)) {
+                return Err(Error::AmbiguousInput { op_index, tensor });
+            }
+            if self.seen.insert(tensor) {
+                self.result.required_inputs.push((tensor, residency));
             }
         }
         let tensor = op.output();
@@ -268,6 +260,9 @@ impl RegionCheck {
                 residency,
             });
         }
+        // Fresh writes to reservations supply later reads inside this range.
+        // A later range starts with an empty set and can list them as external.
+        self.seen.insert(tensor);
         self.result.staged_outputs.push((tensor, residency));
         Ok(())
     }
@@ -276,10 +271,7 @@ impl RegionCheck {
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum Slot {
     Reserved,
-    Owned {
-        tensor: TensorId,
-        producer: Option<usize>,
-    },
+    Owned(TensorId),
     Ambiguous,
 }
 
@@ -308,13 +300,13 @@ impl Ownership {
             } else {
                 true
             };
-            state.claim(tensor, address, exclusive, None);
+            state.claim(tensor, address, exclusive);
         }
         state
     }
 
-    fn apply(&mut self, graph: &ComputeGraph, index: usize) {
-        match &graph.ops[index] {
+    fn apply(&mut self, graph: &ComputeGraph, step: &PlacedOp) {
+        match step {
             PlacedOp::Alloc { residency, .. } => {
                 // Preserve a prior ingress address even if legacy validation
                 // tracks only the most recent binding of a repeated ID.
@@ -326,31 +318,23 @@ impl Ownership {
             PlacedOp::Compute { op, .. } => {
                 let tensor = op.output();
                 let address = graph.tensors[tensor.0 as usize].residency;
-                self.claim(tensor, address, true, Some(index));
+                self.claim(tensor, address, true);
                 self.bindings.insert(tensor, address);
             }
             PlacedOp::Transfer {
                 tensor, src, dst, ..
             } => {
-                let exclusive = matches!(self.storage.get(src),
-                    Some(Slot::Owned { tensor: owner, .. }) if owner == tensor);
-                self.claim(*tensor, *dst, exclusive, None);
+                let exclusive = self.storage.get(src) == Some(&Slot::Owned(*tensor));
+                self.claim(*tensor, *dst, exclusive);
                 self.bindings.insert(*tensor, *dst);
             }
         }
     }
 
-    fn claim(
-        &mut self,
-        tensor: TensorId,
-        address: Residency,
-        exclusive: bool,
-        producer: Option<usize>,
-    ) {
+    fn claim(&mut self, tensor: TensorId, address: Residency, exclusive: bool) {
         let slot = self.storage.entry(address).or_insert(Slot::Reserved);
-        let same_owner = matches!(*slot, Slot::Owned { tensor: owner, .. } if owner == tensor);
-        if exclusive && (*slot == Slot::Reserved || same_owner) {
-            *slot = Slot::Owned { tensor, producer };
+        if exclusive && (*slot == Slot::Reserved || *slot == Slot::Owned(tensor)) {
+            *slot = Slot::Owned(tensor);
         } else {
             *slot = Slot::Ambiguous;
         }
