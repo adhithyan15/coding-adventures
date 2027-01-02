@@ -1460,6 +1460,20 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — a void function called as a statement (P0 #21476). The call
+    // lowers dest-less (`call g`, no `-> dest`), the same shape as
+    // `call_builtin`/`ret_void`. Before the fix the frontend emitted a
+    // dest, and LLVM/WASM/CLR rejected the program (a named void
+    // instruction is invalid IR). Exits 42 on all eight columns.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn g() { } fn main() -> u8 { g(); return 42; }",
+        expect: Expect::Exit(42),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — parenthesised sum of variables (P0 #21472, first
     // reproducer). The frontend used to keep only the first NAME under
     // `( expr )`, compiling `(a + b)` to `ret a`. Exits 3.
@@ -1468,6 +1482,18 @@ const PROGRAMS: &[Prog] = &[
         ext: "nib",
         src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; return (a + b); }",
         expect: Expect::Exit(3),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a void helper writing a static, called as a statement
+    // (P0 #21476, second reproducer). Same dest-less lowering; the
+    // static write is observed through the return value.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "static c: u8 = 0; fn inc() { c = c + 1; } fn main() -> u8 { inc(); return c + 41; }",
+        expect: Expect::Exit(42),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
@@ -17422,8 +17448,9 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
         // `bool` return / static / argument / `&&` rows on all eight columns
         // (48 cells); #21472's paren family adds ten rows on all eight
-        // columns (80 cells).
-        (Language::Nib, 95, 756),
+        // columns (80 cells); #21476 adds two dest-less void-call rows
+        // on all eight columns (16 cells).
+        (Language::Nib, 97, 772),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -31002,7 +31029,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 95);
+    assert_eq!(executed, 97);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 

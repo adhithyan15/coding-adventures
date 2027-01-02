@@ -175,6 +175,11 @@ struct Compiler {
     /// variable can never clobber an outer variable of the same name (nor an
     /// enclosing loop's counter).  Everything else maps to itself.
     slots: HashMap<String, String>,
+    /// Declared voidness per function, collected before any body is
+    /// compiled (P0 #21476). The type checker's per-node map never
+    /// records `Void`, so call sites read voidness here instead of
+    /// from `lookup_node_type`.
+    fn_void: HashMap<String, bool>,
 }
 
 impl Default for Compiler {
@@ -187,6 +192,7 @@ impl Default for Compiler {
             consts: HashMap::new(),
             statics: HashMap::new(),
             slots: HashMap::new(),
+            fn_void: HashMap::new(),
         }
     }
 }
@@ -236,6 +242,14 @@ impl Compiler {
             .iter()
             .map(|init| (init.name.clone(), init.ty.clone()))
             .collect();
+        // Declared voidness first, so bodies (in any order, including
+        // forward and mutual references) see every callee. P0 #21476.
+        for fn_decl in function_nodes(root) {
+            if let Some(name) = first_name(fn_decl) {
+                self.fn_void
+                    .insert(name, extract_return_type(fn_decl) == "void");
+            }
+        }
         for fn_decl in function_nodes(root) {
             let f = self.compile_function(fn_decl, types, &static_inits)?;
             module.add_or_replace(f);
@@ -1026,21 +1040,38 @@ impl Compiler {
         // CIR srcs convention: srcs[0] = callee_name (as Var), srcs[1..] =
         // arguments.  The x86_64 / aarch64 backends already implement this
         // for cross-function `call` (see LANG43 PR #3331).
-        let dest = self.fresh_var();
         let result_ty = lookup_node_type(node, types)
             .map(nib_ty_str)
             .unwrap_or("any")
             .to_string();
+        // P0 #21476: a void call has no value. Emitting `call f -> dest`
+        // breaks the LLVM/WASM/CLR backends (a named void instruction is
+        // invalid IR). Emit dest-less calls for void callees — the same
+        // shape as `call_builtin` and `ret_void`. Voidness comes from the
+        // callee's declaration (the type checker's per-node map never
+        // records `Void`). Expression-position void calls are refused by
+        // the checker (E23); the unbound fresh name below is only a
+        // fail-closed backstop for unchecked trees.
+        let is_void = self.fn_void.get(&fn_name).copied().unwrap_or(false);
+        let dest = if is_void {
+            None
+        } else {
+            Some(self.fresh_var())
+        };
         let mut srcs = Vec::with_capacity(arg_slots.len() + 1);
         srcs.push(Operand::Var(fn_name));
         for a in arg_slots {
             srcs.push(Operand::Var(a));
         }
-        self.emit_to(
-            out,
-            IIRInstr::new("call", Some(dest.clone()), srcs, &result_ty),
-        );
-        Ok(dest)
+        // A dest-less call still carries the void hint so backends see
+        // the callee's signature shape in one place.
+        let hint = if is_void {
+            "void".to_string()
+        } else {
+            result_ty
+        };
+        self.emit_to(out, IIRInstr::new("call", dest.clone(), srcs, &hint));
+        Ok(dest.unwrap_or_else(|| self.fresh_var()))
     }
 
     /// Lower one NIB00 N17 conversion built-in applied to the value in `arg`.
