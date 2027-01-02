@@ -11,6 +11,14 @@ Expose the initial reservation total and the resident tensor charge through
 `local_graph_storage`. Use the same graph, input and capability validation as
 execution. The storage query does not contact an executor.
 
+`local_graph_storage_from_descriptors` offers the same accounting before input
+payloads are materialized. It checks the graph, tensor extents, constants and
+executor capabilities using the same validator as the other entry points.
+The caller can plan input paging against those requirements. Execution still
+validates actual input count and byte lengths before any endpoint request.
+The descriptor query grants no reservation and assumes the caller supplies
+the same graph and executor profile when it executes.
+
 `run_local_graph_with_budget` additionally checks the resident tensor charge
 against the caller's available logical bytes before any endpoint request.
 The exact charge fits. A smaller budget returns `BudgetExceeded` with both
