@@ -74,11 +74,10 @@ fn safe_precise_f32_rounding_controls_execute_on_metal() {
         encoder.set_buffer(&output, 1);
         encoder.dispatch_threads_1d(1, 1);
     });
-    let words: Vec<_> = output
-        .to_vec()
-        .chunks_exact(4)
-        .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()))
-        .collect();
+    let raw = output.to_vec();
+    let (words, tail) = raw.as_chunks::<4>();
+    assert!(tail.is_empty());
+    let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
 
     // Rounding the square changes the low word. At 4096^2 every later
     // +1 is half an ULP. The reverse order accumulates all 127 ones first.

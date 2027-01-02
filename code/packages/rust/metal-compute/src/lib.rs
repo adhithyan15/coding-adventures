@@ -120,6 +120,9 @@ impl std::fmt::Display for MetalError {
 
 impl std::error::Error for MetalError {}
 
+mod strict_compile;
+pub use strict_compile::SafePreciseCompileError;
+
 // --------------------------------------------------------------------------
 // Apple-only implementation
 // --------------------------------------------------------------------------
@@ -148,6 +151,8 @@ mod apple {
     // ------------------------------------------------------------------
     // MetalDevice
     // ------------------------------------------------------------------
+
+    mod safe_precise;
 
     /// A connection to one Metal GPU.
     ///
@@ -238,8 +243,16 @@ mod apple {
         /// Returns `MetalError::CompileFailed` with the driver's error message
         /// if the source contains a syntax or type error.
         pub fn compile(&self, source: &str) -> Result<MetalLibrary, MetalError> {
+            self.compile_with_options(source, NIL)
+        }
+
+        fn compile_with_options(
+            &self,
+            source: &str,
+            options: Id,
+        ) -> Result<MetalLibrary, MetalError> {
             unsafe {
-                // [device newLibraryWithSource:source options:nil error:&err]
+                // A non-nil options object is owned by the selected caller.
                 let ns_source = cfstring(source);
                 let mut error: Id = NIL;
 
@@ -249,7 +262,7 @@ mod apple {
                     self.device,
                     sel("newLibraryWithSource:options:error:"),
                     ns_source,
-                    NIL,
+                    options,
                     &mut error as *mut Id,
                 );
                 CFRelease(ns_source);
