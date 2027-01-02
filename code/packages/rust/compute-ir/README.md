@@ -217,3 +217,14 @@ Reserved for later versions:
   sub-DAG to one kernel)
 
 See spec MX02 §"Out of scope" for migration plans.
+
+## Contiguous compute region admission
+
+Schedulers can check an already prepared placement with
+`graph.check_contiguous_compute_region(start..end, executor)?`. The range must
+contain only non-Const Compute records on that executor, with reservations
+created before the range. The result identifies external inputs in first-read
+order and all staged writes in placed order. The endpoint checks native
+execution support, physical resources and completion separately. See
+[the contiguous region spec](../../../specs/MX02-contiguous-compute-region.md)
+for the ownership rules.

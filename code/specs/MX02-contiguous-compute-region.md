@@ -41,3 +41,12 @@ endpoint still validates its supported operations and byte extents, owns real
 physical retention and temporary resources, preserves member order, and checks
 completion before making results visible or advancing into the suffix. The helper
 does not change placement, packet encoding, runtime publication or wire format.
+
+Each call first validates the entire graph. Then it walks the prefix and the
+selected range. The additional ownership work uses lookup tables for tensor
+bindings and allocation generations. A release removes an address from the
+allocation table while leaving logical ID history intact. Unused descriptor
+rows and descriptors of future values do not reserve an address. This API
+checks a prepared placement with a preallocated region. Schedules with
+allocations between Compute records need their own explicit preparation step
+before they can pass this check.
