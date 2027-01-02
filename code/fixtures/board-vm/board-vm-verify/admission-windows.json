@@ -1,0 +1,42 @@
+{
+  "solver": "Z3 version 5.5.0 - 64 bit",
+  "module_limit_bytes": 8192,
+  "proof": "inductive ring liveness and pointwise array agreement",
+  "obligations": {
+    "boundary_scan_cannot_overwrite_a_future_query": {
+      "negated_property": "unsat",
+      "seconds": 0.04071608302183449
+    },
+    "boundary_read_in_lookup_span_has_unique_slot": {
+      "negated_property": "unsat",
+      "seconds": 0.008756041992455721
+    },
+    "depth_arrival_preserves_other_live_cells": {
+      "negated_property": "unsat",
+      "seconds": 0.008497334085404873
+    },
+    "depth_forward_store_preserves_other_live_cells": {
+      "negated_property": "unsat",
+      "seconds": 0.010649499949067831
+    },
+    "depth_backward_read_is_within_the_recorded_window": {
+      "negated_property": "unsat",
+      "seconds": 0.007893875008448958
+    },
+    "depth_pending_targets_cannot_alias": {
+      "negated_property": "unsat",
+      "seconds": 0.00824875000398606
+    }
+  },
+  "mutation": {
+    "ring_width": 255,
+    "negated_property": "sat",
+    "seconds": 0.0075836669420823455,
+    "example": {
+      "position": 255,
+      "target": 0,
+      "next_index": 128,
+      "later_next_index": 128
+    }
+  }
+}
