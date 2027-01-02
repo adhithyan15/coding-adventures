@@ -284,3 +284,32 @@ fn seeded_binary64_and_selected_record_mutations() {
         assert_eq!(store.cursor().unwrap(), 0);
     }
 }
+
+#[test]
+fn a_current_digest_does_not_admit_nonfinite_optimizer_words() {
+    use coding_adventures_sha256::sha256;
+
+    let memory = Memory::default();
+    let layout = profile(2, 4);
+    drop(initialize(&memory, layout));
+    {
+        let mut state = memory.0.borrow_mut();
+        let page = state.banks.get_mut(&(1, 0)).unwrap();
+        page[56..64].copy_from_slice(&f64::INFINITY.to_le_bytes());
+        let page_digest = sha256(page);
+        let manifest = state.manifest.as_mut().unwrap();
+        // V1 uses a 122-byte header and 72-byte records. The full-page
+        // digest is the last 32 bytes of the second record.
+        manifest[234..266].copy_from_slice(&page_digest);
+        let body = manifest.len() - 32;
+        let digest = sha256(&manifest[..body]);
+        manifest[body..].copy_from_slice(&digest);
+    }
+    let mut store = PagedState::open(memory.clone(), layout).unwrap();
+    assert_eq!(store.with_weights(1, |w| w[0]).unwrap(), 2.0);
+    assert!(matches!(
+        store.with_state(1, |_, _| unreachable!()),
+        Err(Error::NonFinite)
+    ));
+    assert_eq!(store.cursor().unwrap(), 0);
+}
