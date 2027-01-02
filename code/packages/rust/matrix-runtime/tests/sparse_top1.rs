@@ -34,8 +34,7 @@ fn check_against_oracle(scores: &[f32], rows: usize, experts: usize) {
 fn groups_interleaved_rows_in_canonical_order() {
     // Experts 0 and 3 never win. The row stream reaches expert 2 before 1.
     let scores = [
-        -1.0, 0.0, 1.0, -1.0, -1.0, 1.0, 0.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 0.0,
-        1.0, -1.0,
+        -1.0, 0.0, 1.0, -1.0, -1.0, 1.0, 0.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, -1.0,
     ];
     let roster = plan_top1(&scores, 4, 4).unwrap();
     assert_eq!(roster.row_to_expert(), &[2, 1, 1, 2]);
@@ -107,7 +106,10 @@ fn rejects_first_nonfinite_even_when_it_cannot_win() {
     for score in invalid {
         let scores = [2.0, 1.0, 1.0, 9.0, score, f32::NAN];
         let error = plan_top1(&scores, 2, 3).unwrap_err();
-        assert_eq!(error, Top1RoutingError::NonFiniteScore { row: 1, expert: 1 });
+        assert_eq!(
+            error,
+            Top1RoutingError::NonFiniteScore { row: 1, expert: 1 }
+        );
         assert_eq!(error.to_string(), "nonfinite score at row 1, expert 1");
     }
 }
@@ -115,7 +117,17 @@ fn rejects_first_nonfinite_even_when_it_cannot_win() {
 #[test]
 fn handles_numerical_ties_and_finite_extremes() {
     let small = f32::from_bits(1);
-    let scores = [-0.0, 0.0, -small, 0.0, -0.0, small, f32::MIN, f32::MAX, f32::MAX];
+    let scores = [
+        -0.0,
+        0.0,
+        -small,
+        0.0,
+        -0.0,
+        small,
+        f32::MIN,
+        f32::MAX,
+        f32::MAX,
+    ];
     let roster = plan_top1(&scores, 3, 3).unwrap();
     assert_eq!(roster.row_to_expert(), &[0, 2, 1]);
 }
@@ -180,4 +192,34 @@ fn returns_only_active_groups_with_many_experts() {
     assert_eq!(roster.groups().len(), 1);
     assert_eq!(roster.groups()[0].expert_id(), 60_000);
     assert_eq!(roster.groups()[0].rows(), &[0]);
+}
+
+#[test]
+fn matches_oracle_or_reports_first_nonfinite_on_seeded_float_bits() {
+    let mut bits = 0x9e37_79b9_u32;
+    let mut next = || {
+        // A fixed test corpus of F32 bit patterns, including nonfinite values.
+        bits ^= bits << 13;
+        bits ^= bits >> 17;
+        bits ^= bits << 5;
+        bits
+    };
+    for _ in 0..4_096 {
+        let rows = 1 + next() as usize % 12;
+        let experts = 1 + next() as usize % 11;
+        let scores: Vec<_> = (0..rows * experts)
+            .map(|_| f32::from_bits(next()))
+            .collect();
+        if let Some(index) = scores.iter().position(|score| !score.is_finite()) {
+            assert_eq!(
+                plan_top1(&scores, rows, experts),
+                Err(Top1RoutingError::NonFiniteScore {
+                    row: index / experts,
+                    expert: index % experts,
+                })
+            );
+        } else {
+            check_against_oracle(&scores, rows, experts);
+        }
+    }
 }

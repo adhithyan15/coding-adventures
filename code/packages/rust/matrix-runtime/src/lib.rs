@@ -39,6 +39,9 @@
 
 #![warn(rust_2018_idioms)]
 
+mod sparse_top1;
+pub use sparse_top1::{plan_top1, ExpertRows, Top1Routing, Top1RoutingError};
+
 mod memory_budget;
 
 mod cost;

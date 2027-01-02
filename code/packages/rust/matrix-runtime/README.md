@@ -109,6 +109,24 @@ ComputeGraph (format v1, 2 inputs, 1 outputs, 11 ops)
     ...
 ```
 
+## Sparse expert dispatch roster
+
+`plan_top1` accepts finite row-major F32 router logits and groups the chosen
+rows by expert. It keeps the smallest expert index on equal scores and
+lists only active experts in ascending index order. Each group preserves
+original row order. See the [sparse top-1 contract](../../../specs/MX04-sparse-top1-dispatch-roster.md).
+
+```rust
+use matrix_runtime::plan_top1;
+
+let plan = plan_top1(&[0.0, 2.0, 2.0, 1.0, 0.0, 3.0], 2, 3).unwrap();
+assert_eq!(plan.row_to_expert(), &[1, 2]);
+assert_eq!(plan.groups()[0].expert_id(), 1);
+assert_eq!(plan.groups()[0].rows(), &[0]);
+```
+
+The caller uses these groups to choose which experts to load and invoke.
+
 ## V1 scope
 
 V1 ships **the planner** and **the registry**.  The end-to-end execution
