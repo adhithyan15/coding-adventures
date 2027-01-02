@@ -20,8 +20,11 @@ transfers, and output bindings.
 - Inputs returned as graph outputs, final output buffers, existing frees,
   and buffers with repeated allocation identities are ineligible.
 - The candidate must pass placed-schedule validation, including extent and
-  current-residency checks, and fit the same inclusive budget. The method
-  returns the original budget error when the candidate fails either check.
+  current-residency checks. Ingress, compute operands and results, and both
+  endpoints of each transfer must meet the receiving executor's advertised
+  tensor rank and axis limits. This check applies to the retirement retry.
+- The candidate must fit the same inclusive budget. The method returns the
+  original budget error when the candidate fails validation or admission.
 
 The calculation covers explicit logical bytes. It does not reserve backend
 storage or estimate scratch, staging, or physical memory use. A backend error
