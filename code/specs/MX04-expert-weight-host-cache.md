@@ -13,7 +13,8 @@ and borrows its bytes through the cache's mutable borrow. An extent
 mismatch preserves its recency. Both paths leave the reader untouched.
 
 On a miss, the cache refuses an extent larger than its byte cap before
-calling the reader. Otherwise it evicts least-recently-used entries until
+calling the reader. An extent above the addressable slice length also
+leaves existing entries intact. Otherwise it evicts least-recently-used entries until
 the requested extent fits. It then gives the reader one mutable slice of
 exactly that extent. The callback returns a byte count or a source error.
 An exact count admits the payload as most recently used. A source error

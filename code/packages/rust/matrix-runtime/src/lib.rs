@@ -65,6 +65,9 @@ pub use matrix_profile::{
 // need a separate import.
 pub use executor_protocol::BackendProfile;
 
+/// Bounded host storage for immutable expert weight payloads.
+pub mod expert_weights;
+
 /// The CPU executor's id — always-available fallback.  Same as
 /// [`compute_ir::CPU_EXECUTOR`] but re-exported here for callers
 /// that only depend on `matrix-runtime`.

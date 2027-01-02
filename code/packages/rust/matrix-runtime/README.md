@@ -10,6 +10,10 @@ G05 GPU-runtime simulator).  See:
 - [`code/specs/MX04-compute-runtime.md`](../../specs/MX04-compute-runtime.md) — contract
 - [`code/specs/MX00-matrix-execution-overview.md`](../../specs/MX00-matrix-execution-overview.md) — architecture
 
+For sparse execution, the [expert weight host cache](../../../specs/MX04-expert-weight-host-cache.md)
+retains payloads under a caller-supplied byte cap. The caller supplies
+the model-scoped key, known extent and verified reader for each lookup.
+
 ## What this crate does
 
 Lowers `matrix_ir::Graph` to `compute_ir::ComputeGraph` by routing each
