@@ -19,7 +19,8 @@
 //   * every refusal a Gurmukhi word can meet, each from a word that meets it.
 // ---------------------------------------------------------------------------
 
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./support/expect.ts";
 
 import { ductusFor } from "../src/ductusview";
 import { buildFilmstripEntry } from "../src/filmstrip-ledger";

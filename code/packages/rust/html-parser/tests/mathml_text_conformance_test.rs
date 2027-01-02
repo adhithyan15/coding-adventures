@@ -107,6 +107,7 @@ fn tree_case(
         scripting: HtmlScriptingMode::Enabled,
         scripting_flagged: false,
         fragment_context: fragment_context.map(str::to_string),
+        form_ancestor: false,
         expected_errors: Vec::new(),
         document: document.iter().map(|line| (*line).to_string()).collect(),
     }

@@ -58,7 +58,7 @@ reached without links). Those are the key files' directories, and whatever
 |---|---|---|
 | Linux (P2.6d-3) | the verified broker | `chief-of-staff-linux-sandbox`, between fork and `execveat` of the hashed descriptor |
 | macOS (P2.7b) | the verified broker and the verified Seatbelt shim | `chief-of-staff-macos-sandbox`: the shim, a fresh image, installs the profile and then execs the broker |
-| Windows (P2.8b-2) | the verified broker | `chief-of-staff-windows-sandbox`: created suspended in its own `chief-of-staff-broker.<hex>` LPAC AppContainer, alone in a job, its keys as handles on the handle list, checked before its first instruction |
+| Windows (P2.8b-2) | the verified broker, and the storage its access grants are recorded in | `chief-of-staff-windows-sandbox`: created suspended in its own `chief-of-staff-broker.<hex>` LPAC AppContainer, alone in a job, its keys as handles on the handle list, checked before its first instruction |
 | elsewhere | nothing: no value can exist | no broker can be launched (S-P3) |
 
 On every supported platform the plan is `broker_plan()`, with no
@@ -69,6 +69,15 @@ mode check. Each file is owned by the user, with a protected list that
 holds one allow entry, the user's. Each directory holding secrets must
 name only the user, SYSTEM and Administrators. The handles' values reach
 the broker in `CHIEF_OF_STAFF_HANDLES`.
+
+The applier adds an access entry to the broker's image, and records it in
+the ledger given to `BrokerProgram::new`, so that an entry left by a crash is
+removed at the next launch (issue 22162). The application builds that ledger
+(`StorageGrantLedger`, one namespace of its durable storage,
+`chief-of-staff/windows-grants`); the program sees no more of the storage.
+Ending a broker returns an error if its entry could not be removed, and a
+refused sandbox is `LaunchError::Confinement`, naming the container and the
+path or namespace. To recover a corrupt record, see D18S, grant ledger.
 
 The running broker is a `BrokerChild` on every platform: std's `Child` on
 Unix, the applier's `ConfinedChild` on Windows. The supervisor holds it

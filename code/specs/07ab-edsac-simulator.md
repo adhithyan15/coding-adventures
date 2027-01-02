@@ -51,8 +51,24 @@ The odd cell is its 17-bit senior half; the even cell is its 18-bit junior
 half including the sandwich digit. Direct reads and writes are checked.
 
 Instruction fetch must remain inside the installed program range. Addresses
-do not wrap. A terminal fall-through therefore becomes a typed fault on the
-next step instead of silently returning to location zero.
+do not wrap. An E/G branch that retires at SCR 1023 may transfer to a
+representable target such as location zero; the successful trace records that
+target in `pc_after`. If an E/G order does not transfer at physical SCR 1023, the
+step returns `SequenceControlOverflow` and preserves the complete pre-step
+frame. A successful fall-through or branch to a location outside the installed
+image but inside memory retires first; the following step returns
+`FetchOutsideProgram` and preserves the committed frame. These are distinct
+sequence-overflow and installed-image-fetch boundaries.
+
+The paired E/G boundary test uses a one-word image at origins 17, 1022 and
+1023, target zero or the current SCR, and raw 71-bit accumulator values
+0, `2^70−1`, `2^70`, and `2^71−1`. It compares both implementations against
+independent complete-frame and trace literals. The matrix has 24 taken branch
+retirements, 16 successful fall-through retirements, and 8 immediate
+`SequenceControlOverflow` errors that leave the full frame unchanged. Of the
+successful retirements, a next step repeats 12 self-branches and reports 28
+`FetchOutsideProgram` errors. This is simulator behavior coverage, not a
+claim about physical EDSAC hardware.
 
 ## Instruction format
 
@@ -77,7 +93,10 @@ codes are A, S, H, V, N, T, U, C, R, L, E, G, I, O, F, X, Y, and Z.
 - E/G branch on nonnegative/negative accumulator sign.
 - I reads a five-bit tape row into the low five bits of a short location.
 - O emits the high five bits of a short location; F copies the last emitted
-  code into the high five bits of a short location.
+  code into bits 12–16 of a short location and preserves every other bit.
+  For an even destination this includes preserving sandwich bit 17. This
+  is the contract of both software simulator models, not a physical
+  hardware claim.
 - X is the no-operation used by the Cambridge 1949 simulator, Y rounds at the
   35-bit boundary, and Z halts.
 
@@ -101,5 +120,25 @@ program, halt, and maximum-step exhaustion.
 - Every order family and both applicable operand lengths have direct tests.
 - Short/long packing, signed branching, serial shifts, multiplication,
   collation, round, I/O, state restoration, and lifecycle faults are covered.
+- The O-then-F sequence is checked for all 32 output codes at an even
+  destination with sandwich bit 17 set, an even destination with it clear, and
+  an odd destination: 96 paired functional/gate cases. Independent full-state
+  and trace expectations reject a lost sandwich bit and a wrong output code.
+- The functional decoder is exercised through one public `step` for every
+  possible 17-bit raw order word. The test computes opcode, address, and length
+  from the raw integer independently of the simulator's encoder and requires
+  57,344 unknown-opcode failures, 14,336 invalid-long-form failures, and
+  59,392 accepted traces. Each failing step preserves complete machine state.
+  Each accepted trace must report the input instruction, decoded opcode,
+  ten-bit address, short/long length, and the resulting order tank.
+- For every raw R/L shift order, pulse count is checked from the least
+  significant set bit of the complete order, including the otherwise-unused
+  bit 11. The one-step trace description and resulting one-hot accumulator
+  slices must agree with that independent count.
+- Decode-domain negative controls reject a lost bit 11 in shift counting, a
+  one-pulse offset, an illegal long E, opcode-bit drift, and state mutation on
+  rejection. These checks establish exhaustive decode agreement only for this
+  fixed one-step fixture; full-state lockstep, all-state equivalence, and SAT
+  remain separate proof obligations.
 - Debug and release tests, Clippy with warnings denied, rustdoc with warnings
   denied, the package BUILD recipe, and at least 80% line coverage pass.

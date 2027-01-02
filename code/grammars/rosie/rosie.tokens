@@ -1,0 +1,19 @@
+# Rosie v1.4.1, R0c raw ASCII classes (SAFEX28 section 2.3).
+# Preserve quotes and escapes for separate profile decoding after recognition.
+escapes: none
+
+skip:
+  SPACE = /[ \t\r\n]+/
+
+TEXT = /"([^"\\]|\\[\s\S])*"/
+# An unclosed quote takes the rest of the source, and an unclosed bracket the
+# rest of its line (CLASS cannot cross one). Without these, each later quote or
+# bracket restarts the same failing scan: quadratic work.
+UNTERMINATED = /"[\s\S]*/
+# Preserve a whole class spelling for typed, bounded profile validation.
+CLASS = /\[[^\]\r\n]*\]/
+UNTERMINATED_CLASS = /\[[^\]\r\n]*/
+LBRACE = "{"
+RBRACE = "}"
+# Unsupported input is never silently discarded by the full-input check.
+OTHER = /[\s\S]/

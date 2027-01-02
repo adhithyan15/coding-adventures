@@ -681,6 +681,52 @@ describe("D18P one-call append settlement", () => {
   });
 });
 
+describe("D18P sequence-scoped abandon", () => {
+  /** Reserve the next sequence and leave it pending. */
+  function reserve(store: ChannelStore, byte: number) {
+    return store.reserveAppend(request(byte, BigInt(byte)), Uint8Array.of(byte));
+  }
+
+  it("abandons the reservation at the pending sequence and consumes it", async () => {
+    const { store } = await faulty();
+    await reserve(store, 1);
+    expect(await store.abandonPendingAt(0n)).toBe(true);
+    const state = await store.state();
+    expect(state.pendingHeader).toBeUndefined();
+    expect(state.nextSequence).toBe(1n);
+    await expectNextAppend(store, 1n);
+  });
+
+  it("leaves a newer reservation pending when the sequence is stale", async () => {
+    const { store } = await faulty();
+    await reserve(store, 1);
+    expect(await store.abandonPendingAt(0n)).toBe(true);
+    const newer = await reserve(store, 3);
+    expect(newer.sequence).toBe(1n);
+    expect(await store.abandonPendingAt(0n)).toBe(false);
+    expect((await store.state()).pendingHeader?.equals(newer)).toBe(true);
+    expect((await store.state()).nextSequence).toBe(2n);
+  });
+
+  it("reports that nothing was abandoned when nothing is pending", async () => {
+    const { store } = await faulty();
+    expect(await store.abandonPendingAt(0n)).toBe(false);
+    expect((await store.state()).nextSequence).toBe(0n);
+  });
+
+  it("re-checks the sequence after losing a CAS race", async () => {
+    const { backend, store } = await faulty();
+    await reserve(store, 1);
+    // A rival gets in between the abandon's read and its write.
+    backend.faults.push(fault("put", STATE, 0, "race"));
+    expect(await store.abandonPendingAt(0n)).toBe(false);
+    expect(backend.faults).toHaveLength(0);
+    const state = await store.state();
+    expect(state.pendingHeader?.messageId).toEqual(uuidV7(99));
+    expect(state.pendingHeader?.sequence).toBe(1n);
+  });
+});
+
 async function backendWithOneMessage(): Promise<MemoryChannelStorage> {
   const backend = new MemoryChannelStorage();
   const store = new ChannelStore(backend, channelId);

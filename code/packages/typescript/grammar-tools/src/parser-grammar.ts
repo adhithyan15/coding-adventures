@@ -61,6 +61,8 @@
  * descent parsers) were invented to solve.
  */
 
+import { validateAdjacencyRepetitions, validateParserProgress } from "./adjacency-validation.js";
+
 // ---------------------------------------------------------------------------
 // Exceptions
 // ---------------------------------------------------------------------------
@@ -255,6 +257,19 @@ export interface SeparatedRepetition {
   readonly atLeastOne: boolean;
 }
 
+const ADJACENCY_PREDICATES = [
+  "space_before", "no_space_before", "newline_before", "no_newline_before",
+  "space_after_next", "no_space_after_next",
+] as const;
+
+export type AdjacencyPredicate = typeof ADJACENCY_PREDICATES[number];
+
+/** An F11 test of token trivia that consumes no input. */
+export interface AdjacencyPredicateElement {
+  readonly type: "adjacency_predicate";
+  readonly predicate: AdjacencyPredicate;
+}
+
 // The union of all grammar element types. This is what recursive functions
 // over the grammar tree accept and pattern-match on.
 export type GrammarElement =
@@ -269,7 +284,8 @@ export type GrammarElement =
   | PositiveLookahead
   | NegativeLookahead
   | OneOrMoreRepetition
-  | SeparatedRepetition;
+  | SeparatedRepetition
+  | AdjacencyPredicateElement;
 
 // ---------------------------------------------------------------------------
 // Data model for the complete grammar
@@ -556,6 +572,7 @@ function collectTokenRefs(node: GrammarElement, refs: Set<string>): void {
       break;
     case "rule_reference":
     case "literal":
+    case "adjacency_predicate":
       break;
     case "sequence":
       for (const e of node.elements) {
@@ -589,6 +606,7 @@ function collectRuleRefs(node: GrammarElement, refs: Set<string>): void {
       break;
     case "token_reference":
     case "literal":
+    case "adjacency_predicate":
       break;
     case "sequence":
       for (const e of node.elements) {
@@ -738,6 +756,22 @@ function tokenizeGrammar(source: string): Token[] {
       } else if (ch === "!") {
         tokens.push({ kind: "BANG", value: "!", line: lineNumber });
         i++;
+      }
+      // F11 annotations start with '@' immediately followed by a name.
+      else if (ch === "@") {
+        const start = i + 1;
+        let end = start;
+        while (end < line.length && /[a-zA-Z0-9_]/.test(line[end])) end++;
+        const name = line.slice(start, end);
+        const predicate = ADJACENCY_PREDICATES.find((candidate) => candidate === name);
+        if (predicate === undefined) {
+          const detail = name === "asi"
+            ? "@asi is not supported by this port"
+            : "Expected a token-adjacency predicate after '@': " + ADJACENCY_PREDICATES.join(", ");
+          throw new ParserGrammarError(detail, lineNumber);
+        }
+        tokens.push({ kind: "ADJACENCY", value: predicate, line: lineNumber });
+        i = end;
       }
       // One-or-more suffix.
       else if (ch === "+") {
@@ -891,7 +925,7 @@ class Parser {
    * Parse a sequence of elements.
    *
    * A sequence ends when we hit something that cannot start an element:
-   * '|', ';', '}', ']', ')' or EOF. If the sequence has only one
+   * '|', ';', '}', ']', ')', '//' or EOF. If the sequence has only one
    * element, we return it directly (no Sequence wrapper).
    */
   private parseSequence(): GrammarElement {
@@ -902,6 +936,7 @@ class Parser {
       "RBRACE",
       "RBRACKET",
       "RPAREN",
+      "DOUBLE_SLASH",
       "EOF",
     ]);
 
@@ -944,6 +979,12 @@ class Parser {
       this.advance();
       const inner = this.parseElement();
       return { type: "negative_lookahead", element: inner };
+    }
+
+    if (tok.kind === "ADJACENCY") {
+      this.advance();
+      // The tokenizer admitted this value from the closed F11 list.
+      return { type: "adjacency_predicate", predicate: tok.value as AdjacencyPredicate };
     }
 
     if (tok.kind === "IDENT") {
@@ -1091,11 +1132,14 @@ export function parseParserGrammar(source: string): ParserGrammar {
  * @param grammar - A parsed ParserGrammar to validate.
  * @param tokenNamesSet - Optional set of valid token names from a .tokens file.
  *     If provided, UPPERCASE references are checked against it.
+ * @param options - Executable generators can require token progress on
+ *     reachable call cycles and repetitions.
  * @returns A list of warning/error strings. An empty list means no issues.
  */
 export function validateParserGrammar(
   grammar: ParserGrammar,
-  tokenNamesSet?: Set<string> | null
+  tokenNamesSet?: Set<string> | null,
+  { requireTokenProgress = false }: { readonly requireTokenProgress?: boolean } = {},
 ): string[] {
   const issues: string[] = [];
   const defined = ruleNames(grammar);
@@ -1174,5 +1218,6 @@ export function validateParserGrammar(
     }
   }
 
-  return issues;
+  const diagnostics = issues.concat(validateAdjacencyRepetitions(grammar));
+  return requireTokenProgress ? diagnostics.concat(validateParserProgress(grammar)) : diagnostics;
 }

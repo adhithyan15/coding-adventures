@@ -1,0 +1,507 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "barrier-two-sources-two-handlers",
+      "category": "barrier",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2"]] },
+        { "name": "B", "polls": [["b1"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [] },
+        { "name": "H2", "rules": [{ "on_event": "b1", "action": "exit" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:B",
+        "dispatch:H1:a1",
+        "dispatch:H2:a1",
+        "dispatch:H1:a2",
+        "dispatch:H2:a2",
+        "dispatch:H1:b1",
+        "dispatch:H2:b1"
+      ]
+    },
+    {
+      "id": "barrier-three-sources-empty-middle",
+      "category": "barrier",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1"]] },
+        { "name": "B", "polls": [[]] },
+        { "name": "C", "polls": [["c1"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "c1", "action": "exit" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:B",
+        "poll:C",
+        "dispatch:H1:a1",
+        "dispatch:H1:c1"
+      ]
+    },
+    {
+      "id": "registration-source-order-preserved",
+      "category": "registration",
+      "outcome": "ok",
+      "sources": [
+        { "name": "S1", "polls": [["e1"]] },
+        { "name": "S2", "polls": [["e2"]] },
+        { "name": "S3", "polls": [["e3"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "e3", "action": "exit" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:S1",
+        "poll:S2",
+        "poll:S3",
+        "dispatch:H1:e1",
+        "dispatch:H1:e2",
+        "dispatch:H1:e3"
+      ]
+    },
+    {
+      "id": "registration-handler-order-preserved",
+      "category": "registration",
+      "outcome": "ok",
+      "sources": [
+        { "name": "S1", "polls": [["e1"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [] },
+        { "name": "H2", "rules": [] },
+        { "name": "H3", "rules": [{ "on_event": "e1", "action": "exit" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:S1",
+        "dispatch:H1:e1",
+        "dispatch:H2:e1",
+        "dispatch:H3:e1"
+      ]
+    },
+    {
+      "id": "exit-suppresses-later-handler-and-queue",
+      "category": "exit",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2"]] },
+        { "name": "B", "polls": [["b1"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "a1", "action": "exit" }] },
+        { "name": "H2", "rules": [] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:B",
+        "dispatch:H1:a1"
+      ]
+    },
+    {
+      "id": "exit-on-second-handler-suppresses-third-and-rest",
+      "category": "exit",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [] },
+        { "name": "H2", "rules": [{ "on_event": "a1", "action": "exit" }] },
+        { "name": "H3", "rules": [] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:a1",
+        "dispatch:H2:a1"
+      ]
+    },
+    {
+      "id": "exit-on-second-event-first-handler",
+      "category": "exit",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2", "a3"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "a2", "action": "exit" }] },
+        { "name": "H2", "rules": [] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:a1",
+        "dispatch:H2:a1",
+        "dispatch:H1:a2"
+      ]
+    },
+    {
+      "id": "exit-on-second-iteration",
+      "category": "exit",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1"], ["a2"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "a2", "action": "exit" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:a1",
+        "poll:A",
+        "dispatch:H1:a2"
+      ]
+    },
+    {
+      "id": "stop-self-finishes-current-queue",
+      "category": "stop",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2"], ["a3"]] },
+        { "name": "B", "polls": [["b1"], ["b2"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "a1", "action": "stop_self" }] },
+        { "name": "H2", "rules": [] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:B",
+        "dispatch:H1:a1",
+        "dispatch:H2:a1",
+        "dispatch:H1:a2",
+        "dispatch:H2:a2",
+        "dispatch:H1:b1",
+        "dispatch:H2:b1"
+      ]
+    },
+    {
+      "id": "stop-handle-finishes-current-queue",
+      "category": "stop",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2"], ["a3"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "a1", "action": "stop_handle" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:a1",
+        "dispatch:H1:a2"
+      ]
+    },
+    {
+      "id": "stop-then-exit-in-same-queue",
+      "category": "stop",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1", "a2", "a3"]] }
+      ],
+      "handlers": [
+        {
+          "name": "H1",
+          "rules": [
+            { "on_event": "a1", "action": "stop_self" },
+            { "on_event": "a2", "action": "exit" }
+          ]
+        },
+        { "name": "H2", "rules": [] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:a1",
+        "dispatch:H2:a1",
+        "dispatch:H1:a2"
+      ]
+    },
+    {
+      "id": "stop-during-poll-still-dispatches-current-iteration",
+      "category": "stop",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1"], ["a2"]] },
+        { "name": "B", "polls": [["b1"], ["b2"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [] }
+      ],
+      "stop_on_poll_source": "A",
+      "stop_on_poll_index": 0,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:B",
+        "dispatch:H1:a1",
+        "dispatch:H1:b1"
+      ]
+    },
+    {
+      "id": "stop-on-empty-poll-calls-idle-then-stops",
+      "category": "stop",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [[], ["late"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [] }
+      ],
+      "stop_on_poll_source": "A",
+      "stop_on_poll_index": 0,
+      "emit_idle": true,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "idle"
+      ]
+    },
+    {
+      "id": "idle-single-empty-gap-then-exit",
+      "category": "idle",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [[], ["go"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "go", "action": "exit" }] }
+      ],
+      "emit_idle": true,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "idle",
+        "poll:A",
+        "dispatch:H1:go"
+      ]
+    },
+    {
+      "id": "idle-multiple-empty-gaps-then-stop",
+      "category": "idle",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [[], [], ["done"], ["never"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "done", "action": "stop_handle" }] }
+      ],
+      "emit_idle": true,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "idle",
+        "poll:A",
+        "idle",
+        "poll:A",
+        "dispatch:H1:done"
+      ]
+    },
+    {
+      "id": "idle-not-emitted-when-queue-nonempty",
+      "category": "idle",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["x"], ["y"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "y", "action": "exit" }] }
+      ],
+      "emit_idle": true,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:x",
+        "poll:A",
+        "dispatch:H1:y"
+      ]
+    },
+    {
+      "id": "idle-disabled-default-noop",
+      "category": "idle",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [[], ["x"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "x", "action": "exit" }] }
+      ],
+      "emit_idle": false,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:A",
+        "dispatch:H1:x"
+      ]
+    },
+    {
+      "id": "zero-handlers-stops-on-poll-flag",
+      "category": "stop",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["x", "y"], ["z"]] }
+      ],
+      "handlers": [],
+      "stop_on_poll_source": "A",
+      "stop_on_poll_index": 0,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A"
+      ]
+    },
+    {
+      "id": "zero-handlers-empty-polls-with-idle-stop",
+      "category": "idle",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [[], []] }
+      ],
+      "handlers": [],
+      "stop_on_poll_source": "A",
+      "stop_on_poll_index": 1,
+      "emit_idle": true,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "idle",
+        "poll:A",
+        "idle"
+      ]
+    },
+    {
+      "id": "reset-stop-before-run-clears-flag",
+      "category": "reset",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["ok"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "ok", "action": "exit" }] }
+      ],
+      "stop_before_run": true,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:ok"
+      ]
+    },
+    {
+      "id": "reset-repeated-run-after-stop",
+      "category": "reset",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["r1"], ["r2"]] }
+      ],
+      "handlers": [
+        {
+          "name": "H1",
+          "rules": [
+            { "on_event": "r1", "action": "stop_self" },
+            { "on_event": "r2", "action": "exit" }
+          ]
+        }
+      ],
+      "runs": 2,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:r1",
+        "run_end",
+        "poll:A",
+        "dispatch:H1:r2",
+        "run_end"
+      ]
+    },
+    {
+      "id": "reset-repeated-run-after-exit",
+      "category": "reset",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["first"], ["second"]] }
+      ],
+      "handlers": [
+        {
+          "name": "H1",
+          "rules": [
+            { "on_event": "first", "action": "exit" },
+            { "on_event": "second", "action": "exit" }
+          ]
+        }
+      ],
+      "runs": 2,
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "dispatch:H1:first",
+        "run_end",
+        "poll:A",
+        "dispatch:H1:second",
+        "run_end"
+      ]
+    },
+    {
+      "id": "multi-iteration-events-interleaved-per-iter",
+      "category": "barrier",
+      "outcome": "ok",
+      "sources": [
+        { "name": "A", "polls": [["a1"], ["a2"]] },
+        { "name": "B", "polls": [["b1"], ["b2"]] }
+      ],
+      "handlers": [
+        { "name": "H1", "rules": [{ "on_event": "b2", "action": "exit" }] }
+      ],
+      "max_iterations": 5,
+      "expected_trace": [
+        "poll:A",
+        "poll:B",
+        "dispatch:H1:a1",
+        "dispatch:H1:b1",
+        "poll:A",
+        "poll:B",
+        "dispatch:H1:a2",
+        "dispatch:H1:b2"
+      ]
+    },
+    {
+      "id": "error-nonterminating-hits-max-iterations",
+      "category": "error",
+      "outcome": "error",
+      "error_kind": "iterationBudgetExceeded",
+      "sources": [
+        { "name": "A", "polls": [[]] }
+      ],
+      "handlers": [],
+      "max_iterations": 3
+    },
+    {
+      "id": "error-invalid-budget-zero",
+      "category": "error",
+      "outcome": "error",
+      "error_kind": "invalidBudget",
+      "sources": [],
+      "handlers": [],
+      "max_iterations": 0
+    },
+    {
+      "id": "error-invalid-budget-negative",
+      "category": "error",
+      "outcome": "error",
+      "error_kind": "invalidBudget",
+      "sources": [],
+      "handlers": [],
+      "max_iterations": -1
+    }
+  ]
+}

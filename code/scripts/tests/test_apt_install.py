@@ -982,44 +982,38 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.assertEqual(empty, [], "\n  ".join(empty))
 
 
-    def test_every_setup_chrome_that_installs_dependencies_prunes_first(self) -> None:
-        # browser-actions/setup-chrome with `install-dependencies: true` runs
-        # its own `apt-get update`, which the scan above cannot see because the
-        # command lives inside the action. On 2026-12-16 a 403 from
-        # packages.microsoft.com failed the Forme release gate that way, so
-        # each such step must be preceded, in the same job, by the wrapper's
-        # prune-only call, with no other `uses:` step between them.
-        prune = re.compile(r"APT_PRUNE_ONLY=1\s+bash\s+\S*apt-install\.sh")
+    def test_setup_chrome_installs_its_libraries_through_the_wrapper(self) -> None:
+        # The scans above read workflows only. Our setup-chrome action runs apt
+        # for four of them, so its script is pinned here: it must go through
+        # apt-install.sh (which prunes vendor sources, so a 403 from
+        # packages.microsoft.com cannot fail the job) and never call apt itself.
+        action = REPO / ".github/actions/setup-chrome/action.yml"
+        code = "\n".join(
+            line for line in action.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        )
+        self.assertRegex(
+            code,
+            r'bash "\$GITHUB_WORKSPACE/code/scripts/ci/apt-install\.sh" '
+            r"--no-install-recommends \\\n\s+lib",
+        )
+        self.assertNotRegex(code, r"\bapt-get\b|\bapt (update|install)\b")
+
+    def test_every_setup_chrome_step_that_uses_apt_has_a_timeout(self) -> None:
         checked = 0
-        offenders = []
         for workflow in sorted(WORKFLOWS.glob("*.yml")):
             lines = workflow.read_text().splitlines()
             for number, line in enumerate(lines):
-                if "browser-actions/setup-chrome@" not in line:
+                if line.strip() != "uses: ./.github/actions/setup-chrome":
                     continue
-                start, body = _step_around(lines, number)
-                if not any(
-                    re.match(r"^\s*install-dependencies:\s*[\"']?true\b", b) for b in body
-                ):
-                    continue
+                _, body = _step_around(lines, number)
                 checked += 1
-                found = False
-                for back in range(start - 1, max(start - 40, -1), -1):
-                    text = lines[back]
-                    if prune.search(text) and not text.lstrip().startswith("#"):
-                        found = True
-                        break
-                    if re.match(r"^\s*(- )?uses:", text) or re.match(r"^\s{2}\S", text):
-                        break
-                if not found:
-                    offenders.append(f"{workflow.name}:{start + 1}")
+                self.assertTrue(
+                    any(re.match(r"^\s*timeout-minutes:\s*\d+", b) for b in body),
+                    f"{workflow.name}:{number + 1}",
+                )
         self.assertGreater(checked, 0, "found no setup-chrome step to check")
-        self.assertEqual(
-            offenders,
-            [],
-            "setup-chrome installs dependencies without pruning unused apt "
-            "sources first:\n  " + "\n  ".join(offenders),
-        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,1 @@
+- Zero third-party dependencies (`#![deny(unsafe_code)]`).

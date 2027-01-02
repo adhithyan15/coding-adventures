@@ -7,20 +7,23 @@
 
 use crate::{
     broker_container_name, check_environment, check_plan, command_line, container_name,
-    direct_read_grants, environment_block, strip_verbatim_prefix, ConfinementError,
-    HANDLES_VARIABLE, MITIGATIONS,
+    direct_read_grants, environment_block, strip_verbatim_prefix, Access, AccessEntry, AccessError,
+    AccessList, ConfinementError, GrantLedgerStore, GrantSession, HANDLES_VARIABLE, MITIGATIONS,
 };
 use capability_os_sandbox::SandboxPlan;
 use chief_of_staff_spawn_isolation::{check_trusted_file, open_trusted_file, VerifiedExecutable};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{
     AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle, RawHandle,
 };
 use std::os::windows::process::ExitStatusExt;
 use std::process::ExitStatus;
+use std::sync::Arc;
 use windows_sys::core::PWSTR;
 use windows_sys::Win32::Foundation::{
     LocalFree, SetHandleInformation, ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT,
@@ -37,17 +40,18 @@ use windows_sys::Win32::Security::Isolation::{
     DeriveAppContainerSidFromAppContainerName, GetAppContainerFolderPath,
 };
 use windows_sys::Win32::Security::{
-    CopySid, EqualSid, FreeSid, GetLengthSid, GetSecurityDescriptorControl, GetSidSubAuthority,
-    GetSidSubAuthorityCount, GetTokenInformation, TokenAppContainerSid, TokenCapabilities,
-    TokenIntegrityLevel, TokenIsAppContainer, TokenIsLessPrivilegedAppContainer,
-    TokenSecurityAttributes, ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE,
-    PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_CAPABILITIES, SE_DACL_PROTECTED,
-    TOKEN_APPCONTAINER_INFORMATION, TOKEN_GROUPS, TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL,
-    TOKEN_QUERY, UNPROTECTED_DACL_SECURITY_INFORMATION,
+    CopySid, EqualSid, FreeSid, GetAce, GetLengthSid, GetSecurityDescriptorControl,
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenAppContainerSid,
+    TokenCapabilities, TokenIntegrityLevel, TokenIsAppContainer, TokenIsLessPrivilegedAppContainer,
+    TokenSecurityAttributes, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION,
+    INHERITED_ACE, NO_INHERITANCE, PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_CAPABILITIES,
+    SE_DACL_PROTECTED, TOKEN_APPCONTAINER_INFORMATION, TOKEN_GROUPS, TOKEN_INFORMATION_CLASS,
+    TOKEN_MANDATORY_LABEL, TOKEN_QUERY, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, GetFileInformationByHandle, GetFinalPathNameByHandleW, ReOpenFile,
-    BY_HANDLE_FILE_INFORMATION, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    CreateFileW, GetDriveTypeW, GetFileInformationByHandle, GetFinalPathNameByHandleW, ReOpenFile,
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL, WRITE_DAC,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
@@ -81,7 +85,8 @@ use windows_sys::Win32::System::Threading::{
     STARTUPINFOW,
 };
 use windows_sys::Win32::System::WindowsProgramming::{
-    PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
+    DRIVE_REMOTE, DRIVE_UNKNOWN, PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
 };
 
 /// `SECURITY_MANDATORY_LOW_RID`: the integrity level of an AppContainer.
@@ -115,19 +120,29 @@ pub struct WindowsConfinement {
     /// Each `Direct` read grant's file, held from preparation until the
     /// agent has exited (P2.8c).
     grants: Vec<Grant>,
+    /// The container's claim and its access entries.
+    authority: Authority,
     system_directory: Vec<u16>,
     system_root: String,
 }
 
 impl WindowsConfinement {
     /// Check `plan` and `agent`, find or make `agent_id`'s AppContainer,
-    /// and let that container read and run the agent's image.
+    /// remove whatever access entries an earlier run of it left, and let
+    /// that container read and run the agent's image.
+    ///
+    /// `ledger` is where the applied grants are recorded (issue 22162). It
+    /// must be the same durable store on every launch.
+    ///
+    /// Claims the agent: until the returned value, or the child it spawns,
+    /// is dropped, preparing the same agent again is refused.
     pub fn prepare_verified(
         plan: &SandboxPlan,
         agent: &VerifiedExecutable,
         agent_id: &str,
+        ledger: Arc<dyn GrantLedgerStore>,
     ) -> Result<Self, ConfinementError> {
-        Self::prepare(plan, agent, container_name(agent_id))
+        Self::prepare(plan, agent, container_name(agent_id), ledger)
     }
 
     /// The same, for the broker that serves `agent_id` (D18S P2.8b-1): its
@@ -138,14 +153,16 @@ impl WindowsConfinement {
         plan: &SandboxPlan,
         broker: &VerifiedExecutable,
         agent_id: &[u8],
+        ledger: Arc<dyn GrantLedgerStore>,
     ) -> Result<Self, ConfinementError> {
-        Self::prepare(plan, broker, broker_container_name(agent_id))
+        Self::prepare(plan, broker, broker_container_name(agent_id), ledger)
     }
 
     fn prepare(
         plan: &SandboxPlan,
         agent: &VerifiedExecutable,
         name: String,
+        ledger: Arc<dyn GrantLedgerStore>,
     ) -> Result<Self, ConfinementError> {
         check_plan(plan)?;
         agent
@@ -174,13 +191,25 @@ impl WindowsConfinement {
             .map(|path| open_grant(path, &held))
             .collect::<Result<Vec<_>, _>>()?;
         let sid = container_sid(&name)?;
-        grant_image_access(&held, &sid)?;
+        // Claimed before any entry is removed: a running instance's entries
+        // are its own.
+        let live = LiveInstance::claim(&name)?;
+        let access = WindowsAccessList::new(&sid)?;
+        let planned: Vec<&str> = std::iter::once(image.as_str())
+            .chain(grants.iter().map(|grant| grant.path.as_str()))
+            .collect();
+        let mut granted = GrantSession::reconcile(ledger, name.clone(), access, &planned)?;
+        let control =
+            dacl_handle(&held).map_err(|why| ConfinementError::ImageAccess(why.to_string()))?;
+        granted.access_mut().hold(&image, control);
+        granted.grant(&image, Access::Image)?;
         Ok(Self {
             held,
             image,
             name,
             sid,
             grants,
+            authority: Authority { granted, live },
             system_directory: system_path(GetSystemDirectoryW)?,
             system_root: String::from_utf16_lossy(&strip_nul(system_path(
                 GetSystemWindowsDirectoryW,
@@ -203,12 +232,16 @@ impl WindowsConfinement {
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str())),
         )?;
-        let mut live = LiveInstance::claim(&self.name)?;
         // Granted only while this instance holds the agent's claim, and
-        // taken back when `granted` drops: on every failure below, and
-        // after the agent has exited (P2.8c). Declared before the job, so
-        // on a failure the job is closed, ending the process, first.
-        let granted = GrantedFiles::grant(std::mem::take(&mut self.grants), &self.sid)?;
+        // taken back when `self.authority` drops: on every failure below,
+        // and after the agent has exited (P2.8c). `self` is a parameter, so
+        // on a failure the job, a local, is closed first, ending the
+        // process.
+        for grant in std::mem::take(&mut self.grants) {
+            let granted = &mut self.authority.granted;
+            granted.access_mut().hold(&grant.path, grant.held);
+            granted.grant(&grant.path, Access::Read)?;
+        }
         // Registered from here until just after the creation; see
         // `RegisteredProfile`. Its folder is needed for the environment.
         let profile = RegisteredProfile::register(&self.name, &self.sid)?;
@@ -397,7 +430,7 @@ impl WindowsConfinement {
                 WaitForSingleObject(raw(&process), EXIT_WAIT_MS)
             } == WAIT_OBJECT_0;
             if !exited {
-                live.keep();
+                self.authority.live.keep();
             }
             return Err(ConfinementError::Verification(format!(
                 "ResumeThread returned {previous}, expected 1"
@@ -410,8 +443,7 @@ impl WindowsConfinement {
         Ok(ConfinedChild {
             process,
             job,
-            _granted: granted,
-            live,
+            authority: self.authority,
             id: information.dwProcessId,
             stdin: Some(File::from(parent_stdin)),
             stdout: Some(File::from(parent_stdout)),
@@ -542,12 +574,9 @@ struct Inheritable {
 pub struct ConfinedChild {
     process: OwnedHandle,
     job: OwnedHandle,
-    /// Its `Direct` read grants. A field, so they are taken back after
-    /// `drop` has ended the job and waited for the exit. Before `live`:
-    /// fields drop in order, and the claim must outlast the grants, or a
-    /// new instance could add its entry only for this one to take it back.
-    _granted: GrantedFiles,
-    live: LiveInstance,
+    /// Its access entries and claim. A field, so the entries are taken
+    /// back after `drop` has ended the job and waited for the exit.
+    authority: Authority,
     id: u32,
     /// The agent's stdin.
     pub stdin: Option<File>,
@@ -559,6 +588,14 @@ impl ConfinedChild {
     /// The agent's process id.
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// End it, then take back its access entries, reporting any that could
+    /// not be removed. Dropping does the same but cannot report: either way
+    /// a failed one stays in the ledger for the next preparation.
+    pub fn release(mut self) -> Result<(), ConfinementError> {
+        self.end();
+        Ok(self.authority.granted.release()?)
     }
 
     /// Close its stdin and wait for it to exit.
@@ -605,11 +642,19 @@ impl ConfinedChild {
 const EXIT_WAIT_MS: u32 = 10_000;
 
 impl Drop for ConfinedChild {
-    /// End the agent, and release its [`LiveInstance`] claim once it has
-    /// exited. One that has not exited in time keeps the claim for good.
-    /// Its grants are taken back either way, when the fields drop after
-    /// this: taking access away early only denies more.
+    /// End the agent. Its access entries are taken back, and its
+    /// claim on the agent released once it has exited, when the fields
+    /// drop after this.
     fn drop(&mut self) {
+        self.end();
+    }
+}
+
+impl ConfinedChild {
+    /// End the job and wait for the exit. A process that has not exited in
+    /// time keeps the claim for good. Its entries are taken back either way:
+    /// taking access away early only denies more.
+    fn end(&mut self) {
         // SAFETY: both handles are open; terminating an ended job is
         // harmless.
         let exited = unsafe {
@@ -617,9 +662,18 @@ impl Drop for ConfinedChild {
             WaitForSingleObject(raw(&self.process), EXIT_WAIT_MS)
         } == WAIT_OBJECT_0;
         if !exited {
-            self.live.keep();
+            self.authority.live.keep();
         }
     }
+}
+
+/// One instance's authority. Fields drop in order: the entries are removed
+/// while the claim is still held, or a new instance could add its entry only
+/// for this one to take it back.
+#[derive(Debug)]
+struct Authority {
+    granted: GrantSession<WindowsAccessList>,
+    live: LiveInstance,
 }
 
 // ---------------------------------------------------------------------------
@@ -886,21 +940,8 @@ impl Drop for LiveInstance {
     }
 }
 
-/// One ACE on the image itself, through a handle reopened from the held
-/// one (never by path): `sid` may read and execute it.
-fn grant_image_access(held: &File, sid: &OwnedSid) -> Result<(), ConfinementError> {
-    set_entry(
-        held,
-        FILE_SHARE_READ,
-        sid.0,
-        FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-        GRANT_ACCESS,
-    )
-    .map_err(ConfinementError::ImageAccess)
-}
-
 /// Change the entries for `sid` in a file's access list, through a handle
-/// reopened from `held` (never by path) with `share` as its sharing:
+/// reopened from `held` (never by path):
 ///
 /// ```text
 ///   GRANT_ACCESS   merge `rights` into the SID's allow entry, adding one
@@ -918,44 +959,13 @@ fn grant_image_access(held: &File, sid: &OwnedSid) -> Result<(), ConfinementErro
 /// list (an owner-only file's) inherits nothing from the directory above,
 /// and must not start to: that would widen access to the file beyond the
 /// one entry asked for.
-fn set_entry(
-    held: &File,
-    share: u32,
-    sid: PSID,
-    rights: u32,
-    mode: ACCESS_MODE,
-) -> Result<(), String> {
+fn set_entry(held: &File, sid: PSID, rights: u32, mode: ACCESS_MODE) -> Result<(), String> {
     static ACL_UPDATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _serialized = ACL_UPDATE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // SAFETY: the held handle is open; ReOpenFile returns a new handle to
-    // the same file object, or INVALID_HANDLE_VALUE.
-    let reopened = unsafe { ReOpenFile(raw(held), READ_CONTROL | WRITE_DAC, share, 0) };
-    if reopened == INVALID_HANDLE_VALUE {
-        return Err(format!("ReOpenFile: {}", io::Error::last_os_error()));
-    }
-    // SAFETY: a fresh handle this process owns; wrapped once.
-    let reopened = unsafe { OwnedHandle::from_raw_handle(reopened as RawHandle) };
-    let mut dacl: *mut ACL = std::ptr::null_mut();
-    let mut descriptor: *mut c_void = std::ptr::null_mut();
-    // SAFETY: the handle has READ_CONTROL; the DACL pointer points into
-    // the descriptor, which is freed with LocalFree below.
-    let read = unsafe {
-        GetSecurityInfo(
-            raw(&reopened),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut dacl,
-            std::ptr::null_mut(),
-            &mut descriptor,
-        )
-    };
-    if read != 0 {
-        return Err(format!("GetSecurityInfo: {read}"));
-    }
+    let reopened = dacl_handle(held).map_err(|e| format!("ReOpenFile: {e}"))?;
+    let (dacl, descriptor) = read_dacl(&reopened)?;
     let mut control: u16 = 0;
     let mut revision: u32 = 0;
     // SAFETY: a valid descriptor from GetSecurityInfo; both outputs are
@@ -1071,21 +1081,99 @@ fn file_identity(file: &File) -> io::Result<(u32, u32, u32)> {
     ))
 }
 
-/// The grants applied for one instance: each file's access list names the
-/// agent's SID for reading while this lives. Dropping it takes every
-/// entry for that SID off each file again.
-#[derive(Debug)]
-struct GrantedFiles {
-    files: Vec<Grant>,
-    /// A copy of the agent's SID, which outlives the confinement. `u32`s,
-    /// so the SID is aligned as one must be.
-    sid: Vec<u32>,
+// ---------------------------------------------------------------------------
+// The access lists the grant ledger works on (issue 22162)
+// ---------------------------------------------------------------------------
+
+/// The ACE types this reads (`winnt.h`): only an allow entry grants, and
+/// only allow entries are removed by `REVOKE_ACCESS`.
+const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+
+/// The DACL of a file, and the descriptor that holds it, to be freed with
+/// `LocalFree` by the caller.
+fn read_dacl(file: &impl AsRawHandle) -> Result<(*mut ACL, *mut c_void), String> {
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut descriptor: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the handle has READ_CONTROL; the DACL pointer points into
+    // the descriptor, which the caller frees with LocalFree.
+    let read = unsafe {
+        GetSecurityInfo(
+            raw(file),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if read != 0 {
+        return Err(format!("GetSecurityInfo: {read}"));
+    }
+    Ok((dacl, descriptor))
 }
 
-impl GrantedFiles {
-    /// Add each grant's entry. On a failure the guard is dropped, which
-    /// takes back any entry already added.
-    fn grant(files: Vec<Grant>, sid: &OwnedSid) -> Result<Self, ConfinementError> {
+/// A second handle on `held`'s file that may read and change its access
+/// list and nothing else. It asks for no data access, so it stops no one
+/// else from reading, writing, renaming or deleting the file.
+fn dacl_handle(held: &File) -> io::Result<File> {
+    // SAFETY: the held handle is open; ReOpenFile returns a new handle to
+    // the same file object, or INVALID_HANDLE_VALUE.
+    let reopened = unsafe {
+        ReOpenFile(
+            raw(held),
+            READ_CONTROL | WRITE_DAC,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            0,
+        )
+    };
+    if reopened == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a fresh handle this process owns; wrapped once.
+    Ok(File::from(unsafe {
+        OwnedHandle::from_raw_handle(reopened as RawHandle)
+    }))
+}
+
+/// Open a recorded path for its access list alone. A reparse point is opened
+/// as itself, so a link put where a granted file was leads nowhere else.
+fn open_recorded(path: &str, access: u32) -> Result<File, AccessError> {
+    OpenOptions::new()
+        .access_mode(access)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .map_err(|error| {
+            // No file, no directory or no drive: in each case the file
+            // that carried the entry may well exist, renamed or out of
+            // reach, so none of them says the entry is gone.
+            if error.kind() == io::ErrorKind::NotFound {
+                AccessError::Unreachable
+            } else {
+                AccessError::Failed(format!("open: {error}"))
+            }
+        })
+}
+
+/// [`AccessList`] for one container's SID, on the real file system.
+///
+/// ```text
+///   a path this instance holds   through that handle, never by path
+///   a path only the ledger has   opened by path, for its list alone
+///   grant                        only through a held handle
+/// ```
+#[derive(Debug)]
+struct WindowsAccessList {
+    /// A copy of the container's SID. `u32`s, so it is aligned as one must
+    /// be.
+    sid: Vec<u32>,
+    held: BTreeMap<String, File>,
+}
+
+impl WindowsAccessList {
+    fn new(sid: &OwnedSid) -> Result<Self, ConfinementError> {
         // SAFETY: a valid SID; GetLengthSid reads only it.
         let length = unsafe { GetLengthSid(sid.0) };
         let mut copy = vec![0u32; (length as usize).div_ceil(4)];
@@ -1097,47 +1185,128 @@ impl GrantedFiles {
                 io::Error::last_os_error()
             )));
         }
-        let granted = Self { files, sid: copy };
-        for grant in &granted.files {
-            set_entry(
-                &grant.held,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                granted.sid(),
-                FILE_GENERIC_READ,
-                GRANT_ACCESS,
-            )
-            .map_err(|why| ConfinementError::Grant(format!("{}: {why}", grant.path)))?;
-            // Writing the list back re-applied the directory's inheritable
-            // entries, which the check at preparation never saw. A file
-            // someone else may now write is refused, and the guard's drop
-            // takes the grant back (review of P2.8c).
-            check_trusted_file(&grant.held).map_err(|why| {
-                ConfinementError::Grant(format!("{}: after the grant: {why}", grant.path))
-            })?;
-        }
-        Ok(granted)
+        Ok(Self {
+            sid: copy,
+            held: BTreeMap::new(),
+        })
+    }
+
+    /// Keep `file` as the handle for `path` until this is dropped.
+    fn hold(&mut self, path: &str, file: File) {
+        self.held.insert(path.to_string(), file);
     }
 
     fn sid(&self) -> PSID {
         self.sid.as_ptr() as PSID
     }
+
+    /// The explicit allow entries for the SID in `file`'s list.
+    fn entries_of(&self, file: &File) -> Result<Vec<AccessEntry>, String> {
+        let (dacl, descriptor) = read_dacl(file)?;
+        let mut found = Vec::new();
+        let mut result = Ok(());
+        // A null list grants everyone everything and names no one.
+        if !dacl.is_null() {
+            // SAFETY: a valid ACL inside the descriptor, read in place.
+            let count = unsafe { (*dacl).AceCount };
+            for index in 0..u32::from(count) {
+                let mut ace: *mut c_void = std::ptr::null_mut();
+                // SAFETY: the index is below the list's own count.
+                if unsafe { GetAce(dacl, index, &mut ace) } == 0 {
+                    result = Err(format!("GetAce: {}", io::Error::last_os_error()));
+                    break;
+                }
+                // SAFETY: every ACE begins with a header.
+                let header = unsafe { *(ace as *const ACE_HEADER) };
+                if header.AceType != ACCESS_ALLOWED_ACE_TYPE
+                    || u32::from(header.AceFlags) & INHERITED_ACE != 0
+                {
+                    continue;
+                }
+                let allowed = ace as *const ACCESS_ALLOWED_ACE;
+                // SAFETY: an allow ACE is a header, a mask and then its SID,
+                // which begins at `SidStart`; both SIDs are valid.
+                unsafe {
+                    let sid = std::ptr::addr_of!((*allowed).SidStart) as PSID;
+                    if EqualSid(sid, self.sid()) != 0 {
+                        found.push(AccessEntry {
+                            rights: (*allowed).Mask,
+                        });
+                    }
+                }
+            }
+        }
+        // SAFETY: allocated by GetSecurityInfo, freed once.
+        unsafe { LocalFree(descriptor as _) };
+        result.map(|()| found)
+    }
 }
 
-impl Drop for GrantedFiles {
-    /// Take back every entry for the agent's SID. A file whose list cannot
-    /// be changed keeps its entry, which admits only this agent (a
-    /// residual the spec records); there is no one to report it to here.
-    fn drop(&mut self) {
-        for grant in &self.files {
-            let _ = set_entry(
-                &grant.held,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
+impl AccessList for WindowsAccessList {
+    fn is_remote(&self, path: &str) -> bool {
+        // The drive's root, `X:\`: the ledger holds only drive paths.
+        let Some(root) = path.get(..3) else {
+            return false;
+        };
+        let root = wide(root);
+        // SAFETY: a NUL-terminated string that lives through the call.
+        let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+        // Fail closed: a drive Windows cannot classify is not opened either.
+        // `DRIVE_NO_ROOT_DIR` (no such drive) is left to the open, which
+        // reports `Unreachable`, so the path stays recorded.
+        matches!(kind, DRIVE_REMOTE | DRIVE_UNKNOWN)
+    }
+
+    fn entries(&self, path: &str) -> Result<Vec<AccessEntry>, AccessError> {
+        match self.held.get(path) {
+            Some(file) => self.entries_of(file),
+            None => self.entries_of(&open_recorded(path, READ_CONTROL)?),
+        }
+        .map_err(AccessError::Failed)
+    }
+
+    fn grant(&self, path: &str, access: Access) -> Result<(), AccessError> {
+        let file = self
+            .held
+            .get(path)
+            .ok_or_else(|| AccessError::Failed("the file is not held".to_string()))?;
+        let rights = match access {
+            Access::Image => FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+            Access::Read => FILE_GENERIC_READ,
+        };
+        set_entry(file, self.sid(), rights, GRANT_ACCESS).map_err(AccessError::Failed)?;
+        if access == Access::Read {
+            // Writing the list back re-applied the directory's inheritable
+            // entries, which the check at preparation never saw. A file
+            // someone else may now write is refused, and the session's
+            // release takes the grant back (review of P2.8c).
+            check_trusted_file(file)
+                .map_err(|why| AccessError::Failed(format!("after the grant: {why}")))?;
+        }
+        Ok(())
+    }
+
+    fn revoke(&self, path: &str) -> Result<(), AccessError> {
+        match self.held.get(path) {
+            Some(file) => set_entry(file, self.sid(), 0, REVOKE_ACCESS),
+            None => set_entry(
+                &open_recorded(path, READ_CONTROL | WRITE_DAC)?,
                 self.sid(),
                 0,
                 REVOKE_ACCESS,
-            );
+            ),
         }
+        .map_err(AccessError::Failed)
     }
+}
+
+/// The explicit allow entries naming `container`'s SID on the file at
+/// `path`: what an audit, or a test, reads to see that nothing was left.
+pub fn explicit_entries(container: &str, path: &str) -> Result<Vec<AccessEntry>, ConfinementError> {
+    let access = WindowsAccessList::new(&container_sid(container)?)?;
+    access
+        .entries(path)
+        .map_err(|why| ConfinementError::Grant(format!("{path}: {why}")))
 }
 
 /// A new job: kill on close, one active process, die on an unhandled

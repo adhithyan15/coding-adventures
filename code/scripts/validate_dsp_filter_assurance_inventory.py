@@ -23,6 +23,12 @@ MIGRATION_BASE_COMMIT = "c79cf8564c91836c271be3c3846229631006c1f3"
 MIGRATION_HARNESS_PATH = "code/scripts/validate_dsp_filter_assurance_inventory.py"
 MIGRATION_HARNESS_BASE_BLOB = "d209f13418af5fb17b582b7c78989dc5416a84f9"
 EXPECTED_SOURCE_MIGRATIONS = {
+    "code/packages/rust/test-bootstrap/src/fuzz.rs": (
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "2af3f0da64c33791116a75917af89bc99f854420",
+        "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing; #22650 adds hang witnesses and private inputs to the same guarded runner",
+    ),
     "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/fuzz.py": (
         "bacba911ed01d142cb992138e6aaee1e22139f47",
         "bacba911ed01d142cb992138e6aaee1e22139f47",
@@ -110,8 +116,8 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/typescript/test-bootstrap/tests/fuzz.test.ts": (
         "63d4b83469ea5d75556078af37de0f05bf0223b2",
         "63d4b83469ea5d75556078af37de0f05bf0223b2",
-        "1ae38bf583109c6cba312f037a5604e6db07f785",
-        "AF-04c1 bootstrap fuzz outcome and limit tests",
+        "315bb86ef7c539a022987baf119abc74a37da816",
+        "AF-04c1 bootstrap fuzz outcome and limit tests; read the fuzz-v1 corpus at module load so a missing fixture fails the run",
     ),
     "code/packages/typescript/test-bootstrap/src/pbt.ts": (
         "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
@@ -128,8 +134,14 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/rust/dsp-filters/tests/biquad_sos.rs": (
         "56675007a65110692428ef702a73e509bd59adce",
         "56675007a65110692428ef702a73e509bd59adce",
-        "938462d0d94aa6d918af53835d39f6c0b404dba3",
-        "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)",
+        "81e3f7c6b691201c1d959e21eecb852b8a28d90d",
+        "serde Phase 0 (accept JsonNumber::UInteger in the finite_f64 fixture reader); property tests call check_property_with with the same budgets and no limits",
+    ),
+    "code/packages/rust/test-bootstrap/src/pbt.rs": (
+        "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
+        "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
+        "980d1dbb5fbda9b7945232ba03963ceb9b872033",
+        "VER05 section 5.3: Rust property budgets honoured by every entry point, and check_property_with step and deadline timeouts (#22650)",
     ),
 }
 INVENTORY_PATH = "code/specs/assurance/dsp-filters-inventory-v1.json"
@@ -253,6 +265,7 @@ EXPECTED_PRODUCER_CLAIMS = {
     "rust": ("target-supplied CoverageBitmap semantic feedback; not native instrumentation", "fuzz reports callback-returned Timeout/Oom; PBT is separate and has no fuzz-outcome accounting"),
 }
 EXPECTED_CURRENT_PRODUCER_CLAIMS = {
+    "rust": "VER06 section 9.5 current source: fuzz_target propagates target panics; fuzz_target_guarded captures them as crashes and adds cooperative step-budget timeouts, a detected allocation budget, a campaign wall-clock budget on an injected clock, hang witnesses and private inputs; no watchdog or native coverage is implied",
     "python": "VER06d current source: coverage-guided campaign over sys.monitoring (settrace fallback) with caller-reported edges; every execution lands in crashes/timeouts/OOMs/corpus; step-budget timeouts and MemoryError OOM only when traced; crashes deduplicated by signature and minimised",
     "typescript": "AF-04c1 current source: triage and mutation ledgers count every returned pass/crash/timeout/OOM; exceptions propagate; no timeout/OOM watchdog or native coverage is implied",
 }

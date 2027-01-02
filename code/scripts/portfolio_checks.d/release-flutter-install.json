@@ -1,0 +1,6 @@
+{
+  "description": "Release workflows install Flutter only from the pinned, checksum-verified archive.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_install_flutter.py"]
+  ]
+}

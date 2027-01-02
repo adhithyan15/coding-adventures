@@ -16,7 +16,8 @@ an accessible summary, and diagnostics without copying payload bytes into the
 accessibility tree.
 
 Reset clears file selections. Successful-control collection preserves source
-order and excludes disabled or unnamed controls. GET and URL-encoded POST use
+order and excludes disabled or unnamed controls. A named file control with no
+selection sends one empty `application/octet-stream` file with an empty name. GET and URL-encoded POST use
 sanitized filenames. Multipart POST emits text and file parts in source order,
 normalizes line endings for text controls, supplies a safe media type fallback,
 escapes disposition parameters, derives a repeatable boundary from the data,

@@ -843,6 +843,8 @@ warrant directed_graph v1
     predecessors(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", [])]), b"63") == Ok([b"61", b"62"])
   example successors_of_missing_node:
     successors(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example edges_preserve_direction_and_weight:
+    edges(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"62", b"61", b"4000000000000000", [])])) == [Edge(b"62", b"61", b"4000000000000000", [])]
   example edge_weight_of_missing_edge:
     edge_weight(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], []), b"61", b"62") == Err(GraphError.EDGE_NOT_FOUND)
 
@@ -893,6 +895,14 @@ warrant directed_graph v1
     add_labeled_edge(LabeledGraph(std(), [], []), b"610062", b"63", b"78") == Err(GraphError.INVALID_NAME)
 
   -- ---- properties --------------------------------------------------------------------------
+  example graph_properties_preserve_values:
+    graph_properties(Graph(false, std(), [Property(b"6b", Flag(true)), Property(b"6c", Str(b"76"))], [], [])) == [Property(b"6b", Flag(true)), Property(b"6c", Str(b"76"))]
+  example remove_graph_property_keeps_other_properties:
+    remove_graph_property(Graph(false, std(), [Property(b"6b", Flag(true)), Property(b"6c", Null)], [], []), b"6b") == Ok(Graph(false, std(), [Property(b"6c", Null)], [], []))
+  example node_properties_keep_node_values:
+    node_properties(Graph(false, std(), [], [Node(b"61", [Property(b"6b", Str(b"76"))])], []), b"61") == Ok([Property(b"6b", Str(b"76"))])
+  example remove_node_property_keeps_the_node:
+    remove_node_property(Graph(false, std(), [], [Node(b"61", [Property(b"6b", Flag(true))])], []), b"61", b"6b") == Ok(Graph(false, std(), [], [Node(b"61", [])], []))
   example edge_properties_include_the_weight:
     edge_properties(Graph(false, std(), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]), b"61", b"62") == Ok([Property(b"776569676874", Number(b"4000000000000000"))])
   example set_weight_property_sets_the_weight:
@@ -945,6 +955,16 @@ warrant directed_graph v1
     affected_nodes(Graph(false, std(), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), [b"61"]) == Ok([b"61", b"62", b"63"])
 
   -- ---- labeled graphs ----------------------------------------------------------------------
+  example new_labeled_graph_is_empty:
+    new_labeled_graph(std()) == Ok(LabeledGraph(std(), [], []))
+  example add_isolated_labeled_node:
+    add_labeled_node(LabeledGraph(std(), [b"61"], []), b"62") == Ok(LabeledGraph(std(), [b"61", b"62"], []))
+  example remove_labeled_node_drops_incident_labels:
+    remove_labeled_node(LabeledGraph(std(), [b"61", b"62", b"63"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"63", b"79"), LEdge(b"62", b"63", b"78")]), b"62") == Ok(LabeledGraph(std(), [b"61", b"63"], [LEdge(b"61", b"63", b"79")]))
+  example labeled_edges_keep_each_label:
+    labeled_edges(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")])) == [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]
+  example labeled_predecessors_filtered:
+    labeled_predecessors(LabeledGraph(std(), [b"61", b"62", b"63"], [LEdge(b"61", b"63", b"78"), LEdge(b"62", b"63", b"79")]), b"63", b"79") == Ok([b"62"])
   example labeled_two_labels_one_pair:
     add_labeled_edge(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"79")]), b"61", b"62", b"78") == Ok(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]))
   example labeled_self_loop:

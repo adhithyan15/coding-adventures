@@ -1,0 +1,32 @@
+name: coding_adventures_barcode_1d
+description: Pure Dart facade unifying six 1D barcode encoders with shared layout and ASCII rendering.
+version: 0.1.0
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/barcode-1d
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_barcode_layout_1d:
+    path: ../barcode-layout-1d
+  coding_adventures_codabar:
+    path: ../codabar
+  coding_adventures_code_128:
+    path: ../code128
+  coding_adventures_code_39:
+    path: ../code39
+  coding_adventures_ean_13:
+    path: ../ean-13
+  coding_adventures_itf:
+    path: ../itf
+  coding_adventures_paint_instructions:
+    path: ../paint-instructions
+  coding_adventures_paint_vm_ascii:
+    path: ../paint-vm-ascii
+  coding_adventures_upc_a:
+    path: ../upc-a
+
+dev_dependencies:
+  coverage: ^1.7.0
+  test: ^1.25.0

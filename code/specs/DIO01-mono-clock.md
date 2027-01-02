@@ -58,7 +58,9 @@ pub struct StdClock { /* std::time::Instant origin */ }   // MonoClock + Pacer (
 
 `saturating_add` rounds a duration **up** to a whole microsecond, and so does
 everything built on it (`Wait::after`, `SimClock::advance` and `pause`), so a
-sub-microsecond pause still moves a `SimClock`.
+sub-microsecond pause still moves a `SimClock`. Truncating instead would make
+`Wait::after(c, 1ns)` expired before any time had passed, and would let a loop
+that pauses for less than a microsecond never advance a `SimClock`.
 
 A reading is the true time rounded **down**. `Wait::after` therefore adds one
 extra tick for a nonzero `d`: a deadline is never early (it may be up to one

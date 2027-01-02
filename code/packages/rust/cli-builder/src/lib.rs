@@ -57,8 +57,9 @@
 //!         assert_eq!(result.flags["shout"], serde_json::json!(true));
 //!         assert_eq!(result.arguments["name"], serde_json::json!("Alice"));
 //!     }
-//!     ParserOutput::Help(h)    => { eprintln!("{}", h.text); }
-//!     ParserOutput::Version(v) => { eprintln!("{}", v.version); }
+//!     // Not `print!`: that panics if the reader has closed the pipe.
+//!     ParserOutput::Help(h)    => { cli_builder::write_output(&mut std::io::stdout(), &h.text); }
+//!     ParserOutput::Version(v) => { cli_builder::write_output(&mut std::io::stdout(), &v.version); }
 //! }
 //! ```
 //!
@@ -72,11 +73,14 @@
 //! - [`positional_resolver`] — assign positional tokens to argument slots (§6.4.1)
 //! - [`flag_validator`] — flag constraint validation (§6.4.2)
 //! - [`help_generator`] — generate help text from the spec (§9)
+//! - [`output`] — write help/version text without panicking on a closed pipe
 //! - [`validate`] — standalone spec validation returning `ValidationResult`
 
+pub mod argv;
 pub mod errors;
 pub mod flag_validator;
 pub mod help_generator;
+pub mod output;
 pub mod parser;
 pub mod positional_resolver;
 pub mod spec_loader;
@@ -85,7 +89,9 @@ pub mod types;
 pub mod validate;
 
 // Re-export the most commonly used items at the crate root for convenience.
+pub use argv::utf8_args;
 pub use errors::{CliBuilderError, ParseError, ParseErrors};
+pub use output::{write_output, OUTPUT_FAILED, OUTPUT_OK};
 pub use parser::Parser;
 pub use spec_loader::{load_spec_from_file, load_spec_from_str};
 pub use types::{CliSpec, HelpResult, ParseResult, ParserOutput, VersionResult};

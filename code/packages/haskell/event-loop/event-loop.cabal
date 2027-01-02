@@ -1,0 +1,29 @@
+cabal-version: 3.0
+name:          event-loop
+version:       0.1.0
+synopsis:      Pure, authority-free pluggable event loop core for Haskell
+license:       MIT
+author:        Adhithya Rajasekaran
+maintainer:    Adhithya Rajasekaran
+build-type:    Simple
+
+library
+    exposed-modules:  EventLoop
+                    , EventLoop.Constants
+                    , EventLoop.Messages
+                    , EventLoop.Errors
+    build-depends:    base >=4.14 && <5
+    hs-source-dirs:   src
+    default-language: Haskell2010
+    ghc-options:      -Wall -Wcompat
+
+test-suite spec
+    type:             exitcode-stdio-1.0
+    main-is:          Spec.hs
+    other-modules:    Corpus
+                    , EventLoopSpec
+    hs-source-dirs:   test
+    build-depends:    event-loop
+                    , base >=4.14 && <5
+    default-language: Haskell2010
+    ghc-options:      -Wall -Wcompat

@@ -1,0 +1,2 @@
+# Changelog — data-matrix (Rust)
+

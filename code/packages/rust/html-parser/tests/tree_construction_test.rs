@@ -43,8 +43,14 @@ fn html5lib_tree_construction_smoke_cases_match_dom_dump() {
         }
     }
 
-    let unknown: Vec<_> = expected.keys().filter(|source| !seen.contains(*source)).collect();
-    assert!(unknown.is_empty(), "expected failures name no corpus case: {unknown:?}");
+    let unknown: Vec<_> = expected
+        .keys()
+        .filter(|source| !seen.contains(*source))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "expected failures name no corpus case: {unknown:?}"
+    );
     assert!(
         unexpected_passes.is_empty(),
         "these now pass; remove them from tree-construction-expected-failures.txt: {unexpected_passes:?}"
@@ -87,7 +93,10 @@ fn unflagged_cases_match_with_scripting_off() {
             _ => {}
         }
     }
-    assert!(unflagged > 2000, "the corpus should have many unflagged cases, found {unflagged}");
+    assert!(
+        unflagged > 2000,
+        "the corpus should have many unflagged cases, found {unflagged}"
+    );
     assert!(
         unexpected_passes.is_empty(),
         "these now pass with scripting off; remove them from the expected failures: {unexpected_passes:?}"
@@ -132,4 +141,16 @@ fn tree_construction_diagnostic_coverage_is_ratcheted() {
     assert_eq!(missing_diagnostic_cases, 0);
     assert_eq!(expected_error_cases - missing_diagnostic_cases, 2198);
     assert_eq!(undeclared_diagnostic_cases, 142);
+}
+
+/// The lexer keeps a capped list of diagnostics. Whether a section is CDATA
+/// must not depend on whether its diagnostic was one of those kept.
+#[test]
+fn cdata_is_recognised_after_the_diagnostic_cap() {
+    // NUL raises one diagnostic each, far past the lexer's cap of 4096.
+    let source = format!("{}<svg><![CDATA[a<b]]></svg>", "\0".repeat(5_000));
+    let document = coding_adventures_html_parser::parse_html(&source).expect("parses");
+    let tree = format!("{document:?}");
+    assert!(tree.contains("a<b"), "the section became text");
+    assert!(!tree.contains("[CDATA["), "no bogus comment");
 }

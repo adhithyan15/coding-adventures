@@ -22,7 +22,7 @@
 //     ં      1      top of the dot                 anticlockwise round it
 //     ઃ      2      upper dot, then lower dot      each from its top, anticlockwise
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   DUCTUS,
   ductusKey,

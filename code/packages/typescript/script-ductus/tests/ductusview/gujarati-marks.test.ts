@@ -1,7 +1,7 @@
 // How the eleven Gujarati signs print as filmstrips: one frame per movement,
 // a lift exactly where KanoAI's templates lift the pen, and each sign drawn
 // over the bundled Noto Sans Gujarati outline of the sign by itself.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DUCTUS, ductusKey, penPathD } from "../../src/strokes";
 import { ductusFilmstrip, ductusFor, ductusSteps } from "../../src/ductusview";
 import { gujaratiOutline } from "../support/font-fixtures";
