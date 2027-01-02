@@ -1,6 +1,7 @@
 use compute_ir::{
-    BufferId, ComputeGraph, ComputeIrError, ContiguousComputeRegionError as Error, ExecutorId,
-    OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency, WIRE_FORMAT_VERSION,
+    BufferId, ComputeGraph, ComputeIrError, ContiguousComputeRegionError as Error,
+    DisjointRegionShapeError as ShapeError, ExecutorId, OpTiming, PlacedConstant, PlacedOp,
+    PlacedTensor, Residency, WIRE_FORMAT_VERSION,
 };
 use matrix_ir::{DType, Op, Shape, TensorId};
 use std::ops::Range;
@@ -394,4 +395,186 @@ fn generated_address_and_operand_assignments_match_direct_oracle() {
         }
     }
     assert_eq!((admitted, refused), (144, 2160));
+}
+
+#[test]
+fn disjoint_regions_reclassify_a_previous_staged_value_as_external() {
+    let (plan, region) = two_steps([1, 2, 3, 4], [0, 1], [2, 0]);
+    let middle = region.start + 1;
+    let roster = [(region.start..middle, GPU), (middle..region.end, GPU)];
+    let report = plan.check_disjoint_compute_regions(&roster).unwrap();
+    assert!(std::ptr::eq(report.graph(), &plan));
+    assert!(std::ptr::eq(report.requests(), roster.as_slice()));
+
+    let first = report.results()[0].as_ref().unwrap();
+    assert_eq!(
+        first.required_inputs(),
+        &[(TensorId(0), at(GPU, 1)), (TensorId(1), at(GPU, 2))]
+    );
+    assert_eq!(first.staged_outputs(), &[(TensorId(2), at(GPU, 3))]);
+
+    let second = report.results()[1].as_ref().unwrap();
+    assert_eq!(
+        second.required_inputs(),
+        &[(TensorId(2), at(GPU, 3)), (TensorId(0), at(GPU, 1))]
+    );
+    assert_eq!(second.staged_outputs(), &[(TensorId(3), at(GPU, 4))]);
+}
+
+fn mixed_disjoint_graph(aliased_ingress: bool) -> ComputeGraph {
+    let plan = graph(
+        vec![
+            desc(0, GPU, 1),
+            desc(1, GPU, if aliased_ingress { 1 } else { 2 }),
+            desc(2, GPU, 3),
+            desc(3, GPU, 4),
+            desc(4, GPU, 4),
+            desc(5, GPU, 4),
+            desc(6, CPU, 6),
+            desc(7, GPU, 7),
+        ],
+        &[0, 1],
+        vec![
+            reserve(at(GPU, 3)),
+            reserve(at(GPU, 4)),
+            reserve(at(CPU, 4)),
+            reserve(at(CPU, 6)),
+            reserve(at(GPU, 7)),
+            add(0, 1, 2), // alias refusal in the first requested range
+            add(2, 2, 3), // still runs in the graph's canonical history
+            copy(3, at(GPU, 4), at(CPU, 4)),
+            add(2, 2, 4), // transfer left this source buffer occupied
+            free(at(GPU, 4)),
+            reserve(at(GPU, 4)),
+            add(2, 2, 5), // a fresh ID can use the next allocation generation
+            free(at(GPU, 4)),
+            reserve(at(GPU, 4)),
+            add(2, 2, 5), // the older binding of this ID is still remembered
+            compute(
+                CPU,
+                Op::Neg {
+                    input: TensorId(3),
+                    output: TensorId(6),
+                },
+            ),
+            add(2, 2, 7),
+        ],
+    );
+    plan.validate().unwrap();
+    plan
+}
+
+#[test]
+fn disjoint_refusals_keep_the_original_history_for_later_ranges() {
+    let plan = mixed_disjoint_graph(true);
+    let roster = [
+        (5..8, GPU),
+        (8..9, GPU),
+        (11..12, GPU),
+        (14..15, GPU),
+        (15..16, CPU),
+    ];
+    let report = plan.check_disjoint_compute_regions(&roster).unwrap();
+    let [first, sticky, reused, rebound, after] = report.results() else {
+        panic!("each request must have one outcome")
+    };
+    assert_eq!(
+        *first,
+        Err(Error::AmbiguousInput {
+            op_index: 5,
+            tensor: TensorId(0)
+        })
+    );
+    assert_eq!(
+        *sticky,
+        Err(Error::OccupiedOutput {
+            op_index: 8,
+            tensor: TensorId(4),
+            residency: at(GPU, 4)
+        })
+    );
+    let reused = reused.as_ref().unwrap();
+    assert_eq!(reused.required_inputs(), &[(TensorId(2), at(GPU, 3))]);
+    assert_eq!(reused.staged_outputs(), &[(TensorId(5), at(GPU, 4))]);
+    assert_eq!(
+        *rebound,
+        Err(Error::ReboundOutput {
+            op_index: 14,
+            tensor: TensorId(5)
+        })
+    );
+    let after = after.as_ref().unwrap();
+    assert_eq!(after.required_inputs(), &[(TensorId(3), at(CPU, 4))]);
+    assert_eq!(after.staged_outputs(), &[(TensorId(6), at(CPU, 6))]);
+}
+
+#[test]
+fn disjoint_roster_errors_precede_graph_validation_and_suffix_errors_reach_every_range() {
+    let (mut plan, region) = two_steps([1, 2, 3, 4], [0, 1], [2, 0]);
+    let roster = [
+        (region.start..region.start + 1, GPU),
+        (region.start + 1..region.end, GPU),
+    ];
+    assert!(plan
+        .check_disjoint_compute_regions(&roster)
+        .unwrap()
+        .results()
+        .iter()
+        .all(Result::is_ok));
+
+    let invalid_suffix = at(GPU, 9);
+    plan.ops.push(free(invalid_suffix));
+    assert!(plan
+        .check_disjoint_compute_regions(&[])
+        .unwrap()
+        .results()
+        .is_empty());
+    assert!(matches!(
+        plan.check_disjoint_compute_regions(&[(region.clone(), GPU), (0..1, GPU)]),
+        Err(ShapeError::NotMonotoneDisjoint { range_index: 1 })
+    ));
+    assert!(matches!(
+        plan.check_disjoint_compute_regions(&[(region.clone(), GPU), (region.clone(), GPU)]),
+        Err(ShapeError::NotMonotoneDisjoint { range_index: 1 })
+    ));
+    let reversed = Range { start: 5, end: 2 };
+    for invalid in [0..0, reversed, 1..usize::MAX] {
+        assert!(matches!(
+            plan.check_disjoint_compute_regions(&[(region.clone(), GPU), (invalid, GPU)]),
+            Err(ShapeError::InvalidRange { range_index: 1 })
+        ));
+    }
+
+    let expected = Err(Error::InvalidGraph(ComputeIrError::FreeUnallocated {
+        op_index: u32::try_from(region.end).unwrap(),
+        residency: invalid_suffix,
+    }));
+    let report = plan.check_disjoint_compute_regions(&roster).unwrap();
+    assert_eq!(report.results(), &[expected.clone(), expected]);
+}
+
+#[test]
+fn exhaustive_disjoint_breakpoints_match_the_single_region_contract() {
+    // Vary both ranges and both executor requests on schedules containing
+    // ambiguity, transfers, reusable allocation generations and rebindings.
+    for aliased_ingress in [false, true] {
+        let plan = mixed_disjoint_graph(aliased_ingress);
+        let end = plan.ops.len();
+        for a in 0..end {
+            for b in a + 1..end {
+                for c in b..end {
+                    for d in c + 1..=end {
+                        for (first, second) in [(CPU, CPU), (CPU, GPU), (GPU, CPU), (GPU, GPU)] {
+                            let roster = [(a..b, first), (c..d, second)];
+                            let report = plan.check_disjoint_compute_regions(&roster).unwrap();
+                            let expected = roster.each_ref().map(|(range, executor)| {
+                                plan.check_contiguous_compute_region(range.clone(), *executor)
+                            });
+                            assert_eq!(report.results(), expected, "{roster:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
