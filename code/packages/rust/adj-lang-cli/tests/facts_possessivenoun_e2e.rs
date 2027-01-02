@@ -51,7 +51,7 @@ fn possessive_noun_recall_binds_the_category_directly() {
         "dog's possessive is singular_possessive: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }
@@ -94,7 +94,7 @@ fn possessive_noun_abstains_honestly_on_an_untabled_word() {
     );
 }
 
-const POSSESSIVE_NOUN_PIN: &str = r#""bindings":{"Category":"singular_possessive"},"citations":[{"source":"I adjusted the dog’s collar.","locator":"https://www.grammarly.com/blog/parts-of-speech/possessive-nouns/","trust":"consensus""#;
+const POSSESSIVE_NOUN_PIN: &str = r#""bindings":{"Category":"singular_possessive"},"citations":[{"source":"I adjusted the dog’s collar.","locator":"https://www.grammarly.com/blog/parts-of-speech/possessive-nouns/","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn possessive_noun_citation_matches_its_page_glyph_for_glyph() {

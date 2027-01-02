@@ -98,7 +98,7 @@ fn a_column_is_made_of_both_a_stalactite_and_a_stalagmite() {
     );
     assert!(
         out.contains("nps.gov/subjects/caves/speleothems.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

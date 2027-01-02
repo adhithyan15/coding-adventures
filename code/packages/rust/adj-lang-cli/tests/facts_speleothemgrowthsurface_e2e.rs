@@ -96,7 +96,7 @@ fn speleothem_growth_surface_settles_the_classic_confusion() {
     // And the answer must not be a mnemonic -- it arrives with its source.
     assert!(
         out.contains("nps.gov/subjects/caves/speleothems.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

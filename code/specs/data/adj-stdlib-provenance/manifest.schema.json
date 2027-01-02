@@ -183,9 +183,14 @@
         "locator": { "type": ["string", "null"] },
         "quote": { "$ref": "#/$defs/formula_quote_identity" },
         "source": { "minLength": 1, "type": "string" },
-        "trust": { "enum": ["consensus", "authoritative", "empirical", "inferred", "unattributed"] }
+        "annotations": {
+          "additionalProperties": { "maxLength": 4096, "type": "string" },
+          "maxProperties": 32,
+          "minProperties": 1,
+          "type": "object"
+        }
       },
-      "required": ["corroborations", "locator", "quote", "source", "trust"],
+      "required": ["corroborations", "locator", "quote", "source"],
       "type": "object"
     },
     "formula_import": {

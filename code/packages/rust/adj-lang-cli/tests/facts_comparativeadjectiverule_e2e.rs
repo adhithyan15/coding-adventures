@@ -62,7 +62,7 @@ fn row_citation(rule: &str) -> String {
     let (_, _, kind, spans) = row(rule);
     if kind == "source" {
         format!(
-            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]",
+            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]",
             json(spans[0])
         )
     } else {
@@ -71,7 +71,7 @@ fn row_citation(rule: &str) -> String {
             .map(|s| format!("{{\"source\":\"{}\",\"locator\":\"{LOCATOR}\"}}", json(s)))
             .collect();
         format!(
-            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[{}]",
+            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[{}]",
             json(ENVELOPE),
             corr.join(",")
         )

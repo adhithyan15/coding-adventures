@@ -220,7 +220,7 @@ contributes 2.0 from bronchoscopy_finding(smooth_polypoid_mass) to next_step(sur
 % u4: histology of the smooth polypoid mass is unknown; the biopsy result moves
 % the diagnosis between carcinoid / benign / squamous / mucoepidermoid.
 uncertain { test(biopsy_neuroendocrine_carcinoid), test(biopsy_benign_hamartoma_or_lipoma), test(biopsy_squamous_cell_carcinoma), test(biopsy_mucoepidermoid_carcinoma) } for diagnosis(bronchial_carcinoid_tumor)
-  source "PMC1693761 (only histology adjudicates endobronchial mass identity)"
+  source "PMC1693761 (only histology adjudicates endobronchial mass identity)" trust authoritative
 
 % rationale: a neuroendocrine-positive biopsy confirms carcinoid; a benign or
 % squamous result resolves it the other way. Wire each test result so resolving
@@ -236,7 +236,7 @@ contributes 0.2 from test(biopsy_mucoepidermoid_carcinoma) to diagnosis(bronchia
 
 % u4-benign: benign-tumour conclusion also hinges on the biopsy.
 uncertain { test(biopsy_neuroendocrine_carcinoid), test(biopsy_benign_hamartoma_or_lipoma), test(biopsy_squamous_cell_carcinoma), test(biopsy_mucoepidermoid_carcinoma) } for diagnosis(benign_endobronchial_tumor_hamartoma_or_lipoma)
-  source "PMC4839844 (histology adjudicates benign vs malignant endobronchial mass)"
+  source "PMC4839844 (histology adjudicates benign vs malignant endobronchial mass)" trust authoritative
 contributes 9.0 from test(biopsy_benign_hamartoma_or_lipoma) to diagnosis(benign_endobronchial_tumor_hamartoma_or_lipoma)
   source "PMC4839844 (benign histology confirms hamartoma/lipoma)" trust authoritative
 contributes 0.1 from test(biopsy_neuroendocrine_carcinoid) to diagnosis(benign_endobronchial_tumor_hamartoma_or_lipoma)

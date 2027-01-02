@@ -50,7 +50,7 @@ fn space_rock_stage_recall_binds_the_description_directly() {
         "meteor means called_a_fireball_or_shooting_star_when_it_burns_up_in_the_atmosphere: {out}"
     );
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }
@@ -93,7 +93,7 @@ fn space_rock_stage_abstains_honestly_on_an_untabled_term() {
     );
 }
 
-const SRS_PIN: &str = r#""bindings":{"D":"called_a_fireball_or_shooting_star_when_it_burns_up_in_the_atmosphere"},"citations":[{"source":"When a meteoroid survives a trip through the atmosphere and hits the ground, it’s called a meteorite.","locator":"https://science.nasa.gov/solar-system/meteors-meteorites/","trust":"authoritative""#;
+const SRS_PIN: &str = r#""bindings":{"D":"called_a_fireball_or_shooting_star_when_it_burns_up_in_the_atmosphere"},"citations":[{"source":"When a meteoroid survives a trip through the atmosphere and hits the ground, it’s called a meteorite.","locator":"https://science.nasa.gov/solar-system/meteors-meteorites/","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn space_rock_stage_source_keeps_the_pages_curly_apostrophe() {

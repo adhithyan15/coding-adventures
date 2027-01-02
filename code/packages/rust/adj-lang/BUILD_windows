@@ -1,5 +1,5 @@
 # needs-toolchain: python
-cargo test --locked -q -p adj-lang --lib --test formula_source_map
+cargo test --locked -q -p adj-lang --lib --test formula_source_map --test annotations
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check adj-lang
 REM CI-S16 at package level (issue #21974): see BUILD.
 python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/adj-lang

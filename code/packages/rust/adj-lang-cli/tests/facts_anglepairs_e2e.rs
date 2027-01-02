@@ -73,7 +73,7 @@ fn geometry_angle_pairs_recall_binds_condition_with_citation_and_abstains_on_sin
     );
     // The complementary answer carries the OpenStax / LibreTexts citation + trust.
     assert!(
-        out.contains("libretexts.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation with trust tier: {out}"
     );
     // `acute` is a single-angle TYPE (geometry/angle-types), NOT a pair

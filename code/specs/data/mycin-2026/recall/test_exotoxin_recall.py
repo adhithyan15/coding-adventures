@@ -93,7 +93,7 @@ def test_engine_binds_every_mechanism_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {mechanism}, f"{toxin}: bound {set(bound)} != {{{mechanism}}}"
         cite = bound[mechanism]
-        assert cite.get("trust") == "authoritative", f"{toxin}/{mechanism} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{toxin}/{mechanism} not authoritative"
         assert cite.get("source"), f"{toxin}/{mechanism} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

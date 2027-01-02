@@ -48,7 +48,8 @@ fn nutrition_food_groups_recall_binds_group_with_citation() {
     assert!(out.contains("\"Group\":\"protein\""), "chicken → protein: {out}");
     // The answer carries the USDA MyPlate citation as its proof.
     assert!(
-        out.contains("myplate.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("myplate.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A rock is not a food — honest abstention, never a fabricated group.

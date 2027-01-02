@@ -82,7 +82,8 @@ fn geometry_quadrilateral_types_recall_binds_property_with_citation() {
     // The answer carries the Wolfram MathWorld citation as its proof, at the
     // `authoritative` trust tier for a primary mathematics reference.
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A triangle has three sides, not four — it is not a quadrilateral, so a
@@ -90,9 +91,9 @@ fn geometry_quadrilateral_types_recall_binds_property_with_citation() {
     assert!(out.contains("\"abstained\":true"), "triangle abstains: {out}");
 }
 
-const RECT_PIN: &str = r#""bindings":{"Shape":"rectangle"},"citations":[{"source":"a geometric figure consisting of a convex quadrilateral with sides of equal length that are positioned at right angles to each other as illustrated above. In other words, a square is a regular polygon with four sides.","locator":"https://mathworld.wolfram.com/Square.html","trust":"authoritative","corroborations":[{"source":"A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles.","locator":"https://mathworld.wolfram.com/Rectangle.html""#;
+const RECT_PIN: &str = r#""bindings":{"Shape":"rectangle"},"citations":[{"source":"a geometric figure consisting of a convex quadrilateral with sides of equal length that are positioned at right angles to each other as illustrated above. In other words, a square is a regular polygon with four sides.","locator":"https://mathworld.wolfram.com/Square.html","annotations":{"trust":"authoritative"},"corroborations":[{"source":"A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles.","locator":"https://mathworld.wolfram.com/Rectangle.html""#;
 
-const TRAP_PIN: &str = r#""bindings":{"Property":"two_sides_parallel"},"citations":[{"source":"a geometric figure consisting of a convex quadrilateral with sides of equal length that are positioned at right angles to each other as illustrated above. In other words, a square is a regular polygon with four sides.","locator":"https://mathworld.wolfram.com/Square.html","trust":"authoritative","corroborations":[{"source":"A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles.","locator":"https://mathworld.wolfram.com/Rectangle.html"},{"source":"A rhombus is a quadrilateral with both pairs of opposite sides parallel and all sides the same length, i.e., an equilateral parallelogram.","locator":"https://mathworld.wolfram.com/Rhombus.html"},{"source":"A parallelogram is a quadrilateral with opposite sides parallel (and therefore opposite angles equal).","locator":"https://mathworld.wolfram.com/Parallelogram.html"},{"source":"A trapezoid is a quadrilateral with two sides parallel.","locator":"https://mathworld.wolfram.com/Trapezoid.html""#;
+const TRAP_PIN: &str = r#""bindings":{"Property":"two_sides_parallel"},"citations":[{"source":"a geometric figure consisting of a convex quadrilateral with sides of equal length that are positioned at right angles to each other as illustrated above. In other words, a square is a regular polygon with four sides.","locator":"https://mathworld.wolfram.com/Square.html","annotations":{"trust":"authoritative"},"corroborations":[{"source":"A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles.","locator":"https://mathworld.wolfram.com/Rectangle.html"},{"source":"A rhombus is a quadrilateral with both pairs of opposite sides parallel and all sides the same length, i.e., an equilateral parallelogram.","locator":"https://mathworld.wolfram.com/Rhombus.html"},{"source":"A parallelogram is a quadrilateral with opposite sides parallel (and therefore opposite angles equal).","locator":"https://mathworld.wolfram.com/Parallelogram.html"},{"source":"A trapezoid is a quadrilateral with two sides parallel.","locator":"https://mathworld.wolfram.com/Trapezoid.html""#;
 
 #[test]
 fn quadrilateral_rectangle_answer_carries_its_mathworld_corroboration_intact() {
@@ -151,7 +152,7 @@ fn quadrilateral_trapezoid_answer_carries_all_four_corroborations_in_order() {
     );
 }
 
-const QUADRILATERAL_TYPES_PIN: &str = r#""bindings":{"Property":"equal_sides_at_right_angles"},"citations":[{"source":"a geometric figure consisting of a convex quadrilateral with sides of equal length that are positioned at right angles to each other as illustrated above. In other words, a square is a regular polygon with four sides.","locator":"https://mathworld.wolfram.com/Square.html","trust":"authoritative""#;
+const QUADRILATERAL_TYPES_PIN: &str = r#""bindings":{"Property":"equal_sides_at_right_angles"},"citations":[{"source":"a geometric figure consisting of a convex quadrilateral with sides of equal length that are positioned at right angles to each other as illustrated above. In other words, a square is a regular polygon with four sides.","locator":"https://mathworld.wolfram.com/Square.html","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn quadrilateral_property_square_citation_is_a_contiguous_page_span() {

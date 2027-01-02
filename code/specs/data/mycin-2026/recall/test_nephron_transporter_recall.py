@@ -96,7 +96,7 @@ def test_engine_binds_every_transporter_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == transporters, f"{segment}: bound {set(bound)} != {transporters}"
         for transporter, cite in bound.items():
-            assert cite.get("trust") == "authoritative", f"{segment}/{transporter} not authoritative"
+            assert cite["annotations"]["trust"] == "authoritative", f"{segment}/{transporter} not authoritative"
             assert cite.get("source"), f"{segment}/{transporter} has no source span"
             assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

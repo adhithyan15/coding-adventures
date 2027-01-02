@@ -56,7 +56,8 @@ fn anatomy_lung_lobes_recall_binds_count_with_citation() {
     );
     // The answer carries the NCI SEER Training citation as its proof.
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The trachea is not a lung — honest abstention, never a fabricated count.

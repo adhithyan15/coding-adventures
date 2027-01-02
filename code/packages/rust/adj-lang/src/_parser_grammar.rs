@@ -904,6 +904,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"trust_annotation"#.to_string() },
                 GrammarElement::RuleReference { name: r#"cites_annotation"#.to_string() },
                 GrammarElement::RuleReference { name: r#"quote_annotation"#.to_string() },
+                GrammarElement::RuleReference { name: r#"meta_annotation"#.to_string() },
             ] },
             line_number: 564,
         },
@@ -924,14 +925,6 @@ pub fn parser_grammar() -> ParserGrammar {
             line_number: 572,
         },
         GrammarRule {
-            name: r#"trust_annotation"#.to_string(),
-            body: GrammarElement::Sequence { elements: vec![
-                GrammarElement::Literal { value: r#"trust"#.to_string() },
-                GrammarElement::RuleReference { name: r#"trust_tier"#.to_string() },
-            ] },
-            line_number: 573,
-        },
-        GrammarRule {
             name: r#"cites_annotation"#.to_string(),
             body: GrammarElement::Sequence { elements: vec![
                 GrammarElement::Literal { value: r#"cites"#.to_string() },
@@ -939,7 +932,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Literal { value: r#"locator"#.to_string() },
                 GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
             ] },
-            line_number: 574,
+            line_number: 573,
         },
         GrammarRule {
             name: r#"quote_annotation"#.to_string(),
@@ -951,18 +944,69 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Literal { value: r#"snapshot"#.to_string() },
                 GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
             ] },
-            line_number: 582,
+            line_number: 581,
         },
         GrammarRule {
-            name: r#"trust_tier"#.to_string(),
-            body: GrammarElement::Alternation { choices: vec![
-                GrammarElement::Literal { value: r#"consensus"#.to_string() },
-                GrammarElement::Literal { value: r#"authoritative"#.to_string() },
-                GrammarElement::Literal { value: r#"empirical"#.to_string() },
-                GrammarElement::Literal { value: r#"inferred"#.to_string() },
-                GrammarElement::Literal { value: r#"unattributed"#.to_string() },
+            name: r#"trust_annotation"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::Literal { value: r#"trust"#.to_string() },
+                GrammarElement::TokenReference { name: r#"IDENT"#.to_string() },
             ] },
-            line_number: 584,
+            line_number: 599,
+        },
+        GrammarRule {
+            name: r#"meta_annotation"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::TokenReference { name: r#"AT"#.to_string() },
+                GrammarElement::RuleReference { name: r#"annotation_key"#.to_string() },
+                GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"LPAREN"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"annotation_value"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
+                    ] }) },
+            ] },
+            line_number: 601,
+        },
+        GrammarRule {
+            name: r#"annotation_key"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::RuleReference { name: r#"annotation_word"#.to_string() },
+                GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"DCOLON"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"annotation_word"#.to_string() },
+                    ] }) },
+            ] },
+            line_number: 602,
+        },
+        GrammarRule {
+            name: r#"annotation_value"#.to_string(),
+            body: GrammarElement::Alternation { choices: vec![
+                GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
+                GrammarElement::TokenReference { name: r#"NUMBER"#.to_string() },
+                GrammarElement::RuleReference { name: r#"annotation_word"#.to_string() },
+            ] },
+            line_number: 603,
+        },
+        GrammarRule {
+            name: r#"annotation_word"#.to_string(),
+            body: GrammarElement::Alternation { choices: vec![
+                GrammarElement::TokenReference { name: r#"IDENT"#.to_string() },
+                GrammarElement::Literal { value: r#"prior"#.to_string() },
+                GrammarElement::Literal { value: r#"for"#.to_string() },
+                GrammarElement::Literal { value: r#"contributes"#.to_string() },
+                GrammarElement::Literal { value: r#"from"#.to_string() },
+                GrammarElement::Literal { value: r#"to"#.to_string() },
+                GrammarElement::Literal { value: r#"interacts"#.to_string() },
+                GrammarElement::Literal { value: r#"when"#.to_string() },
+                GrammarElement::Literal { value: r#"and"#.to_string() },
+                GrammarElement::Literal { value: r#"observe"#.to_string() },
+                GrammarElement::Literal { value: r#"uncertain"#.to_string() },
+                GrammarElement::Literal { value: r#"source"#.to_string() },
+                GrammarElement::Literal { value: r#"trust"#.to_string() },
+                GrammarElement::Literal { value: r#"locator"#.to_string() },
+                GrammarElement::Literal { value: r#"cites"#.to_string() },
+            ] },
+            line_number: 604,
         },
         GrammarRule {
             name: r#"term"#.to_string(),
@@ -986,7 +1030,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] }) },
             ] },
-            line_number: 606,
+            line_number: 625,
         },
     ],
         version: 1,

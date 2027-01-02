@@ -57,7 +57,7 @@ fn biology_animal_diets_recall_binds_food_with_citation() {
     );
     // The answer carries the U.S. National Park Service citation (locator + trust).
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A detritivore is not one of the three diet categories the source defines —

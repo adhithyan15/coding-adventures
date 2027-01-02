@@ -93,7 +93,7 @@ def test_engine_binds_every_territory_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {territory}, f"{artery}: bound {set(bound)} != {{{territory}}}"
         cite = bound[territory]
-        assert cite.get("trust") == "authoritative", f"{artery}/{territory} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{artery}/{territory} not authoritative"
         assert cite.get("source"), f"{artery}/{territory} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

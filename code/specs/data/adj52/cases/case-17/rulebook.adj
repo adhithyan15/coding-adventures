@@ -211,8 +211,8 @@ contributes 0.3 from course(refractory_to_gastroparesis_treatment) to next_step(
 
 % u_metabolic: the unexplained metabolic disturbance / unifying diagnosis hinges on MNGIE biochemistry (plasma nucleosides + TP activity) and the brain MRI; resolving them adjudicates MNGIE vs the rest.
 uncertain { plasma_nucleosides(thymidine_deoxyuridine_markedly_elevated), plasma_nucleosides(normal), brain_mri(diffuse_leukoencephalopathy) } for unifying_diagnosis(mngie)
-  source "Pacitti PMC6053673 2018 (plasma nucleosides / TP activity + brain MRI adjudicate MNGIE)"
+  source "Pacitti PMC6053673 2018 (plasma nucleosides / TP activity + brain MRI adjudicate MNGIE)" trust authoritative
 
 % the same MNGIE biochemistry, if NORMAL, re-favours a primary idiopathic gut dysmotility as the residual diagnosis of exclusion.
 uncertain { plasma_nucleosides(normal) } for unifying_diagnosis(primary_idiopathic_gut_dysmotility)
-  source "Basilisco, Neurogastroenterol Motil 2024 (idiopathic CIPO is what remains once MNGIE biochemistry is normal)"
+  source "Basilisco, Neurogastroenterol Motil 2024 (idiopathic CIPO is what remains once MNGIE biochemistry is normal)" trust authoritative

@@ -91,7 +91,7 @@ fn biology_flower_parts_recall_binds_function_with_citation() {
     // row to the sentence that states it.
     assert!(
         out.contains("web.extension.illinois.edu")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries a citation on the cited page, at the authoritative tier: {out}"
     );
     // Since #14986 these answers carry FOUR different sentences, not one.
@@ -148,7 +148,7 @@ fn assert_part(tag: &str, part: &str, function: &str, span: &str) {
     // envelope's is caught by the `PAGE` needle below.
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{PAGE}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{PAGE}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{part} is warranted by the sentence that states its function: {out}"
     );

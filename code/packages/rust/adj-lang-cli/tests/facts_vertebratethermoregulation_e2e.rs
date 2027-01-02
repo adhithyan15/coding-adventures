@@ -55,7 +55,7 @@ fn vertebrate_thermoregulation_recalls_bird_as_endothermic_with_citation() {
         "bird should recall as endothermic: {out}"
     );
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

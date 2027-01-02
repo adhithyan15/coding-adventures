@@ -78,21 +78,17 @@ fn an_inference_referencing_an_unknown_premise_is_a_compile_error() {
 }
 
 #[test]
-fn a_premise_with_an_unknown_kind_is_a_compile_error() {
-    // `assumed` is not one of extracted | imported | inferred.
-    let src = "argument bad_kind {\n\
+fn a_premise_with_any_kind_word_is_carried_not_judged() {
+    // ADJ-ANNOTATIONS: the `: kind` slot is the author's own word. The
+    // language keeps it as the annotation `kind` and attaches no meaning, so
+    // `assumed` compiles and the program answers like any other.
+    let src = "argument any_kind {\n\
         premise p1 : assumed a(x) source \"a\" trust authoritative\n\
     }\n\
     ? a(x)\n";
-    let (_ok, out) = run(src, "badkind");
-    assert!(
-        out.contains("ArgUnknownPremiseKind") && out.contains("assumed"),
-        "an unknown premise kind must be a named compile error:\n{out}"
-    );
-    assert!(
-        !out.contains("\"answers\""),
-        "and no answer may be produced for a program that failed to compile:\n{out}"
-    );
+    let (ok, out) = run(src, "anykind");
+    assert!(ok, "an arbitrary premise kind must compile:\n{out}");
+    assert!(!out.contains("ArgUnknownPremiseKind"), "{out}");
 }
 
 #[test]

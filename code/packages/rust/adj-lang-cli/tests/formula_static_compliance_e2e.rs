@@ -74,7 +74,8 @@ fn imports_static_compliance_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -106,7 +107,8 @@ fn computes_tidal_volume_from_compliance_with_citation() {
         "tidal_volume(50, 20, 10) = 500: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "tidal_volume carries its cited provenance: {s}"
     );
 }
@@ -139,7 +141,8 @@ fn computes_plateau_pressure_from_compliance_with_citation() {
         "plateau_pressure(50, 500, 10) = 20: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "plateau_pressure carries its cited provenance: {s}"
     );
 }

@@ -74,7 +74,8 @@ fn imports_apri_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -106,7 +107,8 @@ fn computes_ast_from_apri_with_citation() {
         "ast(2, 40, 100) = 80: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "ast carries its cited provenance: {s}"
     );
 }
@@ -139,7 +141,8 @@ fn computes_platelet_count_from_apri_with_citation() {
         "platelet_count(2, 80, 40) = 100: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "platelet_count carries its cited provenance: {s}"
     );
 }

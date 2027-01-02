@@ -56,7 +56,7 @@ fn respiratory_part_alt_name_recalls_forward_with_citation() {
     );
     // STRENGTHENED. This arm used to read
     //     out.contains("training.seer.cancer.gov")
-    //         && out.contains("\"trust\":\"authoritative\"")
+    //         && out.contains("\"annotations\":{\"trust\":\"authoritative\"}")
     // which is satisfied by the host and the tier appearing ANYWHERE in the
     // output, in two unrelated places. It could not bind them to each other or
     // to a source -- and before the RS-5e conversion it was satisfied just as
@@ -78,9 +78,9 @@ fn respiratory_part_alt_name_recalls_forward_with_citation() {
 /// sentence occurs x1 on larynx.html and x0 on bronchi.html; the alveoli
 /// sentence occurs x1 on bronchi.html and x0 on larynx.html; both score x0
 /// against a real 404 control on the same host.
-const TRACHEA_CITATION: &str = r#""source":"The trachea, commonly called the windpipe, is the main airway to the lungs.","locator":"https://training.seer.cancer.gov/anatomy/respiratory/passages/larynx.html","trust":"authoritative","corroborations":[]"#;
+const TRACHEA_CITATION: &str = r#""source":"The trachea, commonly called the windpipe, is the main airway to the lungs.","locator":"https://training.seer.cancer.gov/anatomy/respiratory/passages/larynx.html","annotations":{"trust":"authoritative"},"corroborations":[]"#;
 
-const ALVEOLI_CITATION: &str = r#""source":"The bronchi branch into smaller and smaller passageways until they terminate in tiny air sacs called alveoli.","locator":"https://training.seer.cancer.gov/anatomy/respiratory/passages/bronchi.html","trust":"authoritative","corroborations":[]"#;
+const ALVEOLI_CITATION: &str = r#""source":"The bronchi branch into smaller and smaller passageways until they terminate in tiny air sacs called alveoli.","locator":"https://training.seer.cancer.gov/anatomy/respiratory/passages/bronchi.html","annotations":{"trust":"authoritative"},"corroborations":[]"#;
 
 /// The trachea sentence ALONE, without its locator or tier.
 ///

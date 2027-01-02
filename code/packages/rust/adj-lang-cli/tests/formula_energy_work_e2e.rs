@@ -60,7 +60,7 @@ fn imports_energy_work_library_and_computes_both_laws_forward() {
         "kinetic_energy(2, 3) = 9: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("grc.nasa.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("grc.nasa.gov"),
         "work carries its NASA provenance: {s}"
     );
     assert!(
@@ -97,7 +97,7 @@ fn solves_for_force_from_work_with_the_same_citation() {
         "force_from_work(30, 3) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("grc.nasa.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("grc.nasa.gov"),
         "carries the same NASA citation as the forward work formula: {s}"
     );
 }
@@ -124,7 +124,7 @@ fn solves_for_distance_from_work_with_the_same_citation() {
         "distance_from_work(30, 10) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("grc.nasa.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("grc.nasa.gov"),
         "carries the same NASA citation as the forward work formula: {s}"
     );
 }
@@ -159,7 +159,8 @@ fn solves_for_mass_from_kinetic_energy_with_the_same_citation() {
         "mass_from_kinetic_energy(9, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("hyperphysics.gsu.edu"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("hyperphysics.gsu.edu"),
         "carries the same HyperPhysics citation as the forward kinetic_energy formula: {s}"
     );
 }

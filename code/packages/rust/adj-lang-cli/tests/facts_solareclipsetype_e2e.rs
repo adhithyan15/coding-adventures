@@ -82,7 +82,7 @@ fn solar_eclipse_type_recall_binds_the_description_directly() {
         out.contains("\"D\":\"completely_blocking_the_face_of_the_sun\""),
         "total_solar_eclipse means completely_blocking_the_face_of_the_sun: {out}"
     );
-    // This was `contains("nasa.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("nasa.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any NASA citation satisfies and which constrains no sentence text.
     // The whole-array needle above is what pins the sentence now.
     assert!(
@@ -159,7 +159,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

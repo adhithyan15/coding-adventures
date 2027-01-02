@@ -60,7 +60,7 @@ fn separate_result_take_from_composes_arithmetic_difference() {
         "separate_result(8, 3) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Subtraction.html"),
         "carries the MathWorld Subtraction citation: {s}"
     );
@@ -98,7 +98,7 @@ fn compare_difference_composes_arithmetic_difference() {
         "compare_difference(7, 4) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Difference.html"),
         "carries the MathWorld Difference citation: {s}"
     );

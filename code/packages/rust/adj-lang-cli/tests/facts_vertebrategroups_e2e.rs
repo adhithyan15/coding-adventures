@@ -69,7 +69,7 @@ fn biology_vertebrate_groups_recall_binds_trait_with_citation() {
     // The answer carries the NPS "Vertebrate Grab Bag" citation as its proof, at
     // the `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // An insect is an invertebrate, not one of the five vertebrate classes —

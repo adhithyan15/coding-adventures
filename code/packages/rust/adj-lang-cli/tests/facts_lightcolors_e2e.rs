@@ -59,14 +59,15 @@ fn physics_light_colors_recall_binds_combined_color_with_citation() {
     );
     // The answer carries the HyperPhysics locator + trust tier as its proof.
     assert!(
-        out.contains("hyperphysics.gsu.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("hyperphysics.gsu.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Yellow is a SECONDARY color of light — honest abstention, never a fabricated answer.
     assert!(out.contains("\"abstained\":true"), "yellow abstains: {out}");
 }
 
-const LC_PIN: &str = r#""bindings":{"Makes":"white"},"citations":[{"source":"The commonly used additive primary colors are red, green and blue, and if you overlap all three in effectively equal mixture, you get white light as shown at the center.","locator":"http://hyperphysics.gsu.edu/hbase/vision/addcol.html","trust":"authoritative","corroborations":[{"source":"the standard additive primary colors are red, green and blue.","locator":"http://hyperphysics.gsu.edu/hbase/vision/pricol2.html""#;
+const LC_PIN: &str = r#""bindings":{"Makes":"white"},"citations":[{"source":"The commonly used additive primary colors are red, green and blue, and if you overlap all three in effectively equal mixture, you get white light as shown at the center.","locator":"http://hyperphysics.gsu.edu/hbase/vision/addcol.html","annotations":{"trust":"authoritative"},"corroborations":[{"source":"the standard additive primary colors are red, green and blue.","locator":"http://hyperphysics.gsu.edu/hbase/vision/pricol2.html""#;
 
 #[test]
 fn light_colors_answer_carries_the_second_hyperphysics_span() {

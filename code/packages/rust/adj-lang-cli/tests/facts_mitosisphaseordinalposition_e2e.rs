@@ -119,7 +119,7 @@ fn anaphase_derives_third_with_dual_citations() {
     // SHOULD make someone re-read the provenance assertions.
     assert!(
         out.contains(
-            "\"source\":\"The four phases of mitosis are\",\"locator\":\"https://training.seer.cancer.gov/disease/cancer/biology/cycle.html\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"The four phases of mitosis are\",\"locator\":\"https://training.seer.cancer.gov/disease/cancer/biology/cycle.html\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "the SEER citation is the page's own contiguous lead-in, with its locator: {out}"
     );

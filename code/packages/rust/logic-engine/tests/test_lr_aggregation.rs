@@ -7,7 +7,7 @@ use logic_core::{atom, compound};
 use logic_engine::{
     counterfactual, search, source_disagreements, BodyLiteral, ContributionClause, Fact,
     JointContributionClause, KnowledgeBase, LrAggregateWarning, PriorClause, Provenance, Rule,
-    SearchMode, SearchResult, TrustTier, UncertaintyMarker,
+    SearchMode, SearchResult, UncertaintyMarker,
 };
 
 fn approx_eq(a: f64, b: f64, tol: f64) -> bool {
@@ -390,7 +390,8 @@ fn provenance_is_recoverable_from_kb_after_aggregation() {
             1.5,
         )
         .with_provenance(
-            Provenance::empirical("HEART Score; Six AJ et al., Neth Heart J 2008;16(6):191-6")
+            Provenance::cited("HEART Score; Six AJ et al., Neth Heart J 2008;16(6):191-6")
+                .with_annotation("trust", "empirical")
                 .with_locator("Table 2"),
         ),
     );
@@ -410,7 +411,7 @@ fn provenance_is_recoverable_from_kb_after_aggregation() {
             DerivationOrigin::FromPrior { clause_id, .. } => {
                 assert_eq!(*clause_id, prior_id);
                 let p = kb.prior_for(&atom("acs")).unwrap();
-                assert_eq!(p.provenance.trust_tier, TrustTier::Authoritative);
+                assert!(p.provenance.annotations.is_empty());
                 assert_eq!(
                     p.provenance.source,
                     "Pope JH et al., NEJM 1995;342(16):1163-70"
@@ -420,7 +421,7 @@ fn provenance_is_recoverable_from_kb_after_aggregation() {
                 assert_eq!(*clause_id, contrib_id);
                 let contribs = kb.contributions_for(&atom("acs"));
                 let c = contribs.iter().find(|c| c.id == contrib_id).unwrap();
-                assert_eq!(c.provenance.trust_tier, TrustTier::Empirical);
+                assert_eq!(c.provenance.annotations["trust"], "empirical");
                 assert!(c.provenance.source.contains("HEART"));
                 assert_eq!(c.provenance.locator.as_deref(), Some("Table 2"));
             }
@@ -440,7 +441,7 @@ fn unattributed_provenance_is_the_default() {
         .unwrap();
     let prior = kb.prior_for(&atom("acs")).unwrap();
     assert_eq!(prior.provenance, Provenance::unattributed());
-    assert_eq!(prior.provenance.trust_tier, TrustTier::Unattributed);
+    assert!(prior.provenance.source.is_empty());
 }
 
 #[test]

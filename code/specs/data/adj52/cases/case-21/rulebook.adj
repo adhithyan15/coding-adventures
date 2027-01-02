@@ -203,7 +203,7 @@ contributes 30.0 from metanephrines(elevated) to diagnosis(bladder_paraganglioma
 contributes 0.1 from metanephrines(normal) to diagnosis(bladder_paraganglioma)
   source "Testing.com plasma free metanephrines (normal metanephrines make PGL extremely unlikely)" trust authoritative
 uncertain { metanephrines(elevated), metanephrines(normal) } for diagnosis(bladder_paraganglioma)
-  source "Mayo PMET; CAP Testing module (fractionated metanephrines not yet measured; decisive confirmatory test)"
+  source "Mayo PMET; CAP Testing module (fractionated metanephrines not yet measured; decisive confirmatory test)" trust authoritative
 
 % u-histology: resection histopathology / immunostains (chromogranin, synaptophysin,
 % S100 sustentacular) have not yet been reported; PGL histology confirms and
@@ -213,4 +213,4 @@ contributes 25.0 from histology(chromaffin_paraganglioma) to diagnosis(bladder_p
 contributes 0.1 from histology(urothelial_carcinoma) to diagnosis(bladder_paraganglioma)
   source "PMC6874976 (urothelial-carcinoma histology excludes paraganglioma)" trust authoritative
 uncertain { histology(chromaffin_paraganglioma), histology(urothelial_carcinoma) } for diagnosis(bladder_paraganglioma)
-  source "PMC6874976 (definitive immunohistochemistry not yet reported; resection histology is confirmatory)"
+  source "PMC6874976 (definitive immunohistochemistry not yet reported; resection histology is confirmatory)" trust authoritative

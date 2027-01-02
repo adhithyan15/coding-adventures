@@ -55,7 +55,7 @@ fn greek_alphabet_standardization_recalls_forward_with_citation() {
         "the Euclidean alphabet became standard by the 4th century BC: {out}"
     );
     assert!(
-        out.contains("wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

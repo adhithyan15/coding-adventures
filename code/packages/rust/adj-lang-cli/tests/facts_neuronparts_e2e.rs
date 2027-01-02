@@ -56,7 +56,7 @@ fn biology_neuron_parts_recall_binds_function_with_citation() {
     // The answer carries the NIH / NCBI Bookshelf (.gov) citation as its proof.
     assert!(
         out.contains("ncbi.nlm.nih.gov/books/NBK441977/")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // "synapse" is the gap between neurons, not a part of the neuron itself —

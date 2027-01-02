@@ -69,7 +69,8 @@ fn farm_animal_product_texture_recalls_rabbit_wool_with_citation() {
         "rabbit wool is soft: {out}"
     );
     assert!(
-        out.contains("cfsph.iastate.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("cfsph.iastate.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the CFSPH citation: {out}"
     );
 }

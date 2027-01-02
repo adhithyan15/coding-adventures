@@ -70,7 +70,7 @@ fn physics_circuit_parts_recall_binds_role_with_citation() {
         "carries_current → wire (reverse recall): {out}"
     );
     // ONE CONTIGUOUS SPAN, WHOLE LOCATOR INCLUDED. This was
-    // `contains("k12maker.mit.edu") && contains("\"trust\":\"consensus\"")`,
+    // `contains("k12maker.mit.edu") && contains("\"annotations\":{\"trust\":\"consensus\"}")`,
     // and that pair is why two separate defects moved nothing it could see:
     // the table went from ONE envelope span warranting all seven rows to
     // seven row spans, and the locator went from a filename that NEVER
@@ -78,7 +78,7 @@ fn physics_circuit_parts_recall_binds_role_with_citation() {
     // substring of both addresses. Two loose needles, the #15139 shape.
     assert!(
         out.contains(
-            "\"source\":\"Battery: A device that converts chemical energy into electrical energy and provides direct current (DC) power.\",\"locator\":\"https://web.archive.org/web/20221117212630if_/https://k12maker.mit.edu/uploads/9/7/5/8/97583140/circuit_components.pdf\",\"trust\":\"consensus\""
+            "\"source\":\"Battery: A device that converts chemical energy into electrical energy and provides direct current (DC) power.\",\"locator\":\"https://web.archive.org/web/20221117212630if_/https://k12maker.mit.edu/uploads/9/7/5/8/97583140/circuit_components.pdf\",\"annotations\":{\"trust\":\"consensus\"}"
         ),
         "the battery row's whole warrant, contiguous: {out}"
     );
@@ -144,7 +144,7 @@ fn every_part_is_warranted_by_its_own_definition() {
         );
         assert!(
             out.contains(&format!(
-                "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\""
+                "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}}"
             )),
             "{part}'s warrant is its own definition, whole: {out}"
         );

@@ -58,7 +58,8 @@ fn biology_blood_groups_recall_binds_antigen_with_citation() {
     );
     // The answer carries the NCBI Bookshelf citation as its proof.
     assert!(
-        out.contains("ncbi.nlm.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ncbi.nlm.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // An Rh label is not an ABO phenotype — honest abstention, never a fabricated antigen.

@@ -88,7 +88,7 @@ fn zone_water_table_position_places_the_zone_of_aeration_above_the_water_table()
     );
     assert!(
         out.contains("nps.gov/subjects/caves/speleothems.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

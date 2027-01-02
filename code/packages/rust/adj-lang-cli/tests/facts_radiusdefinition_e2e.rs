@@ -60,7 +60,8 @@ fn radius_definition_recalls_both_with_citation() {
         "sphere's radius definition is center_to_surface: {out}"
     );
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld citation: {out}"
     );
 }

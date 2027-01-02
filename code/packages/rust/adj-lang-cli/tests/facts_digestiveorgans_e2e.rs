@@ -67,7 +67,7 @@ fn anatomy_digestive_organs_recall_binds_function_with_citation() {
     // authoritative trust.
     assert!(
         (out.contains("seer.cancer.gov") || out.contains("niddk.nih.gov"))
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The heart is a circulatory organ, not a digestive one — honest abstention,

@@ -56,7 +56,8 @@ fn muscle_body_aspect_recalls_forward_with_citation() {
         "the sartorius is on the anterior aspect: {out}"
     );
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("en.wikipedia.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }
@@ -99,7 +100,7 @@ fn muscle_body_aspect_abstains_honestly_on_quadriceps() {
     );
 }
 
-const MBA_PIN: &str = r#""bindings":{"Aspect":"anterior"},"citations":[{"source":"The rectus abdominis, (Latin: straight abdominal) also known as the \"abdominal muscle\" or simply better known as the \"abs\", and sometimes informally referred to as the \"six-pack\", is a pair of segmented skeletal muscle on the ventral aspect of a person's abdomen.","locator":"https://en.wikipedia.org/wiki/Rectus_abdominis_muscle","trust":"consensus""#;
+const MBA_PIN: &str = r#""bindings":{"Aspect":"anterior"},"citations":[{"source":"The rectus abdominis, (Latin: straight abdominal) also known as the \"abdominal muscle\" or simply better known as the \"abs\", and sometimes informally referred to as the \"six-pack\", is a pair of segmented skeletal muscle on the ventral aspect of a person's abdomen.","locator":"https://en.wikipedia.org/wiki/Rectus_abdominis_muscle","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn muscle_body_aspect_source_is_the_pages_unelided_sentence() {
@@ -124,7 +125,7 @@ fn muscle_body_aspect_source_is_the_pages_unelided_sentence() {
     //
     // The source is now the page's unelided sentence. Nothing previously
     // pinned this text: the existing assertions check only
-    // `contains("en.wikipedia.org")` and `contains("\"trust\":\"consensus\"")`,
+    // `contains("en.wikipedia.org")` and `contains("\"annotations\":{\"trust\":\"consensus\"}")`,
     // two bare scans that pass equally well against the damaged form. This
     // pin binds the answer to the actual sentence so the repair cannot
     // silently regress.

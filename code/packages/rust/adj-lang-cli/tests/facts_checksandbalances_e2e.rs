@@ -82,7 +82,7 @@ fn checks_and_balances_binds_both_presidential_checks_with_citations() {
     // The answer carries the USA.gov citation as proof.
     assert!(
         out.contains("usa.gov/branches-of-government")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USA.gov citation: {out}"
     );
 }

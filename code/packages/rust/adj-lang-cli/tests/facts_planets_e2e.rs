@@ -48,7 +48,8 @@ fn astronomy_planets_recall_binds_order_forward_and_reverse() {
     assert!(out.contains("\"Planet\":\"mercury\""), "order 1 → mercury: {out}");
     // The answer carries the NASA citation as its proof.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
     // Pluto (a dwarf planet) is not a row — honest abstention, no fabricated order.
@@ -83,7 +84,7 @@ fn assert_planet_row(tag: &str, planet: &str, order: &str, span: &str, tier: &st
     assert!(out.contains(&format!("\"N\":\"{order}\"")), "{planet} -> {order}: {out}");
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"{tier}\""
+            "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"{tier}\"}}"
         )),
         "{planet} carries the page's own sentence for it, at tier {tier}: {out}"
     );
@@ -160,7 +161,7 @@ fn astronomy_planets_mercury_is_reasoned_not_read() {
          under the locator it was read from: {out}"
     );
     assert!(
-        !out.contains("\"trust\":\"authoritative\""),
+        !out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "a reasoned row does not claim the read tier: {out}"
     );
 }

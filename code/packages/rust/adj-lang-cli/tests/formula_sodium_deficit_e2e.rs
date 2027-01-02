@@ -71,7 +71,8 @@ fn imports_sodium_deficit_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -103,7 +104,8 @@ fn computes_total_body_water_from_sodium_deficit_with_citation() {
         "total_body_water(840, 140, 120) = 42: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "total_body_water carries its cited provenance: {s}"
     );
 }
@@ -135,7 +137,8 @@ fn computes_desired_sodium_from_sodium_deficit_with_citation() {
         "desired_sodium(840, 42, 120) = 140: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "desired_sodium carries its cited provenance: {s}"
     );
 }
@@ -168,7 +171,8 @@ fn computes_current_sodium_from_sodium_deficit_with_citation() {
         "current_sodium(840, 42, 140) = 120: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "current_sodium carries its cited provenance: {s}"
     );
 }

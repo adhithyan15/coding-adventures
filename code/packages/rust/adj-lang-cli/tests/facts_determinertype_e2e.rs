@@ -50,7 +50,7 @@ fn determiner_type_recall_binds_the_description_directly() {
         "distributive_determiner means refers_to_a_group_or_individual_parts_within_a_group: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

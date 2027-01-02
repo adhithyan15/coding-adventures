@@ -80,7 +80,7 @@ fn chemistry_separation_basis_recall_binds_basis_with_citation() {
     );
     // Each answer carries its OWN span as proof, at the `consensus` tier.
     //
-    // This was `contains("chem.libretexts.org") && contains("\"trust\":\"consensus\"")`,
+    // This was `contains("chem.libretexts.org") && contains("\"annotations\":{\"trust\":\"consensus\"}")`,
     // which any LibreTexts citation satisfies and which says nothing about what
     // the `source` field contains -- a truncated span passes it too. The needles
     // below are whole citations arrays as the serialiser emits them, closing on
@@ -130,7 +130,7 @@ fn methods() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
     )
 }
 

@@ -68,7 +68,7 @@ fn ocean_zone_recall_binds_the_order_directly() {
     // green straight through that rot, because the host is the half a
     // site reorganization leaves alone.
     assert!(
-        out.contains("\"locator\":\"https://www.whoi.edu/ocean-learning-hub/ocean-topics/how-the-ocean-works/ocean-zones/\",\"trust\":\"consensus\""),
+        out.contains("\"locator\":\"https://www.whoi.edu/ocean-learning-hub/ocean-topics/how-the-ocean-works/ocean-zones/\",\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the WHOI citation: {out}"
     );
 }

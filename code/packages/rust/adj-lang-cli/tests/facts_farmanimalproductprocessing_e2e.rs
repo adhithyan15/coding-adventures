@@ -68,7 +68,8 @@ fn farm_animal_product_processing_recalls_goat_milk_with_citation() {
         "goat milk may be pasteurized: {out}"
     );
     assert!(
-        out.contains("cfsph.iastate.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("cfsph.iastate.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the CFSPH citation: {out}"
     );
 }

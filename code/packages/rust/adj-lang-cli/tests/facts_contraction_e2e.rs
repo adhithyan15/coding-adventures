@@ -50,7 +50,7 @@ fn contraction_recall_binds_the_expansion_directly() {
         "dont expands to do_not: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

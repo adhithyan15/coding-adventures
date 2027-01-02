@@ -81,7 +81,7 @@ fn mathematics_constants_recall_binds_values_with_citation() {
     // trust tier, as its proof.
     assert!(
         out.contains("mathworld.wolfram.com/Pi.html")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld source citation: {out}"
     );
     // The `source` span quotes the verbatim text that carries pi's digits.
@@ -147,7 +147,7 @@ fn high_precision_constant_computes_exactly_through_shipped_formula() {
     // The applied primitive still carries its cited provenance — an auditable answer.
     assert!(
         out.contains("mathworld.wolfram.com/Product.html")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "the computed answer carries the formula's cited provenance: {out}"
     );
 }

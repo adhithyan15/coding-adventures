@@ -90,7 +90,7 @@ def test_engine_binds_every_function_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {function}, f"{cell}: bound {set(bound)} != {{{function}}}"
         cite = bound[function]
-        assert cite.get("trust") == "authoritative", f"{cell}/{function} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{cell}/{function} not authoritative"
         assert cite.get("source"), f"{cell}/{function} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

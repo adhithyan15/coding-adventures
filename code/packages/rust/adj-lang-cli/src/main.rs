@@ -12,14 +12,14 @@
 //!   "ranked": [ { "hypothesis", "posterior", "posterior_logit", "normalized_share",
 //!                 "proof": [ { "kind":"prior|contribution|interaction|predicate", "logit",
 //!                              "evidence?", "slot?", "op?", "threshold?", "observed?",
-//!                              "source", "locator", "trust" } ] } ],
+//!                              "source", "locator", "annotations" } ] } ],
 //!   "decision": { "type":"determinate|kickback|empty", ... },
 //!   "solve": { "outcome":"solved", "assignments":[{"name","value"}],
 //!              "from_constraints":[...] } }   // present only when the program
 //!                                              // declared a constraint system
 //! ```
 //!
-//! Every proof step carries the cited `source`/`locator`/`trust` of the clause it
+//! Every proof step carries the cited `source`/`locator`/`annotations` of the clause it
 //! fired, so the audit trail is reconstructable without re-running the model.
 //! Argument parsing is declarative via `cli-builder`.
 
@@ -529,7 +529,7 @@ fn proof_json(
             match &st.origin {
                 DerivationOrigin::FromPrior { prior_logit, .. } => {
                     let pj = prior.map(|p| prov(&p.provenance)).unwrap_or_else(|| {
-                        "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]".to_string()
+                        "\"source\":\"\",\"locator\":null,\"corroborations\":[]".to_string()
                     });
                     steps.push(format!(
                         "{{\"kind\":\"prior\",\"logit\":{},{}}}",
@@ -621,8 +621,7 @@ fn proof_json(
                         .find(|p| p.id == *clause_id)
                         .map(|p| prov(&p.provenance))
                         .unwrap_or_else(|| {
-                            "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]"
-                                .to_string()
+                            "\"source\":\"\",\"locator\":null,\"corroborations\":[]".to_string()
                         });
                     steps.push(format!(
                         "{{\"kind\":\"predicate\",\"slot\":\"{}\",\"op\":\"{}\",\"threshold\":{}{},\"observed\":{}{},\"logit\":{},\"observation\":{},{}}}",

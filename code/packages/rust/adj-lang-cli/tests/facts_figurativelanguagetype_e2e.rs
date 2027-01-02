@@ -59,7 +59,7 @@ fn figurative_language_type_recall_binds_the_description_directly() {
         out.contains("\"D\":\"a_great_exaggeration_used_to_add_emphasis\""),
         "hyperbole means a_great_exaggeration_used_to_add_emphasis: {out}"
     );
-    // This was `contains("grammarly.com") && contains("\"trust\":\"consensus\"")`,
+    // This was `contains("grammarly.com") && contains("\"annotations\":{\"trust\":\"consensus\"}")`,
     // which any Grammarly citation satisfies and which constrains no sentence
     // text. The needle is now the whole citations array as the serialiser emits
     // it, closing on both the corroborations `]` and the citations `]`.
@@ -102,7 +102,7 @@ fn types() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -283,7 +283,7 @@ fn figurative_language_type_abstains_honestly_on_an_untabled_type() {
 // metaphor sentence. What it was written to protect is unchanged: the page
 // renders U+2019, an ASCII-apostrophe variant occurs zero times there, and a
 // citation a caller cannot find on its own locator grounds nothing.
-const FIGURATIVE_LANGUAGE_TYPE_PIN: &str = r#""bindings":{"D":"describes_something_in_a_way_thats_not_literally_true_to_make_a_comparison"},"citations":[{"source":"A metaphor describes an object or action in a way that isn’t literally true but helps explain an idea or make a comparison.","locator":"https://www.grammarly.com/blog/writing-tips/figurative-language/","trust":"consensus""#;
+const FIGURATIVE_LANGUAGE_TYPE_PIN: &str = r#""bindings":{"D":"describes_something_in_a_way_thats_not_literally_true_to_make_a_comparison"},"citations":[{"source":"A metaphor describes an object or action in a way that isn’t literally true but helps explain an idea or make a comparison.","locator":"https://www.grammarly.com/blog/writing-tips/figurative-language/","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn figurative_language_type_citation_matches_its_page_glyph_for_glyph() {

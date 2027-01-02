@@ -81,7 +81,7 @@ fn chemistry_element_group_family_recall_binds_family_with_citation() {
     // answers span three different pages.
     assert!(
         out.contains("en.wikipedia.org/wiki/Alkali_metal")
-            && out.contains("\"trust\":\"consensus\""),
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "sodium's answer cites the alkali-metal page, at consensus trust: {out}"
     );
     assert!(
@@ -196,7 +196,7 @@ fn assert_element(tag: &str, element: &str, family: &str, span: &str, locator: &
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"trust\":\"consensus\""
+            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"consensus\"}}"
         )),
         "{element} is warranted by the sentence that names it, on the page that states it: {out}"
     );

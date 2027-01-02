@@ -61,7 +61,7 @@ fn seed_dispersal_mechanism_recall_binds_the_description_directly() {
         out.contains("\"D\":\"uses_gravity_as_a_simple_means_of_seed_dispersal\""),
         "barochory means uses_gravity_as_a_simple_means_of_seed_dispersal: {out}"
     );
-    // This was `contains("en.wikipedia.org") && contains("\"trust\":\"consensus\"")`,
+    // This was `contains("en.wikipedia.org") && contains("\"annotations\":{\"trust\":\"consensus\"}")`,
     // which any Wikipedia citation satisfies and which constrains no sentence
     // text at all. The needle is now the whole citations array as the serialiser
     // emits it, closing on both the corroborations `]` and the citations `]`.
@@ -104,7 +104,7 @@ fn mechanisms() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
     )
 }
 

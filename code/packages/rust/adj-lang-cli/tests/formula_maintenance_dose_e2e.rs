@@ -76,7 +76,8 @@ fn imports_maintenance_dose_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -109,7 +110,8 @@ fn computes_ssc_from_maintenance_dose_with_citation() {
         "ssc(400, 5, 8, 1) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "ssc carries its cited provenance: {s}"
     );
 }
@@ -142,7 +144,8 @@ fn computes_cl_from_maintenance_dose_with_citation() {
         "cl(400, 10, 8, 1) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "cl carries its cited provenance: {s}"
     );
 }

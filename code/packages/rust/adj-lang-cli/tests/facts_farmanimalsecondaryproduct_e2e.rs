@@ -57,7 +57,8 @@ fn farm_animal_secondary_product_recalls_with_citation() {
         "a chicken also gives meat: {out}"
     );
     assert!(
-        out.contains("cfsph.iastate.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("cfsph.iastate.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the CFSPH citation: {out}"
     );
 }

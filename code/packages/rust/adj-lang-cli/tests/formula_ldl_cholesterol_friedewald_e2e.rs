@@ -70,7 +70,8 @@ fn imports_friedewald_library_and_estimates_ldl_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied equation carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_total_cholesterol_from_ldl_hdl_tg_with_citation() {
         "total_cholesterol(120, 50, 150) = 200: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "total_cholesterol carries its StatPearls citation: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_hdl_cholesterol_from_total_ldl_tg_with_citation() {
         "hdl_cholesterol(200, 120, 150) = 50: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "hdl_cholesterol carries its StatPearls citation: {s}"
     );
 }
@@ -167,7 +170,8 @@ fn computes_triglycerides_from_total_hdl_ldl_with_citation() {
         "triglycerides(200, 50, 120) = 150: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "triglycerides carries its StatPearls citation: {s}"
     );
 }

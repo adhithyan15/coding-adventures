@@ -71,7 +71,8 @@ fn geometry_triangle_types_recall_binds_side_condition_with_citation() {
     // The answer carries the Wolfram MathWorld citation as its proof, at the
     // `authoritative` trust tier.
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A square is not a triangle — honest abstention, never a fabricated

@@ -69,7 +69,7 @@ fn physics_magnet_poles_recall_binds_outcome_with_citation() {
     );
     // The answer carries the NASA locator + trust tier as its proof.
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A single pole is NOT a pole pairing the source names — honest abstention.

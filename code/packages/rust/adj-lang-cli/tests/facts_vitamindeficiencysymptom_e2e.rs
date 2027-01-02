@@ -55,7 +55,8 @@ fn vitamin_deficiency_symptom_recalls_vitamin_d_bone_symptom_with_citation() {
         "vitamin_d deficiency should recall the cited bone symptom: {out}"
     );
     assert!(
-        out.contains("ods.od.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ods.od.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NIH ODS citation: {out}"
     );
 }
@@ -109,7 +110,7 @@ fn vitamin_deficiency_symptom_abstains_on_vitamin_c() {
 // preceding sentence supplies the link and is contiguous. The pin
 // moves with the span; keeping the span to satisfy the pin would
 // be the tail wagging the dog.
-const VITAMIN_DEFICIENCY_SYMPTOM_PIN: &str = r#""bindings":{"Symptom":"inability_to_see_in_low_light"},"citations":[{"source":"The most common sign of vitamin A deficiency is an eye condition called xerophthalmia. Xerophthalmia is the inability to see in low light, and it can lead to blindness if it isn’t treated.","locator":"https://ods.od.nih.gov/factsheets/VitaminA-Consumer/","trust":"authoritative""#;
+const VITAMIN_DEFICIENCY_SYMPTOM_PIN: &str = r#""bindings":{"Symptom":"inability_to_see_in_low_light"},"citations":[{"source":"The most common sign of vitamin A deficiency is an eye condition called xerophthalmia. Xerophthalmia is the inability to see in low light, and it can lead to blindness if it isn’t treated.","locator":"https://ods.od.nih.gov/factsheets/VitaminA-Consumer/","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn vitamin_deficiency_symptom_citation_matches_its_page_glyph_for_glyph() {
@@ -175,7 +176,7 @@ fn assert_vitamin(tag: &str, vitamin: &str, symptom: &str, span: &str, sheet: &s
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{ODS}{sheet}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{ODS}{sheet}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{vitamin} is warranted by its own fact sheet's sentence: {out}"
     );

@@ -1,7 +1,7 @@
 //! JSON projections shared by the answer and verifier commands.
 
-use crate::{esc, query_echo};
-use logic_engine::{KnowledgeBase, Provenance, TrustTier};
+use crate::{annotations_field, esc, query_echo, sensitive_input};
+use logic_engine::{KnowledgeBase, Provenance};
 
 /// Emit an f64 as a JSON number, or `null` for non-finite (e.g. an infinite
 /// single-hypothesis margin) — JSON has no Infinity.
@@ -40,7 +40,7 @@ pub fn exact_operand_json(
 /// `70 / (1.75 ^ 2)`, nor which observed facts supplied the 70 and the 1.75.
 ///
 /// The leaves are the important part. A `Leaf` carries a real `FactId`, so it
-/// resolves to that fact's `source`/`locator`/`trust` — which means **an
+/// resolves to that fact's `source`/`locator`/`annotations` — which means **an
 /// arithmetic result is traceable all the way down to bytes**, one operand at a
 /// time. That bridge already existed in the engine; this function is what
 /// finally lets anyone outside the process walk across it.
@@ -223,18 +223,9 @@ fn rounding_mode_name(mode: logic_engine::RoundingMode) -> &'static str {
     }
 }
 
-fn trust(t: &TrustTier) -> &'static str {
-    match t {
-        TrustTier::Consensus => "consensus",
-        TrustTier::Authoritative => "authoritative",
-        TrustTier::Empirical => "empirical",
-        TrustTier::Inferred => "inferred",
-        TrustTier::Unattributed => "unattributed",
-    }
-}
-
-/// The `"source"/"locator"/"trust"/"corroborations"` fields of a clause's
-/// provenance. `corroborations` (ADJ-A9) is an array of co-equal citations for
+/// The `"source"/"locator"/"annotations"/"corroborations"` fields of a clause's
+/// provenance. `annotations` is the author's own metadata, omitted when empty
+/// and never interpreted here. `corroborations` (ADJ-A9) is an array of co-equal citations for
 /// the same fact — empty in the common single-citation case.
 pub fn prov(p: &Provenance) -> String {
     let loc = match &p.locator {
@@ -271,15 +262,14 @@ pub fn prov(p: &Provenance) -> String {
         None => String::new(),
     };
     format!(
-        "\"source\":\"{}\",\"locator\":{},\"trust\":\"{}\",\"corroborations\":[{corro}]{quote}{snapshot}",
+        "\"source\":\"{}\",\"locator\":{}{},\"corroborations\":[{corro}]{quote}{snapshot}",
         query_echo(&p.source),
         loc,
-        trust(&p.trust_tier),
+        annotations_field(&p.annotations, sensitive_input()),
     )
 }
 
 /// The provenance rendered for a step whose clause could not be resolved in the
 /// KB. This should not happen — a step names a clause the engine just used —
-/// but if it ever does, the trail must say "unattributed", never invent one.
-pub const UNRESOLVED_PROV: &str =
-    "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]";
+/// but if it ever does, the trail shows an empty source, never an invented one.
+pub const UNRESOLVED_PROV: &str = "\"source\":\"\",\"locator\":null,\"corroborations\":[]";

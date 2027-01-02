@@ -74,7 +74,8 @@ fn imports_femg_library_and_computes_it_with_citation() {
         "FEMg(7, 1, 1, 100) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -107,7 +108,8 @@ fn computes_urinary_magnesium_from_femg_with_citation() {
         "urinary_magnesium(10, 1, 1, 100) = 7: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urinary_magnesium carries its cited provenance: {s}"
     );
 }
@@ -140,7 +142,8 @@ fn computes_serum_magnesium_from_femg_with_citation() {
         "serum_magnesium(10, 7, 1, 100) = 1: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_magnesium carries its cited provenance: {s}"
     );
 }

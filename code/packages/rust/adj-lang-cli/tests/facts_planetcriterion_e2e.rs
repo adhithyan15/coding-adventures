@@ -50,7 +50,7 @@ fn planet_criterion_recall_binds_the_requirement_directly() {
         "roundness requires is_mostly_round: {out}"
     );
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

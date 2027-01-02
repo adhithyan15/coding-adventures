@@ -97,7 +97,7 @@ fn an_artesian_well_reaches_a_confined_aquifer() {
     // `locator` as its last key, so pairing it with `trust` can only
     // match the row's own warrant.
     assert!(
-        out.contains("\"locator\":\"https://www.usgs.gov/water-science-school/science/aquifers-and-groundwater\",\"trust\":\"authoritative\""),
+        out.contains("\"locator\":\"https://www.usgs.gov/water-science-school/science/aquifers-and-groundwater\",\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

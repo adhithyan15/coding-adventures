@@ -61,7 +61,8 @@ fn soil_horizons_recall_binds_material_with_citation() {
     // The answer carries the UNL passel citation (authoritative, a university
     // soil-science teaching resource) as proof.
     assert!(
-        out.contains("passel2.unl.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("passel2.unl.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the UNL passel source citation: {out}"
     );
     // Humus is a component of soil organic matter, not a master horizon — honest

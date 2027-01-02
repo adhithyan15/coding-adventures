@@ -72,11 +72,11 @@ fn renders_cited_inference_steps_and_the_decision() {
         "contribution step is rendered: {s:?}"
     );
     // Adjudication: the leader is named with its posterior and the determinate
-    // verdict; the trust tier (P3, weakest link) is shown.
+    // verdict. ADJ-ANNOTATIONS: the language no longer prints a weakest-link tier.
     assert!(s.contains("Decision:"), "decision section: {s:?}");
     assert!(
-        s.contains("=> acs (determinate") && s.contains("trust "),
-        "leader named determinate with a trust tier: {s:?}"
+        s.contains("=> acs (determinate") && !s.contains("; trust "),
+        "leader named determinate, with no weakest-link trust tier: {s:?}"
     );
 }
 

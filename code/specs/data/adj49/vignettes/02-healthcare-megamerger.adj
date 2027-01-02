@@ -28,6 +28,6 @@ uncertain { financing(committed_debt_no_market_out),
 
 uncertain { shareholders(known_activist_position),
             shareholders(major_holders_locked_up) } for deal_completes_by_drop_dead
-  source "activist filing window not yet expired; voting agreements being negotiated"
+  source "activist filing window not yet expired; voting agreements being negotiated" trust authoritative
 
 ? deal_completes_by_drop_dead

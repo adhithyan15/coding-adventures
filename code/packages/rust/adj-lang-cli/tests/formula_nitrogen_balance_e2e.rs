@@ -72,7 +72,8 @@ fn imports_nitrogen_balance_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -103,7 +104,8 @@ fn computes_protein_intake_from_balance_with_citation() {
         "protein_intake(4, 12) = 125: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "protein_intake carries its cited provenance: {s}"
     );
 }
@@ -135,7 +137,8 @@ fn computes_urine_urea_nitrogen_from_balance_with_citation() {
         "urine_urea_nitrogen(4, 125) = 12: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_urea_nitrogen carries its cited provenance: {s}"
     );
 }

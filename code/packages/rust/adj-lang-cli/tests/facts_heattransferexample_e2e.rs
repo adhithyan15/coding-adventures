@@ -55,7 +55,7 @@ fn heat_transfer_example_recalls_conduction_example_with_citation() {
         "conduction should recall its cited example: {out}"
     );
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

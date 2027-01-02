@@ -55,7 +55,7 @@ fn si_derived_unit_recall_binds_symbol_with_citation() {
     );
     // The answer carries the NIST citation as its proof.
     assert!(
-        out.contains("nist.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nist.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NIST source citation: {out}"
     );
 }

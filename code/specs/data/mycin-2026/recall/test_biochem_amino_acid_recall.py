@@ -96,7 +96,7 @@ def test_engine_binds_every_precursor_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {amino_acid}, f"{metabolite}: bound {set(bound)} != {{{amino_acid}}}"
         cite = bound[amino_acid]
-        assert cite.get("trust") == "authoritative", f"{metabolite}/{amino_acid} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{metabolite}/{amino_acid} not authoritative"
         assert cite.get("source"), f"{metabolite}/{amino_acid} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

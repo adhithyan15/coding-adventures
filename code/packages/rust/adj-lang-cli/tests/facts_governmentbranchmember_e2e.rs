@@ -72,8 +72,7 @@ fn government_branch_member_recall_binds_member_with_citation() {
         out.contains(
             "\"bindings\":{\"M\":\"congress\"},\"citations\":[{\"source\":\"The president, \
              the vice president, and the president's cabinet are the members of the executive \
-             branch.\",\"locator\":\"https://www.usa.gov/branches-of-government\",\"trust\":\
-             \"authoritative\",\"corroborations\":[{\"source\":\"The legislative branch is made \
+             branch.\",\"locator\":\"https://www.usa.gov/branches-of-government\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[{\"source\":\"The legislative branch is made \
              up of Congress:\",\"locator\":\"https://www.usa.gov/branches-of-government\"},\
              {\"source\":\"The judicial branch includes the Supreme Court and other federal \
              courts.\",\"locator\":\"https://www.usa.gov/branches-of-government\"}]}]"

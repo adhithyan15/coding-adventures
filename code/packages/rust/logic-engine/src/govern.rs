@@ -469,7 +469,7 @@ fn govern(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BodyLiteral, Fact, KnowledgeBase, Priority, Provenance, Rule, TrustTier};
+    use crate::{BodyLiteral, Fact, KnowledgeBase, Priority, Provenance, Rule};
     use logic_core::Term;
 
     /// Only contexts that are actually compared are kept, so a long context
@@ -836,7 +836,6 @@ mod tests {
             .with_provenance(Provenance::new(
                 "U.S. Const. art. VI, cl. 2 (Supremacy Clause)",
                 Some("cl. 2".to_string()),
-                TrustTier::Authoritative,
             )),
         );
 

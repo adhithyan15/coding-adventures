@@ -72,7 +72,8 @@ fn imports_transferrin_saturation_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -103,7 +104,8 @@ fn computes_serum_iron_from_saturation_with_citation() {
         "serum_iron(35.45, 200) = 100: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_iron carries its cited provenance: {s}"
     );
 }
@@ -135,7 +137,8 @@ fn computes_transferrin_from_saturation_with_citation() {
         "transferrin(35.45, 100) = 200: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "transferrin carries its cited provenance: {s}"
     );
 }

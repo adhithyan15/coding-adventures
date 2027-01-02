@@ -193,7 +193,7 @@ contributes 2.0 from lab(microscopic_haematuria) to next_step(anca_antigen_speci
 % non-specific low-titre false positive of infective endocarditis). Resolving the
 % echo/cultures vs the antigen-specific serology disambiguates IE from AAV.
 uncertain { test(echo_vegetation_present), test(blood_cultures_positive), test(echo_no_vegetation_cultures_negative) } for diagnosis(infective_endocarditis)
-  source "Merck Manual, IE (echocardiography + blood cultures adjudicate the diagnosis)"
+  source "Merck Manual, IE (echocardiography + blood cultures adjudicate the diagnosis)" trust authoritative
 contributes 9.0 from test(echo_vegetation_present) to diagnosis(infective_endocarditis)
   source "Merck Manual, IE (valve vegetation is a major Duke criterion)" trust authoritative
 contributes 6.0 from test(blood_cultures_positive) to diagnosis(infective_endocarditis)
@@ -202,7 +202,7 @@ contributes 0.15 from test(echo_no_vegetation_cultures_negative) to diagnosis(in
   source "Merck Manual, IE (negative echo + cultures argues strongly against)" trust authoritative
 
 uncertain { test(anca_high_titre_pr3_mpo_specific), test(anca_remains_low_titre_nonspecific) } for diagnosis(anca_associated_vasculitis)
-  source "PMC3573492 (antigen-specific high-titre ANCA distinguishes true AAV from IE-associated low-titre ANCA)"
+  source "PMC3573492 (antigen-specific high-titre ANCA distinguishes true AAV from IE-associated low-titre ANCA)" trust authoritative
 contributes 5.0 from test(anca_high_titre_pr3_mpo_specific) to diagnosis(anca_associated_vasculitis)
   source "The Rheumatologist, GPA (high-titre PR3/MPO-specific ANCA supports AAV)" trust authoritative
 contributes 0.5 from test(anca_remains_low_titre_nonspecific) to diagnosis(anca_associated_vasculitis)

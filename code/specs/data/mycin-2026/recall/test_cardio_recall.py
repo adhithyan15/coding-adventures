@@ -84,7 +84,7 @@ def test_engine_binds_every_lesion_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {lesion}, f"{murmur}: bound {set(bound)} != {{{lesion}}}"
         cite = bound[lesion]
-        assert cite.get("trust") == "authoritative", f"{murmur}/{lesion} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{murmur}/{lesion} not authoritative"
         assert cite.get("source"), f"{murmur}/{lesion} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

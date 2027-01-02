@@ -56,7 +56,7 @@ const ROWS: [(&str, &str, &str); 3] = [
 /// The whole citation a row's answer carries: its sentence, the article, the
 /// tier and NO corroborations, as one contiguous run.
 fn citation(sentence: &str) -> String {
-    format!("\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]")
+    format!("\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]")
 }
 
 fn shipped_table() -> String {
@@ -125,7 +125,7 @@ fn capitalization_rule_abstains_honestly_on_an_untabled_rule() {
     );
 }
 
-const CAPITALIZATION_RULE_PIN: &str = r#""bindings":{"R":"first_word_of_sentence"},"citations":[{"source":"Here’s an easy rule to follow—whenever you start a sentence, capitalize the first letter of the first word.","locator":"https://www.grammarly.com/blog/punctuation-capitalization/capitalization-rules/","trust":"consensus""#;
+const CAPITALIZATION_RULE_PIN: &str = r#""bindings":{"R":"first_word_of_sentence"},"citations":[{"source":"Here’s an easy rule to follow—whenever you start a sentence, capitalize the first letter of the first word.","locator":"https://www.grammarly.com/blog/punctuation-capitalization/capitalization-rules/","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn capitalization_rule_citation_is_the_pages_whole_sentence() {

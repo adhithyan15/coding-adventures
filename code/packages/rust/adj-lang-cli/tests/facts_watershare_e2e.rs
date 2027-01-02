@@ -98,7 +98,7 @@ fn a_share_always_arrives_with_its_denominator() {
     // `locator` as its last key, so pairing it with `trust` can only
     // match the row's own warrant.
     assert!(
-        out.contains("\"locator\":\"https://www.usgs.gov/water-science-school/science/where-earths-water\",\"trust\":\"authoritative\""),
+        out.contains("\"locator\":\"https://www.usgs.gov/water-science-school/science/where-earths-water\",\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

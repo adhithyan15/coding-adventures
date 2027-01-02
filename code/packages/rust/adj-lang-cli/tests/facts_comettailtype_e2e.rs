@@ -96,7 +96,7 @@ fn comet_tail_type_recall_binds_the_description_directly() {
         out.contains("\"D\":\"traces_a_broad_gently_curving_path_away_from_the_sun\""),
         "dust_tail traces a broad, gently curving path away from the Sun: {out}"
     );
-    // This was `contains("nasa.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("nasa.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any NASA citation satisfies and which constrains no sentence text.
     // The whole-array needle above is what pins the sentence now; this keeps
     // the locator pinned as its own assertion rather than joined by `&&`,
@@ -175,7 +175,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// row's own `source`.
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

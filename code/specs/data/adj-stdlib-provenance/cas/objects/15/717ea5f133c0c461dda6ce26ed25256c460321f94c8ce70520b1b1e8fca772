@@ -80,6 +80,9 @@
       "claim_id": "adj.input.arithmetic.ratio.numerator",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/ratio-inputs.txt",
           "quote": {
@@ -88,8 +91,7 @@
             "snapshot_sha256": "192a5bb5978b842c87999e9fe9dabc90b3ca735f5e7fba33b047640add2e6bc7",
             "text_sha256": "fc0649511a55c34d4982b3cf6339ccebf09c855608fbcdb1f6ba9fecec5c6a15"
           },
-          "source": "ratio input fixture",
-          "trust": "authoritative"
+          "source": "ratio input fixture"
         },
         "term": "numerator(3)"
       },
@@ -107,6 +109,9 @@
       "claim_id": "adj.input.arithmetic.ratio.denominator",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/ratio-inputs.txt",
           "quote": {
@@ -115,8 +120,7 @@
             "snapshot_sha256": "192a5bb5978b842c87999e9fe9dabc90b3ca735f5e7fba33b047640add2e6bc7",
             "text_sha256": "0fe3fd93a2e09b50888a3e3bf9a3e3b27bb6dde869f323469f005092bf20e4f8"
           },
-          "source": "ratio input fixture",
-          "trust": "authoritative"
+          "source": "ratio input fixture"
         },
         "term": "denominator(4)"
       },
@@ -160,6 +164,9 @@
         "f64_bits": "4008000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/ratio-inputs.txt",
             "quote": {
@@ -168,8 +175,7 @@
               "snapshot_sha256": "192a5bb5978b842c87999e9fe9dabc90b3ca735f5e7fba33b047640add2e6bc7",
               "text_sha256": "fc0649511a55c34d4982b3cf6339ccebf09c855608fbcdb1f6ba9fecec5c6a15"
             },
-            "source": "ratio input fixture",
-            "trust": "authoritative"
+            "source": "ratio input fixture"
           },
           "term": "numerator(3)"
         },
@@ -180,6 +186,9 @@
         "f64_bits": "4010000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/ratio-inputs.txt",
             "quote": {
@@ -188,8 +197,7 @@
               "snapshot_sha256": "192a5bb5978b842c87999e9fe9dabc90b3ca735f5e7fba33b047640add2e6bc7",
               "text_sha256": "0fe3fd93a2e09b50888a3e3bf9a3e3b27bb6dde869f323469f005092bf20e4f8"
             },
-            "source": "ratio input fixture",
-            "trust": "authoritative"
+            "source": "ratio input fixture"
           },
           "term": "denominator(4)"
         },
@@ -233,6 +241,9 @@
           "source_sha256": "d2e0802dc3ae4d99e2eb9859e121145e4f52ca19ce666081d2c4949166d3ad3b"
         },
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "https://mathworld.wolfram.com/Ratio.html",
           "quote": {
@@ -241,8 +252,7 @@
             "snapshot_sha256": "93fd49105b8236bd47254e1da7e378388acba6468a1188a76fe4e3c22767be73",
             "text_sha256": "93fd49105b8236bd47254e1da7e378388acba6468a1188a76fe4e3c22767be73"
           },
-          "source": "The ratio of two numbers r and s is written r/s, where r is the numerator and s is the denominator. The ratio of r to s is equivalent to the quotient r/s.",
-          "trust": "authoritative"
+          "source": "The ratio of two numbers r and s is written r/s, where r is the numerator and s is the denominator. The ratio of r to s is equivalent to the quotient r/s."
         },
         "quote": {
           "byte_len": 154,
@@ -277,6 +287,9 @@
           "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
         },
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "https://mathworld.wolfram.com/Quotient.html",
           "quote": {
@@ -285,8 +298,7 @@
             "snapshot_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29",
             "text_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29"
           },
-          "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0.",
-          "trust": "authoritative"
+          "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0."
         },
         "quote": {
           "byte_len": 108,
@@ -303,6 +315,9 @@
           "claim_id": "adj.input.arithmetic.ratio.numerator",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/ratio-inputs.txt",
               "quote": {
@@ -311,8 +326,7 @@
                 "snapshot_sha256": "192a5bb5978b842c87999e9fe9dabc90b3ca735f5e7fba33b047640add2e6bc7",
                 "text_sha256": "fc0649511a55c34d4982b3cf6339ccebf09c855608fbcdb1f6ba9fecec5c6a15"
               },
-              "source": "ratio input fixture",
-              "trust": "authoritative"
+              "source": "ratio input fixture"
             },
             "term": "numerator(3)"
           },
@@ -338,6 +352,9 @@
           "claim_id": "adj.input.arithmetic.ratio.denominator",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/ratio-inputs.txt",
               "quote": {
@@ -346,8 +363,7 @@
                 "snapshot_sha256": "192a5bb5978b842c87999e9fe9dabc90b3ca735f5e7fba33b047640add2e6bc7",
                 "text_sha256": "0fe3fd93a2e09b50888a3e3bf9a3e3b27bb6dde869f323469f005092bf20e4f8"
               },
-              "source": "ratio input fixture",
-              "trust": "authoritative"
+              "source": "ratio input fixture"
             },
             "term": "denominator(4)"
           },

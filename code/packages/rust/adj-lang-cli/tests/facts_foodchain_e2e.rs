@@ -59,7 +59,7 @@ fn biology_food_chain_recall_binds_job_with_citation() {
     // its proof (locator + trust).
     assert!(
         out.contains("noaa.gov/education/resource-collections/marine-life/aquatic-food-webs")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // "volcano" is not a food-chain role — honest abstention, never a fabricated

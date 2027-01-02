@@ -54,13 +54,13 @@ fn water_cycle_recall_binds_step_number_with_citation() {
     assert!(out.contains("\"N\":\"1\""), "evaporation → 1: {out}");
     assert!(out.contains("\"N\":\"3\""), "precipitation → 3: {out}");
     // ONE CONTIGUOUS SPAN, not two loose substrings. `contains("water.usgs.gov")
-    // && contains("\"trust\":\"authoritative\"")` was here, and that is the
+    // && contains("\"annotations\":{\"trust\":\"authoritative\"}")` was here, and that is the
     // #15139 shape: two halves satisfiable by different parts of the output,
     // which drift apart the moment one of them moves. Pinning source, locator
     // and trust as one run of bytes binds them to each other.
     assert!(
         out.contains(
-            "\"source\":\"The water cycle describes how Earth's water is not only always changing forms, between liquid (rain), solid (ice), and gas (vapor), but also moving on, above, and in the Earth.\",\"locator\":\"https://water.usgs.gov/edu/watercycle-kids-beg.html\",\"trust\":\"authoritative\""
+            "\"source\":\"The water cycle describes how Earth's water is not only always changing forms, between liquid (rain), solid (ice), and gas (vapor), but also moving on, above, and in the Earth.\",\"locator\":\"https://water.usgs.gov/edu/watercycle-kids-beg.html\",\"annotations\":{\"trust\":\"authoritative\"}"
         ),
         "carries the USGS citation, whole and contiguous: {out}"
     );
@@ -183,7 +183,7 @@ fn each_stage_is_corroborated_by_the_sentence_that_names_it() {
         // trust, then this row's own sentence as the first corroboration.
         assert!(
             out.contains(&format!(
-                "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[{{\"source\":\"{sentence}\"",
+                "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{{\"source\":\"{sentence}\"",
             )),
             "{stage}: the envelope stays primary and its own sentence corroborates: {out}"
         );

@@ -73,7 +73,7 @@ fn geography_oceans_recall_binds_rank_forward_and_reverse() {
     // which is #14745.
     assert!(
         out.contains(
-            "\"source\":\"The Pacific Ocean is the largest and deepest of the world ocean basins.\",\"locator\":\"https://oceanservice.noaa.gov/facts/biggestocean.html\",\"trust\":\"authoritative\",\"corroborations\":[{\"source\":\"The Atlantic basin is the second largest basin, followed by the Indian Ocean basin, the Southern Ocean, and finally the Arctic Ocean basin.\",\"locator\":\"https://oceanservice.noaa.gov/facts/biggestocean.html\"}]"
+            "\"source\":\"The Pacific Ocean is the largest and deepest of the world ocean basins.\",\"locator\":\"https://oceanservice.noaa.gov/facts/biggestocean.html\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[{\"source\":\"The Atlantic basin is the second largest basin, followed by the Indian Ocean basin, the Southern Ocean, and finally the Arctic Ocean basin.\",\"locator\":\"https://oceanservice.noaa.gov/facts/biggestocean.html\"}]"
         ),
         "carries the NOAA citation, its corroboration, and nothing else: {out}"
     );

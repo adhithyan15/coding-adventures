@@ -54,7 +54,7 @@ const ROWS: [(&str, &str, &str); 3] = [
 
 /// The whole citations array of a one-citation answer, as one contiguous run.
 fn only_citation(sentence: &str) -> String {
-    format!("\"citations\":[{{\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]}}]")
+    format!("\"citations\":[{{\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]")
 }
 
 fn shipped_table() -> String {

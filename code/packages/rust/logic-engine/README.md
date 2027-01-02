@@ -110,7 +110,7 @@ rather than picking wrong. With no context order declared, resolution is pure-ti
 
 **Grounded precedence edges (v0.20).** `add_context_outranks` edges carry no provenance. The
 *grounded* way to declare precedence is a `relate outranks_context(higher, lower)` clause — an
-ordinary [`Fact`] carrying `source`/`locator`/`trust`, queryable and one CAS edit from
+ordinary [`Fact`] carrying `source`/`locator` and any author annotations, queryable and one CAS edit from
 correctable. Such a fact participates in the context order exactly like an explicit edge, so the
 *reason* one context outranks another rides on the edge itself:
 
@@ -119,8 +119,7 @@ correctable. Such a fact participates in the context order exactly like an expli
 kb.add_fact(
     Fact::certain(/* outranks_context(federal, state) */)
         .with_provenance(Provenance::new(
-            "U.S. Const. art. VI, cl. 2 (Supremacy Clause)", Some("cl. 2".into()),
-            TrustTier::Authoritative)),
+            "U.S. Const. art. VI, cl. 2 (Supremacy Clause)", Some("cl. 2".into()))),
 );
 // a federal rule now governs a conflicting state rule even at a lower tier; the edge is auditable.
 ```

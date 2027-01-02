@@ -197,8 +197,8 @@ contributes 0.4 from vital(afebrile) to next_step(surgical_exploration_fasciotom
 
 % u1/u2/u5: the skin biopsy result adjudicates infiltrative lymphoma vs reactive/infectious tissue — the central open question the vignette stops on.
 uncertain { biopsy(diffuse_large_b_cell_infiltrate), biopsy(acute_inflammation_no_atypia) } for diagnosis(primary_cutaneous_dlbcl_leg_type)
-  source "PMC8177962 (skin biopsy histology adjudicates lymphoma vs infection)"
+  source "PMC8177962 (skin biopsy histology adjudicates lymphoma vs infection)" trust authoritative
 
 % the same biopsy result decides whether the picture is, after all, an infectious cellulitis.
 uncertain { biopsy(acute_inflammation_no_atypia), biopsy(diffuse_large_b_cell_infiltrate) } for diagnosis(bacterial_cellulitis)
-  source "PMC8177962 (acute inflammation with organisms would re-favour infection)"
+  source "PMC8177962 (acute inflammation with organisms would re-favour infection)" trust authoritative

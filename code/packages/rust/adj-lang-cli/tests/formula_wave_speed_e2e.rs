@@ -66,7 +66,8 @@ fn imports_wave_speed_library_and_computes_relation_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("phys.libretexts.org"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -98,7 +99,8 @@ fn computes_frequency_as_speed_over_wavelength_with_citation() {
         "frequency(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("phys.libretexts.org"),
         "frequency carries its LibreTexts citation: {s}"
     );
 }
@@ -130,7 +132,8 @@ fn computes_wavelength_as_speed_over_frequency_with_citation() {
         "wavelength(6, 2) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("phys.libretexts.org"),
         "wavelength carries its LibreTexts citation: {s}"
     );
 }

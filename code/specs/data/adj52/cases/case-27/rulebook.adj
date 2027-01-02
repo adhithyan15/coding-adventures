@@ -256,7 +256,7 @@ contributes 12.0 from immunophenotype(monoclonal_b_cell) to diagnosis(pulmonary_
 contributes 0.15 from immunophenotype(reactive_polyclonal) to diagnosis(pulmonary_malt_lymphoma)
   source "ERS Eur Respir J 2016;47:1244 (polyclonal/reactive lymphoid infiltrate argues against MALT lymphoma)" trust authoritative
 uncertain { immunophenotype(monoclonal_b_cell), immunophenotype(reactive_polyclonal) } for diagnosis(pulmonary_malt_lymphoma)
-  source "PMC12209244 (clonality/immunophenotype on adequate tissue not yet reported; decisive discriminator)"
+  source "PMC12209244 (clonality/immunophenotype on adequate tissue not yet reported; decisive discriminator)" trust authoritative
 
 % u-clonality vs adenocarcinoma: the same tissue result swings adenocarcinoma the
 % other way -- a monoclonal B-cell result essentially excludes an epithelial tumor;
@@ -266,4 +266,4 @@ contributes 0.1 from immunophenotype(monoclonal_b_cell) to diagnosis(pneumonic_t
 contributes 1.5 from immunophenotype(reactive_polyclonal) to diagnosis(pneumonic_type_adenocarcinoma)
   source "Frontiers Oncol 2023;13:1234291 (no clonal lymphoid population -> reconsider an epithelial malignancy)" trust inferred
 uncertain { immunophenotype(monoclonal_b_cell), immunophenotype(reactive_polyclonal) } for diagnosis(pneumonic_type_adenocarcinoma)
-  source "PMC12209244 (tissue immunophenotype pending; result reclassifies lymphoid vs epithelial)"
+  source "PMC12209244 (tissue immunophenotype pending; result reclassifies lymphoid vs epithelial)" trust authoritative

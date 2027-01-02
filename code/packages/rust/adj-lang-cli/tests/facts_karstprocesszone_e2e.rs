@@ -88,7 +88,7 @@ fn karst_process_zone_places_speleothem_deposition_above_the_water_table() {
     );
     assert!(
         out.contains("nps.gov/subjects/caves/speleothems.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

@@ -52,7 +52,7 @@ fn fossil_preservation_type_recall_binds_the_description_directly() {
         "mold means three_dimensional_impression_of_all_or_part_of_a_body_fossil_or_trace_fossil: {out}"
     );
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the National Park Service citation: {out}"
     );
 }

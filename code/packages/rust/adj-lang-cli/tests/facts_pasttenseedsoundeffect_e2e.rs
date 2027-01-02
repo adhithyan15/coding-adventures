@@ -65,7 +65,7 @@ fn past_tense_ed_sound_effect_recalls_forward_with_citation() {
         "the /id/ sound adds a whole syllable to a word: {out}"
     );
     assert!(
-        out.contains("7esl.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("7esl.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the 7ESL citation: {out}"
     );
 }

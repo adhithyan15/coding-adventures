@@ -50,7 +50,8 @@ fn mathematics_place_value_recall_binds_value_with_citation() {
     assert!(out.contains("\"V\":\"10\""), "tens -> 10: {out}");
     // The answer carries the Cuemath citation and its honest trust tier as proof.
     assert!(
-        out.contains("cuemath.com/numbers/place-value") && out.contains("\"trust\":\"consensus\""),
+        out.contains("cuemath.com/numbers/place-value")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation with locator and trust tier: {out}"
     );
     // "dozen" is not a place-value column — honest abstention, never a fabricated value.

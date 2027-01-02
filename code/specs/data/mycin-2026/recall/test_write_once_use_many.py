@@ -96,7 +96,7 @@ def test_forward_and_reverse_share_identical_provenance() -> None:
     rev_cite = _answers(rev)[0]["citations"][0]
     # Same written edge → byte-identical source span + locator + trust, both directions.
     assert fwd_cite == rev_cite, "forward and reverse must cite the identical written fact"
-    assert fwd_cite["trust"] == "authoritative"
+    assert fwd_cite["annotations"]["trust"] == "authoritative"
 
 
 # ---- (C) every returned citation echoes a span that really lives in the library ----
@@ -156,7 +156,7 @@ def test_enumerate_binds_full_set_each_cited() -> None:
     assert expected, "no autosomal_dominant edges found in genetics-edges.adj"
     assert set(bound) == expected, f"engine enumerated {set(bound)} != written {expected}"
     for disease, ans in bound.items():
-        assert ans["citations"][0]["trust"] == "authoritative", f"{disease} uncited"
+        assert ans["citations"][0]["annotations"]["trust"] == "authoritative", f"{disease} uncited"
 
 
 # ---- (D) querying is read-only: the libraries are byte-identical afterwards --------

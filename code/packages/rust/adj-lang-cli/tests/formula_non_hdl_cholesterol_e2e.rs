@@ -67,7 +67,8 @@ fn imports_non_hdl_library_and_computes_it_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -99,7 +100,8 @@ fn computes_total_cholesterol_from_non_hdl_and_hdl_with_citation() {
         "total_cholesterol(150, 40) = 190: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "total_cholesterol carries its StatPearls citation: {s}"
     );
 }
@@ -131,7 +133,8 @@ fn computes_hdl_cholesterol_from_total_and_non_hdl_with_citation() {
         "hdl_cholesterol(190, 150) = 40: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "hdl_cholesterol carries its StatPearls citation: {s}"
     );
 }

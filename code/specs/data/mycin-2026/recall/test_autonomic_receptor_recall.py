@@ -92,7 +92,7 @@ def test_engine_binds_every_effect_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {effect}, f"{receptor}: bound {set(bound)} != {{{effect}}}"
         cite = bound[effect]
-        assert cite.get("trust") == "authoritative", f"{receptor}/{effect} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{receptor}/{effect} not authoritative"
         assert cite.get("source"), f"{receptor}/{effect} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

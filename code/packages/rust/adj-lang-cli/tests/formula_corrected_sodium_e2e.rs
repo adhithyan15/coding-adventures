@@ -70,7 +70,8 @@ fn imports_corrected_sodium_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied correction carries its cited provenance: {s}"
     );
 }
@@ -101,7 +102,8 @@ fn computes_measured_sodium_from_corrected_with_citation() {
         "measured_sodium(134, 600) = 126: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "measured_sodium carries its cited provenance: {s}"
     );
 }
@@ -133,7 +135,8 @@ fn computes_glucose_from_corrected_and_measured_with_citation() {
         "glucose(134, 126) = 600: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "glucose carries its cited provenance: {s}"
     );
 }

@@ -15,7 +15,7 @@
 #     source "Pope JH et al., NEJM 1995"
 #
 #   contributes 1.5 from pmh(hypertension) to acs
-#     trust empirical
+#     @trust(empirical)
 #
 #   uncertain { precipitator(exertional),
 #               precipitator(rest),
@@ -43,6 +43,12 @@ LBRACK            = "["
 RBRACK            = "]"
 COMMA             = ","
 QUESTION          = "?"
+
+# `@` opens an author annotation (`@key` or `@key(value)`), and `::` qualifies
+# its key (`@er::grade`) so two packages need not collide. ADJ-ANNOTATIONS.
+# DCOLON must precede COLON: patterns are tried in definition order.
+AT                = "@"
+DCOLON            = "::"
 COLON             = ":"
 
 # ----------------------------------------------------------------
@@ -151,8 +157,3 @@ keywords:
   trust
   locator
   cites
-  consensus
-  authoritative
-  empirical
-  inferred
-  unattributed

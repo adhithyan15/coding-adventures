@@ -88,7 +88,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// It became satisfiable only when that `cites` moved into the cardiac row.
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -117,7 +117,7 @@ fn muscle_nuclei_count_recalls_skeletal_as_multinucleated_with_citation() {
         "skeletal muscle should recall as multinucleated: {out}"
     );
     // THIS PIN WAS `contains("seer.cancer.gov") &&
-    // contains("\"trust\":\"authoritative\"")` -- satisfied by ANY SEER
+    // contains("\"annotations\":{\"trust\":\"authoritative\"}")` -- satisfied by ANY SEER
     // citation, constraining no sentence text at all. Now the answer is pinned
     // to its own whole citations array.
     assert!(

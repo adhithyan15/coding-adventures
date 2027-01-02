@@ -61,7 +61,7 @@ fn fossil_formation_type_recall_binds_the_description_directly() {
         "amber means preserved_in_hardened_tree_sap: {out}"
     );
     assert!(
-        out.contains("ducksters.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("ducksters.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Ducksters citation: {out}"
     );
 }

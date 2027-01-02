@@ -54,7 +54,7 @@ fn language_alphabet_recall_binds_position_forward_and_reverse() {
     // The answer carries the Simple-Wikipedia citation as its proof, at consensus trust.
     assert!(
         out.contains("simple.wikipedia.org/wiki/English_alphabet")
-            && out.contains("\"trust\":\"consensus\""),
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the encyclopedia citation: {out}"
     );
     // `3` is a digit, not one of the 26 letter rows — honest abstention, never invented.

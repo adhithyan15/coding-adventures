@@ -15,12 +15,14 @@
 //! verification status) lives at the rulebook-acquisition layer and
 //! is referenced from here by `source` + `locator`.
 
-/// Citation + trust signal for a single clause.
+use std::collections::BTreeMap;
+
+/// Citation + author annotations for a single clause.
 ///
 /// Designed so the common case is a one-liner — `Provenance::cited("AHA 2021
 /// chest-pain guideline §3.2")` — while still carrying enough
-/// structure that an audit reader can sort, filter, and aggregate
-/// across clauses by trust tier.
+/// structure that an audit reader can re-find the cited bytes and read
+/// whatever the author noted about the clause.
 ///
 /// `Provenance::unattributed()` is the explicit sentinel for "this
 /// clause has no citation." It is preserved as a value rather than
@@ -56,13 +58,11 @@ pub struct Provenance {
     pub snapshot: Option<ContentHash>,
     /// Human-readable citation. Typically a journal reference, a
     /// guideline name + year, a statute, a clinical trial id, etc.
-    /// Empty string only when `trust_tier == TrustTier::Unattributed`.
+    /// Empty string when the clause cites nothing.
     pub source: String,
     /// Optional locator within the source — page, section, paragraph,
     /// figure number, court-opinion page-line.
     pub locator: Option<String>,
-    /// How much weight a reviewer should place on this clause.
-    pub trust_tier: TrustTier,
     /// **Corroborating** citations (ADJ-A9): additional independent sources
     /// that support the *same* clause/LR. Distinct from the engine's
     /// `source_disagreements` machinery, which compares *different* clauses
@@ -73,6 +73,16 @@ pub struct Provenance {
     /// the same fact would inflate posteriors). Empty for the common
     /// single-citation case; defaults to empty everywhere.
     pub corroborations: Vec<Citation>,
+    /// **Author annotations** (ADJ-ANNOTATIONS): whatever the author chose to
+    /// record about the clause — `trust`, `reviewed_by`, a date, anything.
+    ///
+    /// The engine carries this map into proofs and answers and **never reads
+    /// it**: there is no list of allowed keys or values, no default, no
+    /// ordering and no propagation from premises to conclusions. A policy over
+    /// these values belongs to whoever reads the proof. It is ordered
+    /// (`BTreeMap`) so output is deterministic. Nothing here is checked, so a
+    /// reader must treat it as the author's claim.
+    pub annotations: BTreeMap<String, String>,
 }
 
 /// The verbatim span a clause rests on, or an explicit admission that it has
@@ -298,7 +308,7 @@ impl ContentHash {
 /// One corroborating citation (ADJ-A9). Both fields are required: a
 /// corroboration with no locator is not re-checkable, and the whole point is
 /// that an auditor can re-fetch the span. Co-equal with the clause's primary
-/// `source`/`locator`; inherits the clause's [`TrustTier`].
+/// `source`/`locator`; the clause's annotations cover it too.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Citation {
     /// Human-readable citation span — the verbatim quote or reference.
@@ -317,55 +327,22 @@ impl Citation {
     }
 }
 
-/// A coarse trust-tier rank. The variants are ordered from highest
-/// (consensus across multiple authoritative sources) to lowest
-/// (modeller intuition with no external grounding).
-///
-/// `Eq + Ord` is derived deliberately: tools that aggregate proofs
-/// can sort by trust tier without re-implementing the ordering, and
-/// the order in the source determines the order — `Consensus <
-/// Authoritative < Empirical < Inferred < Unattributed` by `PartialOrd`,
-/// which corresponds to "more trustworthy is smaller" so a min-tier
-/// reduction picks the strongest provenance in a proof.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum TrustTier {
-    /// Multi-society / cross-authority consensus. E.g. AHA + ESC
-    /// + ACC agreeing on a treatment recommendation.
-    Consensus,
-    /// Single authoritative source — a guideline, a statute, a
-    /// peer-reviewed meta-analysis. The "default reasonable" tier
-    /// for most clauses.
-    Authoritative,
-    /// Cohort study, case series, retrospective analysis. Lower
-    /// power than `Authoritative` but still empirically grounded.
-    Empirical,
-    /// Derived by an LLM or by a knowledge engineer from training
-    /// data, not from an external citation. ADJ44's recursive
-    /// rulebook derivation marks rules at this tier when no
-    /// external authority has been resolved.
-    Inferred,
-    /// No citation. The clause is asserted by the modeller without
-    /// external grounding. Distinct from "citation not yet
-    /// recorded" — the modeller explicitly committed to no source.
-    Unattributed,
-}
-
 impl Provenance {
-    /// Construct a `Provenance` with the classic three fields explicit.
+    /// Construct a `Provenance` from a citation label and its locator.
     ///
     /// The quote is [`Quote::Unmigrated`] and the snapshot is `None`: every
     /// existing caller predates the §E.3 split, and the honest record of that
     /// is "no checkable span was captured", not a guess. A verifier reports
     /// these `Unverified` — never `Verified`. Use [`with_quote`](Self::with_quote)
     /// to record a real span.
-    pub fn new(source: impl Into<String>, locator: Option<String>, trust_tier: TrustTier) -> Self {
+    pub fn new(source: impl Into<String>, locator: Option<String>) -> Self {
         Self {
             quote: Quote::Unmigrated,
             snapshot: None,
             source: source.into(),
             locator,
-            trust_tier,
             corroborations: Vec::new(),
+            annotations: BTreeMap::new(),
         }
     }
 
@@ -416,29 +393,24 @@ impl Provenance {
         Some(self)
     }
 
-    /// The common case: a single-line citation at
-    /// [`TrustTier::Authoritative`]. Used for the bulk of
-    /// guideline-derived clauses.
+    /// The common case: a single-line citation.
     pub fn cited(source: impl Into<String>) -> Self {
-        Self::new(source, None, TrustTier::Authoritative)
+        Self::new(source, None)
     }
 
-    /// A citation at consensus tier.
-    pub fn consensus(source: impl Into<String>) -> Self {
-        Self::new(source, None, TrustTier::Consensus)
-    }
-
-    /// Empirical observation; the bulk of LR magnitudes in the
-    /// HEART-score / Panju 1998 literature land here.
-    pub fn empirical(source: impl Into<String>) -> Self {
-        Self::new(source, None, TrustTier::Empirical)
-    }
-
-    /// No external grounding. Use this when adapting a rulebook
-    /// from a non-citing source or when the modeller is explicitly
+    /// No external grounding: an empty `source`. Use this when adapting a
+    /// rulebook from a non-citing source or when the modeller is explicitly
     /// committing to a fact on their own authority.
     pub fn unattributed() -> Self {
-        Self::new(String::new(), None, TrustTier::Unattributed)
+        Self::new(String::new(), None)
+    }
+
+    /// Attach one author annotation, replacing any earlier value of the same
+    /// key. Returns a new value. Bounds and duplicate detection belong to
+    /// whoever builds clauses from author text (the `adj-lang` lowerer).
+    pub fn with_annotation(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.annotations.insert(key.into(), value.into());
+        self
     }
 
     /// Convenience: attach a locator to an existing provenance.
@@ -480,29 +452,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cited_lands_at_authoritative_tier() {
+    fn cited_has_a_source_and_no_annotations() {
         let p = Provenance::cited("AHA 2021 chest-pain guideline");
-        assert_eq!(p.trust_tier, TrustTier::Authoritative);
         assert!(p.locator.is_none());
         assert_eq!(p.source, "AHA 2021 chest-pain guideline");
+        // No default is invented for a cited clause.
+        assert!(p.annotations.is_empty());
     }
 
     #[test]
-    fn unattributed_has_empty_source() {
+    fn unattributed_has_empty_source_and_no_annotations() {
         let p = Provenance::unattributed();
-        assert_eq!(p.trust_tier, TrustTier::Unattributed);
         assert!(p.source.is_empty());
+        assert!(p.annotations.is_empty());
     }
 
     #[test]
-    fn trust_tier_ord_puts_consensus_lowest_value() {
-        // "Lower variant => stronger trust" is the convention so
-        // that min(...) over a proof's contributions picks the
-        // strongest provenance in evidence.
-        assert!(TrustTier::Consensus < TrustTier::Authoritative);
-        assert!(TrustTier::Authoritative < TrustTier::Empirical);
-        assert!(TrustTier::Empirical < TrustTier::Inferred);
-        assert!(TrustTier::Inferred < TrustTier::Unattributed);
+    fn with_annotation_orders_keys_and_replaces_a_repeated_one() {
+        let p = Provenance::cited("s")
+            .with_annotation("trust", "inferred")
+            .with_annotation("checked", "2026-12-22")
+            .with_annotation("trust", "authoritative");
+        let pairs: Vec<(&str, &str)> = p
+            .annotations
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [("checked", "2026-12-22"), ("trust", "authoritative")]
+        );
+        // Annotations are part of a clause's exact identity.
+        assert_ne!(p, Provenance::cited("s"));
     }
 
     #[test]
@@ -540,7 +521,7 @@ mod tests {
         );
         assert_eq!(q.corroborations[1].source, "Brouwer 2010");
         assert_eq!(q.corroborations[1].locator, "https://asm.org/b");
-        // Corroborations are documentary: trust tier is unchanged.
-        assert_eq!(q.trust_tier, TrustTier::Authoritative);
+        // Corroborations are documentary: they add no annotation.
+        assert!(q.annotations.is_empty());
     }
 }

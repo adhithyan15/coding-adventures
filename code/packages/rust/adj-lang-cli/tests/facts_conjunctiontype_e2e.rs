@@ -50,7 +50,7 @@ fn conjunction_type_recall_binds_the_description_directly() {
         "subordinating_conjunction means joins_dependent_clauses_to_independent_clauses: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

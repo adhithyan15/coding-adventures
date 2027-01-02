@@ -72,7 +72,7 @@ fn physics_heat_transfer_recall_binds_mechanism_with_citation() {
     // The answer carries the NASA Next Gen STEM citation as its proof, at the
     // `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Evaporation is a phase change, not one of the three modes of heat

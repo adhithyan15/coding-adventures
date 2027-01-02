@@ -48,7 +48,7 @@ fn mathematics_ordinals_recall_binds_word_forward_and_reverse() {
     assert!(out.contains("\"N\":\"3\""), "third -> 3: {out}");
     // The answer carries the EF citation (locator + trust) as its proof.
     assert!(
-        out.contains("ef.edu") && out.contains("\"trust\":\"consensus\""),
+        out.contains("ef.edu") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the EF citation: {out}"
     );
     // 11 is not a listed row — honest abstention, no fabricated ordinal.

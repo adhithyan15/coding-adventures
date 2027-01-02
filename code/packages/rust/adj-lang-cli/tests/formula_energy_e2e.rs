@@ -65,7 +65,7 @@ fn imports_energy_library_and_computes_work_with_citation() {
     );
     // … AND the NASA citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("grc.nasa.gov/www/k-12/airplane/work.html"),
         "applied law carries its cited provenance: {s}"
     );
@@ -98,7 +98,8 @@ fn computes_kinetic_energy_as_half_mass_velocity_squared_with_citation() {
         "kinetic_energy(2, 3) = 9: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("hyperphysics.gsu.edu/hbase/ke.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("hyperphysics.gsu.edu/hbase/ke.html"),
         "kinetic energy carries its HyperPhysics citation: {s}"
     );
 }

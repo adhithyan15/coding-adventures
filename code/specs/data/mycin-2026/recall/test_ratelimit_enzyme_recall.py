@@ -94,7 +94,7 @@ def test_engine_binds_every_enzyme_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {enzyme}, f"{pathway}: bound {set(bound)} != {{{enzyme}}}"
         cite = bound[enzyme]
-        assert cite.get("trust") == "authoritative", f"{pathway}/{enzyme} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{pathway}/{enzyme} not authoritative"
         assert cite.get("source"), f"{pathway}/{enzyme} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

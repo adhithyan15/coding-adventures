@@ -52,7 +52,7 @@ fn imports_bmi_library_and_computes_forward_with_citation() {
         "bmi(70, 1.75) = 22.857142857142858: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("who.int"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("who.int"),
         "bmi carries its WHO provenance: {s}"
     );
 }
@@ -85,7 +85,7 @@ fn solves_for_body_mass_from_bmi_with_the_same_citation() {
         "body_mass_from_bmi(17.5, 2) = 70: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("who.int"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("who.int"),
         "carries the same WHO citation as the forward bmi formula: {s}"
     );
 }

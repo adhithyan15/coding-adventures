@@ -78,7 +78,8 @@ fn imports_gfr_library_and_computes_it_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -112,7 +113,8 @@ fn computes_filtration_coefficient_from_gfr_and_pressures_with_citation() {
         "filtration_coefficient(182, 60, 17, 42, 12) = 14: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "filtration_coefficient carries its StatPearls citation: {s}"
     );
 }
@@ -146,7 +148,8 @@ fn computes_glomerular_capillary_hydrostatic_pressure_with_citation() {
         "glomerular_capillary_hydrostatic_pressure(182, 14, 17, 42, 12) = 60: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "glomerular_capillary_hydrostatic_pressure carries its StatPearls citation: {s}"
     );
 }
@@ -180,7 +183,8 @@ fn computes_bowman_space_hydrostatic_pressure_with_citation() {
         "bowman_space_hydrostatic_pressure(182, 14, 60, 42, 12) = 17: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "bowman_space_hydrostatic_pressure carries its StatPearls citation: {s}"
     );
 }
@@ -214,7 +218,8 @@ fn computes_glomerular_capillary_oncotic_pressure_with_citation() {
         "glomerular_capillary_oncotic_pressure(182, 14, 60, 17, 12) = 42: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "glomerular_capillary_oncotic_pressure carries its StatPearls citation: {s}"
     );
 }
@@ -249,7 +254,8 @@ fn computes_bowman_space_oncotic_pressure_with_citation() {
         "bowman_space_oncotic_pressure(182, 14, 60, 17, 42) = 12: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "bowman_space_oncotic_pressure carries its StatPearls citation: {s}"
     );
 }

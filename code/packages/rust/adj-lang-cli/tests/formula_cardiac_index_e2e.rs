@@ -68,7 +68,8 @@ fn imports_ci_library_and_computes_cardiac_index_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_cardiac_output_from_ci_and_bsa_with_citation() {
         "cardiac_output(3, 2) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "cardiac_output carries its StatPearls citation: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_bsa_from_co_and_ci_with_citation() {
         "body_surface_area(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "body_surface_area carries its StatPearls citation: {s}"
     );
 }

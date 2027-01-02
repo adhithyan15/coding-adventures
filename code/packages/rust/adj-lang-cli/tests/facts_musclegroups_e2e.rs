@@ -68,7 +68,7 @@ fn json(s: &str) -> String {
 fn row_citation(muscle: &str) -> String {
     let (_, _, sentence, locator) = row(muscle);
     format!(
-        "\"source\":\"{}\",\"locator\":\"{locator}\",\"trust\":\"consensus\",\"corroborations\":[]",
+        "\"source\":\"{}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]",
         json(sentence)
     )
 }

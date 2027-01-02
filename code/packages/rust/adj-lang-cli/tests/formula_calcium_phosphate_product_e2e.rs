@@ -69,7 +69,8 @@ fn imports_calcium_phosphate_product_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_serum_calcium_from_product_and_phosphate_with_citation() {
         "serum_calcium(36, 4) = 9: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_calcium carries its cited provenance: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_serum_phosphate_from_product_and_calcium_with_citation() {
         "serum_phosphate(36, 9) = 4: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_phosphate carries its cited provenance: {s}"
     );
 }

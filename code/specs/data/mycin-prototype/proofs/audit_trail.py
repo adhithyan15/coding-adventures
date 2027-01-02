@@ -44,7 +44,7 @@ def render(cid, rb, findings, cli):
         run += s["logit"]
         ev = s.get("evidence", "—") if isinstance(s.get("evidence"), str) else ", ".join(s.get("evidence", []))
         src = (s.get("source") or "")[:48]
-        lines.append(f"| {s['kind']} | {ev} | {s['logit']:+.3f} | {sigmoid(run):.4f} | {src} | {s.get('trust','')} |")
+        lines.append(f"| {s['kind']} | {ev} | {s['logit']:+.3f} | {sigmoid(run):.4f} | {src} | {s['annotations']['trust'] if s.get('source') else ''} |")
     lines.append(f"\n**Final P({lead}) = {r['posterior']:.4f}** — every step traces to a cited "
                  f"source clause; no model was consulted to produce or to audit this.\n")
     return "\n".join(lines)

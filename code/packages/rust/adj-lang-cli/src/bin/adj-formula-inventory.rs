@@ -122,8 +122,15 @@ fn run() -> Result<(), Failure> {
     }
     let text = std::str::from_utf8(&source)
         .map_err(|error| Failure::Input(format!("source is not UTF-8: {error}")))?;
-    let inventory = adj_lang::formula_source_map(text)
-        .map_err(|error| Failure::Input(format!("formula source map failed: {error:?}")))?;
+    let inventory = adj_lang::formula_source_map(text).map_err(|error| {
+        // A parse error quotes the source, which on a sensitive run may be
+        // an annotation value.
+        let detail = format!("{error:?}");
+        Failure::Input(format!(
+            "formula source map failed: {}",
+            adj_lang_cli::annotation_value(&detail, adj_lang_cli::sensitive_input())
+        ))
+    })?;
 
     let guarded = inventory.iter().any(|item| !item.preconditions.is_empty());
     let formulas = inventory

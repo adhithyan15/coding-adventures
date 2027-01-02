@@ -135,7 +135,10 @@ impl Steps {
                     goal: text(s, "goal"),
                     source: text(s, "source"),
                     locator: text(s, "locator"),
-                    trust: text(s, "trust"),
+                    trust: s["annotations"]["trust"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
                     corroborations: s["corroborations"]
                         .as_array()
                         .unwrap_or_else(|| panic!("`corroborations` is an array: {s}"))
@@ -170,9 +173,9 @@ mod tests {
 
     fn sample() -> Value {
         json!([
-            {"kind":"rule","goal":"p(X, Y)","source":"S0","locator":"L0","trust":"consensus","corroborations":[]},
-            {"kind":"fact","goal":"q(X, N)","source":"S1","locator":"L1","trust":"authoritative","corroborations":[]},
-            {"kind":"fact","goal":"r(N, Y)","source":"S2","locator":"L2","trust":"consensus","corroborations":[{"source":"x"}]}
+            {"kind":"rule","goal":"p(X, Y)","source":"S0","locator":"L0","annotations":{"trust":"consensus"},"corroborations":[]},
+            {"kind":"fact","goal":"q(X, N)","source":"S1","locator":"L1","annotations":{"trust":"authoritative"},"corroborations":[]},
+            {"kind":"fact","goal":"r(N, Y)","source":"S2","locator":"L2","annotations":{"trust":"consensus"},"corroborations":[{"source":"x"}]}
         ])
     }
 
@@ -194,7 +197,7 @@ mod tests {
     #[should_panic(expected = "exactly one step")]
     fn ambiguous_predicate_panics() {
         let mut v = sample();
-        v.as_array_mut().unwrap().push(json!({"kind":"fact","goal":"q(A, B)","source":"","locator":"","trust":"t","corroborations":[]}));
+        v.as_array_mut().unwrap().push(json!({"kind":"fact","goal":"q(A, B)","source":"","locator":"","annotations":{"trust":"t"},"corroborations":[]}));
         Steps::from_json(&v).by_predicate("q");
     }
 

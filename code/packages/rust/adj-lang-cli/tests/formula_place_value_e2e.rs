@@ -66,7 +66,7 @@ fn tens_and_ones_compose_a_two_digit_number_via_product_and_sum() {
         "tens_and_ones_to_number(4, 7) = 47: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"consensus\"")
+        s.contains("\"annotations\":{\"trust\":\"consensus\"}")
             && s.contains("mathsisfun.com/definitions/positional-notation.html"),
         "carries the positional-notation citation: {s}"
     );
@@ -129,7 +129,7 @@ fn tens_digit_decomposes_via_floor() {
         "tens_digit(47) = 4: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"consensus\"")
+        s.contains("\"annotations\":{\"trust\":\"consensus\"}")
             && s.contains("mathsisfun.com/definitions/positional-notation.html"),
         "carries the positional-notation citation: {s}"
     );

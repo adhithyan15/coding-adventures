@@ -14,7 +14,7 @@
 //! primarily by a sentence about insulin.
 //!
 //! WHY THE PINS LOOK LIKE THIS. The old citation assertion here was
-//! `out.contains("seer.cancer.gov") && out.contains("\"trust\":\"authoritative\"")`
+//! `out.contains("seer.cancer.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}")`
 //! -- satisfied by ANY SEER citation, constraining no sentence text, and
 //! before this change satisfied by the insulin span riding on the glucagon
 //! answer. It could not fail for the bug it was meant to cover. Each answer
@@ -112,7 +112,7 @@ fn ask(tag: &str, goal: &str) -> String {
 /// does not satisfy this; it has to be THIS answer's own citation.
 fn citation(span: &str) -> String {
     format!(
-        "{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}"
+        "{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}"
     )
 }
 

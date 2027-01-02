@@ -61,7 +61,7 @@ fn chemistry_particle_charge_recall_binds_charge_with_citation() {
     // The answer carries the DOE citation as its proof, at authoritative trust
     // (a primary U.S. government science source).
     assert!(
-        out.contains("energy.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("energy.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation at authoritative trust: {out}"
     );
     // "positron" is not in the table — honest abstention, never a fabricated
@@ -69,7 +69,7 @@ fn chemistry_particle_charge_recall_binds_charge_with_citation() {
     assert!(out.contains("\"abstained\":true"), "positron abstains: {out}");
 }
 
-const SUB_PIN: &str = r#""bindings":{"C":"positive"},"citations":[{"source":"Atomic nuclei consist of electrically positive protons and electrically neutral neutrons. These are held together by the strongest known fundamental force, called the strong force. The nucleus makes up much less than .01% of the volume of the atom, but typically contains more than 99.9% of the mass of the atom. The chemical properties of a substance are determined by the negatively charged electrons enshrouding the nucleus.","locator":"https://www.energy.gov/science/doe-explainsnuclei","trust":"authoritative""#;
+const SUB_PIN: &str = r#""bindings":{"C":"positive"},"citations":[{"source":"Atomic nuclei consist of electrically positive protons and electrically neutral neutrons. These are held together by the strongest known fundamental force, called the strong force. The nucleus makes up much less than .01% of the volume of the atom, but typically contains more than 99.9% of the mass of the atom. The chemical properties of a substance are determined by the negatively charged electrons enshrouding the nucleus.","locator":"https://www.energy.gov/science/doe-explainsnuclei","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn subatomic_particles_source_is_one_contiguous_doe_passage() {

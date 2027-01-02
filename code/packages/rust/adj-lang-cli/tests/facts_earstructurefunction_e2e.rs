@@ -63,7 +63,7 @@ fn citation() -> String {
         .map(|s| format!("{{\"source\":\"{s}\",\"locator\":\"{LOCATOR}\"}}"))
         .collect();
     format!(
-        "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[{}]",
+        "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{}]",
         corr.join(",")
     )
 }

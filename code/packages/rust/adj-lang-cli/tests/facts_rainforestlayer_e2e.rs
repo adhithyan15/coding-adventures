@@ -56,7 +56,8 @@ fn rainforest_layer_recall_binds_the_description_directly() {
     // uniform table-wide tier that per-row provenance exists to replace, and
     // updating it is the point of the change, not a concession to it.
     assert!(
-        out.contains("nationalgeographic.org") && out.contains("\"trust\":\"inferred\""),
+        out.contains("nationalgeographic.org")
+            && out.contains("\"annotations\":{\"trust\":\"inferred\"}"),
         "carries the National Geographic citation, at the reasoned tier: {out}"
     );
 }
@@ -121,7 +122,7 @@ fn assert_layer_row(tag: &str, layer: &str, span: &str, tier: &str) -> String {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"{tier}\""
+            "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"{tier}\"}}"
         )),
         "{layer} carries its own sentence at tier {tier}: {out}"
     );
@@ -187,7 +188,7 @@ fn rainforest_emergent_and_canopy_are_reasoned_not_read() {
         "inferred",
     );
     assert!(
-        !out.contains("\"trust\":\"consensus\""),
+        !out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "a reasoned row does not claim the read tier: {out}"
     );
 

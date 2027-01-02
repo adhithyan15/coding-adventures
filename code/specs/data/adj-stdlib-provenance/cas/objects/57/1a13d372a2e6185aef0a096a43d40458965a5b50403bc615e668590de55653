@@ -104,6 +104,9 @@
           "claim_id": "adj.input.arithmetic.percent_of.whole",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt",
               "quote": {
@@ -112,8 +115,7 @@
                 "snapshot_sha256": "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28",
                 "text_sha256": "1a8ec1ad749f8e4404e607c5f3592da31a1b642af6441b48547384d956417094"
               },
-              "source": "percent-of input fixture",
-              "trust": "authoritative"
+              "source": "percent-of input fixture"
             },
             "term": "whole(50)"
           },
@@ -139,6 +141,9 @@
           "claim_id": "adj.input.arithmetic.percent_of.rate",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt",
               "quote": {
@@ -147,8 +152,7 @@
                 "snapshot_sha256": "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28",
                 "text_sha256": "91ccf7b85ad9a0758c0b0d20fccc2c97c9ecc875f17cde04c8ff5342ecb0c4e5"
               },
-              "source": "percent-of input fixture",
-              "trust": "authoritative"
+              "source": "percent-of input fixture"
             },
             "term": "rate(20)"
           },
@@ -233,6 +237,9 @@
                 "f64_bits": "4034000000000000",
                 "fact": {
                   "provenance": {
+                    "annotations": {
+                      "trust": "authoritative"
+                    },
                     "corroborations": [],
                     "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt",
                     "quote": {
@@ -241,8 +248,7 @@
                       "snapshot_sha256": "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28",
                       "text_sha256": "91ccf7b85ad9a0758c0b0d20fccc2c97c9ecc875f17cde04c8ff5342ecb0c4e5"
                     },
-                    "source": "percent-of input fixture",
-                    "trust": "authoritative"
+                    "source": "percent-of input fixture"
                   },
                   "term": "rate(20)"
                 },
@@ -260,6 +266,9 @@
             "f64_bits": "4049000000000000",
             "fact": {
               "provenance": {
+                "annotations": {
+                  "trust": "authoritative"
+                },
                 "corroborations": [],
                 "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt",
                 "quote": {
@@ -268,8 +277,7 @@
                   "snapshot_sha256": "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28",
                   "text_sha256": "1a8ec1ad749f8e4404e607c5f3592da31a1b642af6441b48547384d956417094"
                 },
-                "source": "percent-of input fixture",
-                "trust": "authoritative"
+                "source": "percent-of input fixture"
               },
               "term": "whole(50)"
             },
@@ -313,6 +321,9 @@
               "source_sha256": "f396c3ec4dd5535b9b7db7d12c38913ed5cf1dfbc040afb471e341bf6be78834"
             },
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "https://openstax.org/books/contemporary-mathematics/pages/3-4-rational-numbers",
               "quote": {
@@ -321,8 +332,7 @@
                 "snapshot_sha256": "ac765615e8da33fba525925ae28f392d3c9343ac7539ea54fd0a103ca18fc718",
                 "text_sha256": "ac765615e8da33fba525925ae28f392d3c9343ac7539ea54fd0a103ca18fc718"
               },
-              "source": "n% of x items is (n/100)*x.",
-              "trust": "authoritative"
+              "source": "n% of x items is (n/100)*x."
             },
             "quote": {
               "byte_len": 27,
@@ -357,6 +367,9 @@
               "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
             },
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "https://mathworld.wolfram.com/Quotient.html",
               "quote": {
@@ -365,8 +378,7 @@
                 "snapshot_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29",
                 "text_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29"
               },
-              "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0.",
-              "trust": "authoritative"
+              "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0."
             },
             "quote": {
               "byte_len": 108,
@@ -401,6 +413,9 @@
               "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
             },
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "https://mathworld.wolfram.com/Product.html",
               "quote": {
@@ -409,8 +424,7 @@
                 "snapshot_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b",
                 "text_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b"
               },
-              "source": "The term \"product\" refers to the result of one or more multiplications.",
-              "trust": "authoritative"
+              "source": "The term \"product\" refers to the result of one or more multiplications."
             },
             "quote": {
               "byte_len": 71,
@@ -427,6 +441,9 @@
               "claim_id": "adj.input.arithmetic.percent_of.whole",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt",
                   "quote": {
@@ -435,8 +452,7 @@
                     "snapshot_sha256": "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28",
                     "text_sha256": "1a8ec1ad749f8e4404e607c5f3592da31a1b642af6441b48547384d956417094"
                   },
-                  "source": "percent-of input fixture",
-                  "trust": "authoritative"
+                  "source": "percent-of input fixture"
                 },
                 "term": "whole(50)"
               },
@@ -470,6 +486,9 @@
               "claim_id": "adj.input.arithmetic.percent_of.rate",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt",
                   "quote": {
@@ -478,8 +497,7 @@
                     "snapshot_sha256": "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28",
                     "text_sha256": "91ccf7b85ad9a0758c0b0d20fccc2c97c9ecc875f17cde04c8ff5342ecb0c4e5"
                   },
-                  "source": "percent-of input fixture",
-                  "trust": "authoritative"
+                  "source": "percent-of input fixture"
                 },
                 "term": "rate(20)"
               },

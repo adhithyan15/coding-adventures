@@ -94,7 +94,7 @@ def test_engine_binds_every_sign_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {sign}, f"{nerve}: bound {set(bound)} != {{{sign}}}"
         cite = bound[sign]
-        assert cite.get("trust") == "authoritative", f"{nerve}/{sign} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{nerve}/{sign} not authoritative"
         assert cite.get("source"), f"{nerve}/{sign} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

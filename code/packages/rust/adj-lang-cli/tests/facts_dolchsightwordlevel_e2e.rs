@@ -68,7 +68,8 @@ fn dolch_sight_word_level_recall_binds_the_level_with_citation() {
         "'the' is a Dolch Pre-Primer word: {out}"
     );
     assert!(
-        out.contains("ufli.education.ufl.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ufli.education.ufl.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the UFLI citation at authoritative trust: {out}"
     );
 }

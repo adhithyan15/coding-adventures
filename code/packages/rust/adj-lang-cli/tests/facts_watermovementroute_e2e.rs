@@ -105,7 +105,7 @@ fn runoff_moves_water_across_the_surface() {
     // corroborations array as one run of bytes binds them to each other.
     assert!(
         out.contains(
-            "\"source\":\"Water moves across the surface through snowmelt, runoff, and streamflow.\",\"locator\":\"https://www.usgs.gov/water-science-school/water-cycle\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"Water moves across the surface through snowmelt, runoff, and streamflow.\",\"locator\":\"https://www.usgs.gov/water-science-school/water-cycle\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "runoff's whole warrant, contiguous and with no corroborations: {out}"
     );
@@ -125,7 +125,7 @@ fn runoff_moves_water_across_the_surface() {
     // `locator` as its last key, so pairing it with `trust` can only
     // match the row's own warrant.
     assert!(
-        out.contains("\"locator\":\"https://www.usgs.gov/water-science-school/water-cycle\",\"trust\":\"authoritative\""),
+        out.contains("\"locator\":\"https://www.usgs.gov/water-science-school/water-cycle\",\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

@@ -78,7 +78,7 @@ fn cockcroft_gault_multistep_computes_creatinine_clearance() {
     );
     // The formula's own citation rides on the answer.
     assert!(
-        s.contains("NBK555956") && s.contains("\"trust\":\"authoritative\""),
+        s.contains("NBK555956") && s.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the Cockcroft-Gault citation: {s}"
     );
 }

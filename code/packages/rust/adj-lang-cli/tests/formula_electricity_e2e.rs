@@ -65,7 +65,7 @@ fn imports_electricity_library_and_computes_ohms_law_with_citation() {
     );
     // … AND the HyperPhysics citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/electric/ohmlaw.html"),
         "applied law carries its cited provenance: {s}"
     );
@@ -98,7 +98,7 @@ fn computes_electric_power_as_voltage_times_current_with_citation() {
         "power(6, 2) = 12: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/electric/elepow.html"),
         "electric power carries its HyperPhysics citation: {s}"
     );
@@ -133,7 +133,7 @@ fn solves_for_current_from_voltage_with_the_same_citation() {
         "current_from_voltage(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/electric/ohmlaw.html"),
         "carries the same HyperPhysics citation as the forward voltage/resistance formulas: {s}"
     );

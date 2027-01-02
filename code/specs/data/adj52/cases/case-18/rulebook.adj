@@ -236,7 +236,7 @@ contributes 6.0 from lactate(elevated) to diagnosis(mitochondrial_stroke_like_ep
 contributes 0.3 from lactate(normal) to diagnosis(mitochondrial_stroke_like_episode)
   source "StatPearls NBK532959 (absent lactic acidosis argues against MELAS-spectrum)" trust authoritative
 uncertain { lactate(elevated), lactate(normal) } for diagnosis(mitochondrial_stroke_like_episode)
-  source "GeneReviews NBK1233 (serum/CSF lactate not yet measured; near-defining discriminator)"
+  source "GeneReviews NBK1233 (serum/CSF lactate not yet measured; near-defining discriminator)" trust authoritative
 
 % u-mtdna: mtDNA m.3243A>G testing has not been sent; a pathogenic variant is
 % near-dispositive for the mitochondrial diagnosis, its absence strongly against.
@@ -245,4 +245,4 @@ contributes 20.0 from mtdna_m3243(pathogenic_variant) to diagnosis(mitochondrial
 contributes 0.2 from mtdna_m3243(not_detected) to diagnosis(mitochondrial_stroke_like_episode)
   source "StatPearls NBK532959 (no detectable variant in blood lowers likelihood; consider urine/muscle)" trust authoritative
 uncertain { mtdna_m3243(pathogenic_variant), mtdna_m3243(not_detected) } for diagnosis(mitochondrial_stroke_like_episode)
-  source "GeneReviews NBK1233 (mtDNA m.3243A>G genetic testing is confirmatory; not yet sent)"
+  source "GeneReviews NBK1233 (mtDNA m.3243A>G genetic testing is confirmatory; not yet sent)" trust authoritative

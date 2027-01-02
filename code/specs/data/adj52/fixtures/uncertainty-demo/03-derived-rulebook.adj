@@ -33,4 +33,4 @@ contributes 0.02 from biopsy(benign) to diagnosis(malignancy)
 
 % Mark the biopsy as an open uncertainty over its candidate results.
 uncertain { biopsy(malignant_cells), biopsy(benign) } for diagnosis(malignancy)
-  source "ADJ52 demo fixture — biopsy not yet performed"
+  source "ADJ52 demo fixture — biopsy not yet performed" trust authoritative

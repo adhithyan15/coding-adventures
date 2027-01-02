@@ -61,7 +61,8 @@ fn quadrilateral_secondary_property_recalls_both_with_citation() {
         "parallelogram's secondary property is opposite_angles_equal: {out}"
     );
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld citation: {out}"
     );
 }
@@ -104,7 +105,7 @@ fn quadrilateral_secondary_property_abstains_honestly_on_square() {
     );
 }
 
-const QSP_PIN: &str = r#""bindings":{"Property":"opposite_sides_equal_length"},"citations":[{"source":"A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles.","locator":"https://mathworld.wolfram.com/Rectangle.html","trust":"authoritative""#;
+const QSP_PIN: &str = r#""bindings":{"Property":"opposite_sides_equal_length"},"citations":[{"source":"A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles.","locator":"https://mathworld.wolfram.com/Rectangle.html","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn quadrilateral_secondary_property_source_names_its_own_subject() {

@@ -66,7 +66,7 @@ fn measuring_tool_recall_binds_the_quantity_directly() {
         out.contains("\"Q\":\"temperature\""),
         "a thermometer measures temperature: {out}"
     );
-    // This was `contains("chem.libretexts.org") && contains("\"trust\":\"consensus\"")`,
+    // This was `contains("chem.libretexts.org") && contains("\"annotations\":{\"trust\":\"consensus\"}")`,
     // which any LibreTexts citation satisfies and which constrains no sentence
     // text at all. The needle is now the whole citations array as the serialiser
     // emits it, closing on both the corroborations `]` and the citations `]`.
@@ -103,7 +103,7 @@ fn tools() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
     )
 }
 

@@ -55,7 +55,7 @@ fn r_controlled_vowel_word_recall_binds_the_pattern_directly() {
         "barn follows the ar r-controlled pattern: {out}"
     );
     assert!(
-        out.contains("ufl.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ufl.edu") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the UFLI citation: {out}"
     );
 }

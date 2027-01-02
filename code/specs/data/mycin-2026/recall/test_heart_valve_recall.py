@@ -89,7 +89,7 @@ def test_engine_binds_every_location_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {location}, f"{valve}: bound {set(bound)} != {{{location}}}"
         cite = bound[location]
-        assert cite.get("trust") == "authoritative", f"{valve}/{location} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{valve}/{location} not authoritative"
         assert cite.get("source"), f"{valve}/{location} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

@@ -251,9 +251,9 @@ contributes 1.5 from splenomegaly_magnitude(massive) to next_step(diagnostic_spl
 % u-HCL: the differential leukocyte count (monocytopenia?) is the HCL discriminator
 % and is NOT in the IR; resolving it materially moves HCL vs SMZL.
 uncertain { leukocyte_differential(monocytopenia_present), leukocyte_differential(monocytes_preserved) } for diagnosis(hairy_cell_leukemia)
-  source "StatPearls NBK499845 (monocytopenia is the HCL signature; quantify monocytes)"
+  source "StatPearls NBK499845 (monocytopenia is the HCL signature; quantify monocytes)" trust authoritative
 
 % u-PMF: the smear morphology (teardrops / leukoerythroblastosis) and driver
 % mutation status are the PMF discriminators and are unresolved in the IR.
 uncertain { peripheral_smear(teardrop_cells_leukoerythroblastic), peripheral_smear(no_teardrops_no_leukoerythroblastosis), molecular(jak2_or_calr_or_mpl_positive) } for diagnosis(primary_myelofibrosis)
-  source "MSD Manual PMF (teardrop/leukoerythroblastic smear + JAK2/CALR/MPL adjudicate PMF)"
+  source "MSD Manual PMF (teardrop/leukoerythroblastic smear + JAK2/CALR/MPL adjudicate PMF)" trust authoritative

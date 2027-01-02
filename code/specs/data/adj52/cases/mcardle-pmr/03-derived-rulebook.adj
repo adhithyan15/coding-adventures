@@ -216,8 +216,8 @@ contributes 2.5 from creatine_kinase_initial(elevated) to next_step(muscle_biops
 
 % u1: metabolic vs inflammatory pending the confirmatory metabolic workup.
 uncertain { test(pygm_biallelic_pathogenic), test(pygm_no_variant), test(forearm_flat_lactate_high_ammonia), test(forearm_normal_lactate_rise) } for diagnosis(mcardle_disease_gsd_v)
-  source "GeneReviews NBK1344 (PYGM testing and forearm test resolve the question)"
+  source "GeneReviews NBK1344 (PYGM testing and forearm test resolve the question)" trust authoritative
 
 % u4: inflammatory myopathy not formally excluded until tissue/imaging settles it.
 uncertain { test(muscle_biopsy_inflammatory_infiltrate), test(muscle_biopsy_no_inflammation_glycogen_excess) } for diagnosis(seronegative_inflammatory_myopathy)
-  source "AMBOSS Inflammatory Myopathies (biopsy adjudicates)"
+  source "AMBOSS Inflammatory Myopathies (biopsy adjudicates)" trust authoritative

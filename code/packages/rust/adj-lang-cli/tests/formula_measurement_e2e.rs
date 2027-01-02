@@ -59,7 +59,7 @@ fn square_perimeter_computes_and_carries_the_mathworld_citation() {
         "square_perimeter(5) = 20: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Perimeter.html"),
         "carries the MathWorld perimeter-table citation: {s}"
     );
@@ -90,7 +90,8 @@ fn cube_volume_computes_and_carries_the_mathworld_citation() {
         "cube_volume(3) = 27: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("mathworld.wolfram.com/Cube.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("mathworld.wolfram.com/Cube.html"),
         "carries the MathWorld cube-volume citation: {s}"
     );
 }
@@ -122,7 +123,7 @@ fn rectangular_prism_volume_computes_and_carries_the_mathworld_citation() {
         "rectangular_prism_volume(4, 3, 2) = 24: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Cuboid.html"),
         "carries the MathWorld cuboid-volume citation: {s}"
     );

@@ -71,7 +71,8 @@ fn anatomy_kidney_parts_recall_binds_role_with_citation() {
     // The answer carries the NCI SEER Training Modules citation as its proof, at
     // the `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The alveolus is a lung structure, not a part of the kidney / urinary

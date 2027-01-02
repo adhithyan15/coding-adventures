@@ -66,7 +66,7 @@ fn imports_temperature_library_and_converts_celsius_to_fahrenheit_with_citation(
     );
     // … AND the NIST citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("nist.gov/pml/owm/si-units-temperature"),
         "applied formula carries its cited NIST provenance: {s}"
     );
@@ -97,7 +97,7 @@ fn converts_fahrenheit_to_celsius_with_citation() {
         "celsius(32) = 0: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("nist.gov/pml/owm/si-units-temperature"),
         "conversion carries its NIST citation: {s}"
     );
@@ -129,7 +129,7 @@ fn converts_celsius_to_kelvin_with_citation() {
         "kelvin(0) = 273.15: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("nist.gov/pml/owm/si-units-temperature"),
         "conversion carries its NIST citation: {s}"
     );

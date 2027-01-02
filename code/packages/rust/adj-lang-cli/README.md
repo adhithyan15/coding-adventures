@@ -38,9 +38,9 @@ refused as a `{"error": …}`). Output (pretty-printed here):
       "normalized_share": 1.0,
       "proof": [
         { "kind": "prior", "logit": -2.197,
-          "source": "Pope JH et al., NEJM 1995", "locator": null, "trust": "authoritative" },
+          "source": "Pope JH et al., NEJM 1995", "locator": null, "annotations": { "trust": "authoritative" } },
         { "kind": "contribution", "evidence": "symptom_quality(pressure_like)", "logit": 0.916,
-          "source": "Panju AA et al., JAMA 1998", "locator": null, "trust": "authoritative" }
+          "source": "Panju AA et al., JAMA 1998", "locator": null }
       ] }
   ],
   "decision": { "type": "determinate", "leader": "acs", "posterior": 0.369,
@@ -48,8 +48,14 @@ refused as a `{"error": …}`). Output (pretty-printed here):
 }
 ```
 
-Every proof step carries the cited `source`/`locator`/`trust` of the clause it fired,
-so the audit trail is reconstructable without re-running the model. The `decision` is
+Every proof step carries the cited `source`/`locator` of the clause it fired,
+so the audit trail is reconstructable without re-running the model.
+
+A clause's author annotations (`@key(value)`, see the `adj-lang` README) appear
+as `"annotations"`, keys sorted, and the field is omitted when there are none.
+`--explain` prints them as ` @key("value")` after the citation. Nothing in ADJ
+reads or verifies them. With `ADJ_SENSITIVE_INPUT=1` every annotation value is
+printed as `[redacted]`. The `decision` is
 `determinate` (a robust leader), `kickback` (an open uncertainty could flip the
 ranking — `reason` + `runner_up` given), or `empty` (no queries). Non-finite numbers
 (e.g. a single-hypothesis infinite margin) serialize as JSON `null`.

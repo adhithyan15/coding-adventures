@@ -220,7 +220,7 @@ contributes 2.0 from serology(anti_ro_52_positive_rf_mildly_elevated) to next_st
 % biopsy show mucinous adenocarcinoma cells, or a benign lymphocytic LIP
 % infiltrate? Resolving it disambiguates IMA from the team's LIP proposal.
 uncertain { test(adequate_biopsy_shows_mucinous_adenocarcinoma), test(adequate_biopsy_shows_lymphocytic_lip_infiltrate), test(adequate_biopsy_shows_amyloid_deposition) } for diagnosis(invasive_mucinous_adenocarcinoma)
-  source "PMC10843309 / PMC5653530 (definitive histology adjudicates carcinoma vs LIP vs amyloid)"
+  source "PMC10843309 / PMC5653530 (definitive histology adjudicates carcinoma vs LIP vs amyloid)" trust authoritative
 contributes 9.0 from test(adequate_biopsy_shows_mucinous_adenocarcinoma) to diagnosis(invasive_mucinous_adenocarcinoma)
   source "PMC5653530 (mucinous tumour cells on adequate tissue confirm IMA)" trust authoritative
 contributes 0.15 from test(adequate_biopsy_shows_lymphocytic_lip_infiltrate) to diagnosis(invasive_mucinous_adenocarcinoma)
@@ -229,7 +229,7 @@ contributes 0.2 from test(adequate_biopsy_shows_amyloid_deposition) to diagnosis
   source "PMC7007054 (amyloid deposition on biopsy points away from carcinoma)" trust authoritative
 
 uncertain { test(adequate_biopsy_shows_lymphocytic_lip_infiltrate), test(adequate_biopsy_shows_mucinous_adenocarcinoma) } for diagnosis(lymphoid_interstitial_pneumonia_sjogren)
-  source "Wiley 6693031 (histology adjudicates LIP vs neoplasm)"
+  source "Wiley 6693031 (histology adjudicates LIP vs neoplasm)" trust authoritative
 contributes 7.0 from test(adequate_biopsy_shows_lymphocytic_lip_infiltrate) to diagnosis(lymphoid_interstitial_pneumonia_sjogren)
   source "Wiley 6693031 (dense polyclonal lymphocytic interstitial infiltrate confirms LIP)" trust authoritative
 contributes 0.1 from test(adequate_biopsy_shows_mucinous_adenocarcinoma) to diagnosis(lymphoid_interstitial_pneumonia_sjogren)

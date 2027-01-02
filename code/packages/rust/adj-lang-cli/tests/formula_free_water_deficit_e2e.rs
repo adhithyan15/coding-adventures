@@ -70,7 +70,8 @@ fn imports_fwd_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_total_body_water_from_deficit_with_citation() {
         "total_body_water(4.2, 154) = 42: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "total_body_water carries its cited provenance: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_plasma_sodium_from_deficit_with_citation() {
         "plasma_sodium(4.2, 42) = 154: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "plasma_sodium carries its cited provenance: {s}"
     );
 }

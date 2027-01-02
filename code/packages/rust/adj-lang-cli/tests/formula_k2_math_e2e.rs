@@ -138,7 +138,7 @@ fn comparison_greater_than_is_true_with_citation() {
         "greater_than(5, 3) = 1 (true): {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Greater.html"),
         "carries the MathWorld Greater citation: {s}"
     );

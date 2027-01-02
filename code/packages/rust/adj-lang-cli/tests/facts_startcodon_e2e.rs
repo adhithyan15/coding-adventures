@@ -54,7 +54,8 @@ fn start_codon_recall_binds_the_primary_start_codon() {
         "atg is flagged as a start codon: {out}"
     );
     assert!(
-        out.contains("ncbi.nlm.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ncbi.nlm.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NCBI citation: {out}"
     );
 }

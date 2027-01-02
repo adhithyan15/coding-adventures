@@ -1,6 +1,6 @@
 # ADJ-ANNOTATIONS: author metadata, and trust leaves the core
 
-**Status:** Approved design, not implemented.
+**Status:** Approved design; stages 1 and 2 implemented (see section 13).
 Owner approval 2026-12-22. Facts about today's code were checked at `origin/main`
 `ffa2444fc9`. Paths are relative to `code/`.
 
@@ -340,9 +340,29 @@ value.
 
 ## 13. Implementation status
 
-Nothing in this document is implemented. `@key(value)` does not parse, `Provenance` still
-has `trust_tier`, the default, the closed set of tiers, the ordering and the `--explain`
-weakest-link line all behave as section 2 describes, and no `.adj` file has been rewritten.
-The invariant in section 4 and the tests in sections 8 and 11 are requirements, not
-results. The proposed closing of issues in section 9 happens only when the stage that
-justifies it has landed.
+Stages 1 and 2 are implemented (one change, so the output format breaks once):
+`@key(value)` parses, `Provenance` carries `annotations` and no tier, `trust X`
+is sugar, and the default, closed set, ordering and weakest-link line are gone.
+The 63 clauses that had relied on the default tier now write it out. No other
+`.adj` file has been rewritten (stages 4 and 5 are still to do).
+
+Where the implementation differs from, or settles, the text above:
+
+- **Block annotations are not accepted yet.** Section 3 allows annotations on
+  `rulebook` and `argument` blocks, but no section says where they appear in the
+  JSON or `--explain` output. Rather than parse and drop them, the syntax is a
+  parse error until that is decided.
+- The grammar's reserved words (`source`, `trust`, `for`, ...) are accepted as
+  annotation keys and bare values. The five tier words stopped being reserved.
+- `Provenance::unattributed()` keeps its name (section 8 suggested `none`): it
+  means "no `source`", which is what `[unattributed]` still prints.
+- The 32-per-element bound applies to a row's effective map, inherited keys
+  included. The program bound is also charged once per formula application.
+- On a sensitive run a lex, parse or compile error message is withheld whole,
+  because it can quote the source text.
+- The formula audit's provenance objects are stored in the content-addressed
+  `adj-stdlib-provenance` store, so renaming `trust` to `annotations` gave the
+  execution witnesses that record it, and the bundles linking them, new hashes.
+  Any later change to an annotation in a witnessed library does the same.
+- The program bound is also charged each time a withheld (abstained) formula
+  result is recorded, because every dependent binding or query carries a copy.

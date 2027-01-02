@@ -51,7 +51,7 @@ fn prefix_meaning_recall_binds_the_meaning_directly() {
         "un- means negation_or_absence: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

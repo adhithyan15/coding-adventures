@@ -240,7 +240,7 @@ contributes 2.0 from test(marrow_aspirate_and_flow, unrevealing) to next_step(re
 % are unresolved until tissue is obtained. Tissue histology adjudicates the whole
 % differential, so it moves the lymphoma posterior.
 uncertain { biopsy(infiltrative_lymphoma_cells), biopsy(amyloid_deposits), biopsy(noncaseating_granulomas), biopsy(marrow_fibrosis), biopsy(nodular_regenerative_hyperplasia) } for diagnosis(hepatosplenic_infiltrative_lymphoma)
-  source "Tissue biopsy of an FDG-avid target adjudicates the infiltrative differential, PMC10516690 + PMC3304630 + S1665268119319830"
+  source "Tissue biopsy of an FDG-avid target adjudicates the infiltrative differential, PMC10516690 + PMC3304630 + S1665268119319830" trust authoritative
 
 % Candidate test-result terms wired so that RESOLVING the biopsy moves the
 % posterior (each is the histology that would confirm / refute the unifier).

@@ -97,7 +97,8 @@ fn veto_override_keeps_the_sources_hedge_on_the_ordinary_veto() {
         "carries the hedged sentence verbatim: {out}"
     );
     assert!(
-        out.contains("usa.gov/how-laws-are-made") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("usa.gov/how-laws-are-made")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USA.gov citation: {out}"
     );
 }

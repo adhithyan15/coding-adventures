@@ -238,7 +238,7 @@ contributes 2.5 from familial_phenotype(non_itchy_urticaria_like_rash) to next_s
 
 % u1/u3: the confirmatory genetic result settles CAPS vs the acquired mimics.
 uncertain { test(nlrp3_pathogenic_variant), test(nlrp3_no_variant) } for diagnosis(cryopyrin_associated_periodic_syndrome)
-  source "Eurofever CAPS cohort (NLRP3 sequencing resolves the diagnosis)"
+  source "Eurofever CAPS cohort (NLRP3 sequencing resolves the diagnosis)" trust authoritative
 contributes 9.0 from test(nlrp3_pathogenic_variant) to diagnosis(cryopyrin_associated_periodic_syndrome)
   source "Eurofever CAPS cohort (confirmatory germline NLRP3 variant)" trust authoritative
 contributes 0.10 from test(nlrp3_no_variant) to diagnosis(cryopyrin_associated_periodic_syndrome)
@@ -246,7 +246,7 @@ contributes 0.10 from test(nlrp3_no_variant) to diagnosis(cryopyrin_associated_p
 
 % u4/u5: whether a monoclonal paraprotein exists adjudicates Schnitzler vs CAPS.
 uncertain { test(monoclonal_igm_present), test(no_monoclonal_protein) } for diagnosis(schnitzler_syndrome)
-  source "Schnitzler review PMC11202231 (monoclonal IgM obligate criterion)"
+  source "Schnitzler review PMC11202231 (monoclonal IgM obligate criterion)" trust authoritative
 contributes 6.0 from test(monoclonal_igm_present) to diagnosis(schnitzler_syndrome)
   source "Schnitzler review PMC11202231 (paraprotein confirms Schnitzler)" trust authoritative
 contributes 0.20 from test(no_monoclonal_protein) to diagnosis(schnitzler_syndrome)

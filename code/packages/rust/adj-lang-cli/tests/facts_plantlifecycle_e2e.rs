@@ -54,7 +54,7 @@ fn plant_life_stage_recall_binds_the_order_directly() {
         "germination is the second life stage: {out}"
     );
     assert!(
-        out.contains("ducksters.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("ducksters.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Ducksters citation: {out}"
     );
 }

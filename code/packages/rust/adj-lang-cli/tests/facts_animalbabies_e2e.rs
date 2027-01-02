@@ -50,7 +50,8 @@ fn biology_animal_babies_recall_binds_baby_name_with_citation() {
     // The answer carries the Wikipedia citation (locator + trust) as its proof.
     // Wikipedia is an encyclopedia — a secondary reference — so `consensus`.
     assert!(
-        out.contains("List_of_animal_names") && out.contains("\"trust\":\"consensus\""),
+        out.contains("List_of_animal_names")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // A rock is not an animal — honest abstention, never a fabricated name.

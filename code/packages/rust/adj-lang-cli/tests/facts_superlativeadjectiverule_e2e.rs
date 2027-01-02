@@ -65,14 +65,14 @@ const ROWS: [(&str, &str, &str, &[&str]); 3] = [
 /// The whole citation run a row's answer must carry, for its shape.
 fn row_citation(kind: &str, spans: &[&str]) -> String {
     if kind == "source" {
-        format!("\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[]", spans[0])
+        format!("\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]", spans[0])
     } else {
         let corr: Vec<String> = spans
             .iter()
             .map(|s| format!("{{\"source\":\"{s}\",\"locator\":\"{LOCATOR}\"}}"))
             .collect();
         format!(
-            "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\",\"corroborations\":[{}]",
+            "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[{}]",
             corr.join(",")
         )
     }

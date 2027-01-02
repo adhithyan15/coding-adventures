@@ -56,7 +56,7 @@ fn metamorphism_cause_recall_binds_the_effect_directly() {
         out.contains("\"Effect\":\"denser_more_compact_rock\""),
         "heat's effect is a denser, more compact rock: {out}"
     );
-    // This was `contains("usgs.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("usgs.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any USGS page's citation satisfies -- and which a truncated `source`
     // satisfies just as happily, since it constrains no sentence text at all.
     // The needle is now the whole citations array as the serialiser emits it,
@@ -124,7 +124,7 @@ const CAUSES: [&str; 3] = ["heat", "pressure", "hot_mineral_rich_fluids"];
 /// without reddening the assertion (#14735).
 fn only_citation() -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{CAUSE}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[{{\"source\":\"{EFFECT}\",\"locator\":\"{LOCATOR}\"}}]}}]"
+        "\"citations\":[{{\"source\":\"{CAUSE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{{\"source\":\"{EFFECT}\",\"locator\":\"{LOCATOR}\"}}]}}]"
     )
 }
 

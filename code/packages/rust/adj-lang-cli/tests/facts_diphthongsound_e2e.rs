@@ -74,7 +74,8 @@ fn diphthong_sound_recall_binds_the_sound_with_citation() {
         "oi makes the oi_sound: {out}"
     );
     assert!(
-        out.contains("ufli.education.ufl.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ufli.education.ufl.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the UFLI citation at authoritative trust: {out}"
     );
 }

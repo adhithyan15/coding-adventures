@@ -77,7 +77,7 @@ fn biology_hormone_glands_recall_binds_gland_with_citation() {
     // of assertion without a single test noticing.
     assert!(
         out.contains(
-            "\"locator\":\"https://training.seer.cancer.gov/anatomy/endocrine/glands/pancreas.html\",\"trust\":\"authoritative\""
+            "\"locator\":\"https://training.seer.cancer.gov/anatomy/endocrine/glands/pancreas.html\",\"annotations\":{\"trust\":\"authoritative\"}"
         ),
         "insulin's citation names the pancreas page specifically: {out}"
     );
@@ -130,7 +130,7 @@ fn assert_hormone(tag: &str, hormone: &str, gland: &str, span: &str, locator: &s
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{hormone} carries its own span and locator: {out}"
     );

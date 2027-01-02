@@ -95,7 +95,7 @@ fn helictites_grow_on_six_named_substrates() {
     }
     assert!(
         out.contains("nps.gov/subjects/caves/speleothems.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }
@@ -263,7 +263,7 @@ fn assert_warrant(tag: &str, substrate: &str, speleothem: &str, span: &str) -> S
     assert!(ok, "cli should succeed: {out}");
     assert!(
         out.contains(&format!(
-            "\"bindings\":{{\"S\":\"{speleothem}\"}},\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{SPEL_LOCATOR}\",\"trust\":\"authoritative\"",
+            "\"bindings\":{{\"S\":\"{speleothem}\"}},\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{SPEL_LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}}",
         )),
         "{speleothem}/{substrate}: the span belongs to the row that bound it: {out}"
     );

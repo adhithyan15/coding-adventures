@@ -56,7 +56,7 @@ fn fossil_preservation_subtype_recalls_steinkern_forward_with_citation() {
         "steinkern's parent type is cast: {out}"
     );
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

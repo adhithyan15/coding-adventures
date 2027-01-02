@@ -91,7 +91,7 @@ fn heredity_term_recall_binds_the_definition_directly() {
         "trait means a specific characteristic of an individual: {out}"
     );
     assert!(
-        out.contains("genome.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("genome.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NHGRI/genome.gov citation at authoritative trust: {out}"
     );
 }
@@ -163,7 +163,7 @@ fn assert_term(tag: &str, term: &str, meaning: &str, span: &str, page: &str) {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{GLOSSARY}{page}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{GLOSSARY}{page}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{term} is defined by its own glossary entry, on its own page: {out}"
     );

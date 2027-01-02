@@ -62,7 +62,7 @@ fn addition_is_commutative_computes_true_and_carries_the_mathworld_citation() {
         "4+7 == 7+4 is true: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Commutative.html"),
         "carries the MathWorld commutativity citation: {s}"
     );
@@ -112,7 +112,7 @@ fn addition_is_associative_computes_true_and_carries_the_mathworld_citation() {
         "(2+5)+6 == 2+(5+6) is true: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Associative.html"),
         "carries the MathWorld associativity citation: {s}"
     );

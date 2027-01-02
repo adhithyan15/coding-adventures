@@ -86,7 +86,7 @@ const ROWS: [(&str, &str, &str, &str); 5] = [
 
 /// The whole citation a row's answer carries, as one contiguous run.
 fn citation(sentence: &str, locator: &str) -> String {
-    format!("\"source\":\"{sentence}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\",\"corroborations\":[]")
+    format!("\"source\":\"{sentence}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]")
 }
 
 fn shipped_table() -> String {

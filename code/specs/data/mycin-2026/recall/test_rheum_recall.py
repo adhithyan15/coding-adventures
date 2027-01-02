@@ -89,7 +89,7 @@ def test_engine_binds_every_antibody_with_authoritative_citation() -> None:
         assert set(bound) == antibodies, f"{disease}: bound {set(bound)} != {antibodies}"
         # ...each citing an authoritative NCBI span.
         for ab, cite in bound.items():
-            assert cite.get("trust") == "authoritative", f"{disease}/{ab} not authoritative"
+            assert cite["annotations"]["trust"] == "authoritative", f"{disease}/{ab} not authoritative"
             assert cite.get("source"), f"{disease}/{ab} has no source span"
             assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

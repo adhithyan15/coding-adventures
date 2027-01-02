@@ -103,7 +103,7 @@ fn scientific_method_step_recall_binds_the_action_directly() {
     // per row instead of once for the whole table.
     assert!(
         out.contains(
-            "\"source\":\"Ask a question or make a statement that you can test by an experiment. This statement is called a hypothesis.\",\"locator\":\"https://spaceplace.nasa.gov/review/science-fair/scientific-method.html\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"Ask a question or make a statement that you can test by an experiment. This statement is called a hypothesis.\",\"locator\":\"https://spaceplace.nasa.gov/review/science-fair/scientific-method.html\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "step_1's answer carries its own sentence and NO corroborations — the six \
          spans that used to hang off it are now the sources of the rows they state: {out}"
@@ -178,7 +178,7 @@ fn assert_step(tag: &str, step: &str, action: &str, span: &str, corro: &str) {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{NASA}\",\"trust\":\"authoritative\",\"corroborations\":[{corro}]"
+            "\"source\":\"{span}\",\"locator\":\"{NASA}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{corro}]"
         )),
         "{step} is warranted by the sentence that states it, and by nothing else: {out}"
     );

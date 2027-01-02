@@ -220,7 +220,7 @@ fn only_citation(span: &str, cited: Option<&str>) -> String {
         Some(c) => format!("{{\"source\":\"{c}\",\"locator\":\"{LOCATOR}\"}}"),
         None => String::new(),
     };
-    format!("\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[{corr}]}}]")
+    format!("\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{corr}]}}]")
 }
 
 fn shipped_table() -> String {

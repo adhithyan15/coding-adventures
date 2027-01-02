@@ -134,8 +134,7 @@ fn chamber_branch_carries_both_premise_citations_in_its_proof_trail() {
         out.contains(
             "\"kind\":\"rule\",\"step\":0,\"depth\":0,\"goal\":\"chamber_branch(house_of_\
              representatives, B)\",\"source\":\"The legislative branch is made up of \
-             Congress:\",\"locator\":\"https://www.usa.gov/branches-of-government\",\"trust\":\
-             \"authoritative\",\"corroborations\":[]"
+             Congress:\",\"locator\":\"https://www.usa.gov/branches-of-government\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "the RULE's own goal is bound to the RULE's own whole citation: {out}"
     );
@@ -147,7 +146,7 @@ fn chamber_branch_carries_both_premise_citations_in_its_proof_trail() {
         out.contains(
             "\"bindings\":{\"B\":\"legislative\"},\"citations\":[{\"source\":\"The legislative \
              branch is made up of Congress:\",\"locator\":\"https://www.usa.gov/branches-of-\
-             government\",\"trust\":\"authoritative\",\"corroborations\":[]}"
+             government\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]}"
         ),
         "the derived answer is bound to a WHOLE premise citation: {out}"
     );

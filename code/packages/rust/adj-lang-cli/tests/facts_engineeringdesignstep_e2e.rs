@@ -63,7 +63,7 @@ fn engineering_design_step_recall_binds_the_action_directly() {
         "step 8 means share_the_design: {out}"
     );
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

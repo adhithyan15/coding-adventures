@@ -95,7 +95,7 @@ def test_engine_binds_every_deficit_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {deficit}, f"{site}: bound {set(bound)} != {{{deficit}}}"
         cite = bound[deficit]
-        assert cite.get("trust") == "authoritative", f"{site}/{deficit} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{site}/{deficit} not authoritative"
         assert cite.get("source"), f"{site}/{deficit} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

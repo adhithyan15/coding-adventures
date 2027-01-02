@@ -50,7 +50,7 @@ fn sentence_type_recall_binds_the_type_directly() {
         "the bears sentence is declarative: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }
@@ -93,7 +93,7 @@ fn sentence_type_abstains_honestly_on_an_untabled_sentence() {
     );
 }
 
-const SENTENCE_TYPE_PIN: &str = r#""bindings":{"Type":"declarative"},"citations":[{"source":"Bears don’t eat when they hibernate.","locator":"https://www.grammarly.com/blog/sentences/kinds-of-sentences/","trust":"consensus""#;
+const SENTENCE_TYPE_PIN: &str = r#""bindings":{"Type":"declarative"},"citations":[{"source":"Bears don’t eat when they hibernate.","locator":"https://www.grammarly.com/blog/sentences/kinds-of-sentences/","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn sentence_type_citation_matches_its_page_glyph_for_glyph() {
