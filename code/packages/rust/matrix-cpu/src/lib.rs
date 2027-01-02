@@ -35,11 +35,15 @@ mod calibrate;
 mod dispatch;
 mod eval;
 mod graph_execution;
+mod ordered_square_mean;
 mod specialised_table;
 mod specialiser;
 
 pub use calibrate::calibrate;
 pub use graph_execution::run_graph_on_cpu;
+pub use ordered_square_mean::{
+    ordered_square_mean_f32_le, OrderedSquareMeanError, SquareMeanOperation,
+};
 pub use specialised_table::{SpecialisedKernelFn, SpecialisedTable};
 pub use specialiser::{build_specialised_kernel, specialiser, CpuSpecialiser};
 

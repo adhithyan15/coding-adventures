@@ -29,6 +29,16 @@ See:
 - Exposes a `local_transport()` helper that wraps a `CpuExecutor` in
   a `LocalTransport` for use by `matrix-runtime`.
 
+### Exact CPU square mean
+
+`ordered_square_mean_f32_le` evaluates 128 or 144 little-endian F32 residuals
+and returns one little-endian F32 word. It rounds each square and each
+ascending addition separately, then rounds the division by the word count.
+The integer implementation preserves subnormals independently of the host
+floating-point mode. Shape and layout remain the caller's responsibility.
+The result reports malformed extents, non-finite inputs and intermediate
+overflow as typed errors. See the [stage contract](../../../specs/MX04-exact-cpu-square-mean.md).
+
 ## Op coverage
 
 All 27 V1 ops × 3 dtypes:

@@ -113,6 +113,30 @@ fn accepts_misaligned_little_endian_input_without_modifying_it() {
     assert_eq!(padded[577], 0x17);
 }
 
+#[test]
+fn typed_errors_offer_actionable_diagnostics() {
+    assert_eq!(
+        OrderedSquareMeanError::UnsupportedExtent { bytes: 7 }.to_string(),
+        "ordered square mean needs 512 or 576 bytes, got 7"
+    );
+    assert_eq!(
+        OrderedSquareMeanError::NonFinite {
+            index: 4,
+            word: 0x7f80_0001,
+        }
+        .to_string(),
+        "non-finite F32 word 0x7f800001 at index 4"
+    );
+    assert_eq!(
+        OrderedSquareMeanError::Overflow {
+            index: 4,
+            operation: SquareMeanOperation::Square,
+        }
+        .to_string(),
+        "ordered square mean Square overflow at index 4"
+    );
+}
+
 fn native_reference(words: &[u32]) -> Result<u32, OrderedSquareMeanError> {
     let mut total = 0.0f32;
     for (index, &word) in words.iter().enumerate() {
