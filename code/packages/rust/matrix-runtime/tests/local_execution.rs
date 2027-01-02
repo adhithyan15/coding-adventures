@@ -476,7 +476,10 @@ fn structured_malformed_graph_mutations_never_reach_the_endpoint() {
         let result = run_local_graph(&bad, &[&[0; 4]], DEVICE, &profile(), JOB, |_| {
             panic!("invalid graph touched an endpoint")
         });
-        assert!(result.is_err());
+        assert_eq!(
+            local_graph_storage_from_descriptors(&bad, &profile()).unwrap_err(),
+            result.unwrap_err().failure.unwrap()
+        );
     }
 }
 

@@ -98,14 +98,32 @@ pub fn local_graph_storage(
     profile: &BackendProfile,
 ) -> Result<LocalGraphStorage, LocalRunFailure> {
     let (sizes, initial) = preflight(graph, inputs, Some(profile))?;
-    Ok(LocalGraphStorage {
+    Ok(storage_totals(&sizes, &initial))
+}
+
+/// Determine logical graph buffer requirements before materializing inputs.
+///
+/// Validates graph declarations, constants and endpoint capabilities. The
+/// caller supplies the same graph and profile when executing, at which point
+/// the runtime also checks the materialized input count and extents. The caller
+/// owns the reservation and any costs beyond declared tensor buffers.
+pub fn local_graph_storage_from_descriptors(
+    graph: &Graph,
+    profile: &BackendProfile,
+) -> Result<LocalGraphStorage, LocalRunFailure> {
+    let (sizes, initial) = preflight_descriptors(graph, Some(profile))?;
+    Ok(storage_totals(&sizes, &initial))
+}
+
+fn storage_totals(sizes: &[u64], initial: &[bool]) -> LocalGraphStorage {
+    LocalGraphStorage {
         initial_reservation_bytes: sizes
             .iter()
             .zip(initial)
-            .map(|(&size, initial)| reservation_bytes(size, initial))
+            .map(|(&size, &initial)| reservation_bytes(size, initial))
             .sum(),
         resident_tensor_bytes: sizes.iter().sum(),
-    })
+    }
 }
 
 /// Execute a bounded graph on one selected device with no transfers or fallback.
@@ -220,14 +238,30 @@ fn reservation_bytes(size: u64, initial: bool) -> u64 {
     }
 }
 
-/// MatrixIR tables are public, so check declaration identity before calling the
-/// semantic validator or indexing by tensor ID. Each ID is introduced only once.
 pub(crate) fn preflight(
     graph: &Graph,
     inputs: &[&[u8]],
     profile: Option<&BackendProfile>,
 ) -> Result<(Vec<u64>, Vec<bool>), LocalRunFailure> {
-    use LocalRunFailure::{GraphLimit, InputCount, InputLength, InvalidGraph, UnsupportedProfile};
+    let (sizes, initial) = preflight_descriptors(graph, profile)?;
+    if graph.inputs.len() != inputs.len() {
+        return Err(LocalRunFailure::InputCount);
+    }
+    for (tensor, input) in graph.inputs.iter().zip(inputs) {
+        if input.len() as u64 != sizes[tensor.id.0 as usize] {
+            return Err(LocalRunFailure::InputLength);
+        }
+    }
+    Ok((sizes, initial))
+}
+
+/// MatrixIR tables are public, so check declaration identity before calling the
+/// semantic validator or indexing by tensor ID. Each ID is introduced only once.
+fn preflight_descriptors(
+    graph: &Graph,
+    profile: Option<&BackendProfile>,
+) -> Result<(Vec<u64>, Vec<bool>), LocalRunFailure> {
+    use LocalRunFailure::{GraphLimit, InvalidGraph, UnsupportedProfile};
 
     if [
         graph.inputs.len(),
@@ -323,14 +357,6 @@ pub(crate) fn preflight(
         .sum::<u64>();
     if download_bytes > BYTE_LIMIT {
         return Err(GraphLimit);
-    }
-    if graph.inputs.len() != inputs.len() {
-        return Err(InputCount);
-    }
-    for (tensor, input) in graph.inputs.iter().zip(inputs) {
-        if input.len() as u64 != sizes[tensor.id.0 as usize] {
-            return Err(InputLength);
-        }
     }
     Ok((sizes, initial))
 }
