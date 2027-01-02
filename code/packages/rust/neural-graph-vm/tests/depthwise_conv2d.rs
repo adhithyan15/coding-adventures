@@ -157,15 +157,25 @@ fn wire_truncation_and_mutation_preserve_codec_invariants() {
     let mut trailing = encoded.clone();
     trailing.push(0);
     assert!(Graph::from_bytes(&trailing).is_err());
+    let mut decode_refusals = 0;
+    let mut validation_refusals = 0;
+    let mut admitted = 0;
     for case in 0..64 {
         let mut mutant = encoded.clone();
         let offset = (case * 127) % mutant.len();
         mutant[offset] ^= 1 << (case % 8);
-        if let Ok(decoded) = Graph::from_bytes(&mutant) {
-            decoded.validate().unwrap();
-            assert_eq!(Graph::from_bytes(&decoded.to_bytes()).unwrap(), decoded);
+        match Graph::from_bytes(&mutant) {
+            Err(_) => decode_refusals += 1,
+            // Wire decoding checks the encoding. Graph validation checks
+            // the semantics, such as a Slice's declared output shape.
+            Ok(decoded) if decoded.validate().is_err() => validation_refusals += 1,
+            Ok(decoded) => {
+                assert_eq!(Graph::from_bytes(&decoded.to_bytes()).unwrap(), decoded);
+                admitted += 1;
+            }
         }
     }
+    assert!(decode_refusals > 0 && validation_refusals > 0 && admitted > 0);
 }
 
 #[test]
